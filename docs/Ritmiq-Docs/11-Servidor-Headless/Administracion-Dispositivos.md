@@ -125,3 +125,12 @@ verificación de pertenencia (un usuario no coincide con device de otra cuenta).
 ## Ver también
 
 - [[Autenticacion-y-JWT]], [[Login-noVNC]], [[device-cookies]], [[devices]].
+
+## Panel /admin rediseñado (2026-11-29)
+Una persona = una cuenta con sus dispositivos dentro. `GET /admin/api/overview` (`admin.js` `buildAdminState`), página `admin-page.js`.
+- **Quieren entrar**: `access_requests` no aprobadas ni descartadas (nombre, correo, cuándo, intentos, dispositivo). Aprobar (`accounts/allow`) · Rechazar (`accounts/dismiss`, columna `dismissed_at`; reaparece si vuelve a intentarlo 3 días después) · Aprobar todas.
+- **Personas con acceso**: allowlist + cuentas con dispositivos aprobados; dispositivos con "última vez" (`devices.last_seen_at` o `device_activity`). Desconectar dispositivo (`revoke`) · **Quitar acceso** (`accounts/revoke`, ahora también revoca sus dispositivos; antes seguían funcionando). El dueño (`RITMIQ_ADMIN_USER_IDS`) sale como "Tú (dueño)" y no se puede quitar.
+- **Invitar por correo** (`invite`, `invite/remove`, tabla `allowed_emails`): en su primer `/pair` con JWT de ese correo se aprueba sola.
+- **Cuentas de servicio** (sub del JWT del servidor, p. ej. servidor@ritmiq.org) se aprueban solas y no aparecen.
+- PIN solo para dispositivos sin cuenta. Contador en la pestaña, refresco cada 10 s, adaptado a móvil.
+- **Aviso push** al administrador en la 1ª solicitud: el servidor llama a la función `notify-access-request` (solo cuentas `is_art_writer()`), que usa `send-push-notification` con `data.type = 'access_request'` → abre `RITMIQ_ADMIN_URL` (por defecto `https://ritmiq.org/admin`). **Pendiente de desplegar** (token de Management API revocado).

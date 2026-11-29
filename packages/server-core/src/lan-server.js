@@ -45,6 +45,11 @@ import {
 import { createJwtVerifier } from './auth-jwt.js';
 import { createArtResolver } from './art-resolver.js';
 import { createLyricsSync } from './lyrics-sync.js';
+import {
+  ensureAdminSchema, buildAdminState, inviteEmail, removeInvite, isEmailInvited,
+  dismissAccessRequest, isNewAccessRequest,
+} from './admin.js';
+import { ADMIN_PAGE_HTML } from './admin-page.js';
 import { createWhisper } from './whisper-align.js';
 import { execFileSync } from 'node:child_process';
 
@@ -136,6 +141,39 @@ let supabaseUserJwt = null;
 /** Setter llamado desde IPC tras login/refresh/logout del renderer. */
 export function setSupabaseUserJwt(token) {
   supabaseUserJwt = token && typeof token === 'string' ? token : null;
+  // Cuenta de servicio del propio servidor (sub del JWT): se aprueba sola y
+  // no aparece en el panel como "quiere entrar".
+  try {
+    const sub = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'))?.sub;
+    if (sub) serviceUserIds.add(String(sub));
+  } catch { /* token opaco */ }
+}
+
+/** user_id de las cuentas de servicio (servidor@…). */
+const serviceUserIds = new Set();
+
+/**
+ * Aviso push al administrador de una solicitud de acceso nueva (función
+ * Supabase notify-access-request, solo invocable por cuentas de servidor).
+ */
+async function notifyAccessRequest({ supabaseUserId, email, displayName }) {
+  const SUP = process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
+  const ANON = process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
+  const admins = String(process.env.RITMIQ_ADMIN_USER_IDS ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!SUP || !ANON || !supabaseUserJwt || admins.length === 0) return;
+  const adminUrl = (process.env.RITMIQ_ADMIN_URL || 'https://ritmiq.org/admin').trim();
+  for (const to of admins) {
+    try {
+      const r = await fetch(`${SUP}/functions/v1/notify-access-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${supabaseUserJwt}` },
+        body: JSON.stringify({ toUserId: to, requesterId: supabaseUserId, email, name: displayName, adminUrl }),
+      });
+      if (!r.ok) console.warn('[admin] aviso push falló', r.status, (await r.text().catch(() => '')).slice(0, 120));
+    } catch (e) {
+      console.warn('[admin] aviso push falló:', e?.message ?? e);
+    }
+  }
 }
 
 export function getPublishStats() {
@@ -491,6 +529,10 @@ export async function startLanServer({
   // server no puede validar firmas y rechaza requests `/stream/` salvo
   // que ACCEPT_UNSIGNED esté activo (modo de compatibilidad temporal).
   const STREAM_SIGNING_SECRET = process.env.RITMIQ_STREAM_SIGNING_SECRET ?? null;
+  try { ensureAdminSchema(db); } catch (e) { console.warn('[admin] esquema:', e?.message ?? e); }
+  // Administradores (reciben el aviso push y salen como "Tú (dueño)").
+  const ADMIN_USER_IDS = new Set(String(process.env.RITMIQ_ADMIN_USER_IDS ?? '')
+    .split(',').map((x) => x.trim()).filter(Boolean));
   // Portadas oficiales + fotos de artista (art-resolver.js): caché en SQLite
   // e imágenes en <dataDir>/art/, publicadas en Supabase track_art.
   const art = createArtResolver({ db, dir: dataSubdir('art'), publish: publishTrackArt });
@@ -1380,7 +1422,7 @@ export async function startLanServer({
       // Autenticación por access-token del dueño (Bearer o ?token=).
       if (url.pathname === '/admin' || url.pathname === '/admin/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(ADMIN_HTML);
+        res.end(ADMIN_PAGE_HTML);
         return;
       }
       if (url.pathname.startsWith('/admin/api/')) {
@@ -1416,6 +1458,15 @@ export async function startLanServer({
           res.end(JSON.stringify({ devices, pending, accounts, accessRequests }));
           return;
         }
+        // GET /admin/api/overview → estado agrupado por persona (panel nuevo).
+        if (url.pathname === '/admin/api/overview' && req.method === 'GET') {
+          // La cuenta de servicio, si tenía solicitud, queda aprobada.
+          for (const uid of serviceUserIds) { try { if (!isAccountAllowed(db, uid)) addAllowedAccount(db, { supabaseUserId: uid, note: 'servicio' }); } catch {} }
+          const st = buildAdminState(db, { ownerIds: ADMIN_USER_IDS, serviceIds: serviceUserIds, pairRequests: listPairRequests(db) });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(st));
+          return;
+        }
         // POST /admin/api/{approve,reject,revoke,accounts/allow,accounts/revoke}
         if (req.method === 'POST') {
           const chunks = [];
@@ -1442,7 +1493,34 @@ export async function startLanServer({
               if (url.pathname === '/admin/api/accounts/revoke') {
                 const uid = String(body.supabase_user_id || '').trim();
                 if (!uid) { res.writeHead(400).end('supabase_user_id required'); return; }
+                if (ADMIN_USER_IDS.has(uid)) { res.writeHead(400).end('no se puede quitar al dueño'); return; }
                 removeAllowedAccount(db, uid);
+                // Quitar acceso = también sus dispositivos (antes seguían funcionando).
+                try { for (const d of listDevices(db)) if (d.supabase_user_id === uid && d.status === 'approved') revokeDevice(db, d.device_id); } catch {}
+                res.writeHead(200).end(JSON.stringify({ ok: true }));
+                return;
+              }
+              if (url.pathname === '/admin/api/accounts/dismiss') {
+                const uid = String(body.supabase_user_id || '').trim();
+                if (!uid) { res.writeHead(400).end('supabase_user_id required'); return; }
+                dismissAccessRequest(db, uid);
+                try { for (const pr of listPairRequests(db)) if (pr.supabase_user_id === uid) rejectPairRequest(db, pr.device_id); } catch {}
+                res.writeHead(200).end(JSON.stringify({ ok: true }));
+                return;
+              }
+              if (url.pathname === '/admin/api/invite') {
+                try {
+                  const uid = inviteEmail(db, body.email);
+                  if (uid) addAllowedAccount(db, { supabaseUserId: uid, email: String(body.email).trim().toLowerCase(), note: 'invitación' });
+                  res.writeHead(200, { 'Content-Type': 'application/json' });
+                  res.end(JSON.stringify({ ok: true, approvedNow: !!uid }));
+                } catch (e) {
+                  res.writeHead(400).end(String(e?.message ?? e));
+                }
+                return;
+              }
+              if (url.pathname === '/admin/api/invite/remove') {
+                removeInvite(db, body.email);
                 res.writeHead(200).end(JSON.stringify({ ok: true }));
                 return;
               }
@@ -1639,9 +1717,23 @@ export async function startLanServer({
               cookiesBlob,
               clientIp,
               allowedUsers: ALLOWED_USERS,
-              // Allowlist gestionable en caliente (tabla allowed_accounts).
-              isAllowed: (uid) => { try { return isAccountAllowed(db, uid); } catch { return false; } },
+              // Allowlist gestionable en caliente (tabla allowed_accounts),
+              // cuentas de servicio e invitaciones por correo (allowed_emails).
+              isAllowed: (uid) => {
+                try {
+                  if (isAccountAllowed(db, uid)) return true;
+                  if (serviceUserIds.has(uid) || (trustedEmail && isEmailInvited(db, trustedEmail))) {
+                    addAllowedAccount(db, { supabaseUserId: uid, email: trustedEmail ?? null, note: serviceUserIds.has(uid) ? 'servicio' : 'invitación' });
+                    if (trustedEmail) removeInvite(db, trustedEmail);
+                    return true;
+                  }
+                  return false;
+                } catch { return false; }
+              },
             });
+            if (out.status === 'pending' && effectiveUserId && isNewAccessRequest(db, effectiveUserId)) {
+              notifyAccessRequest({ supabaseUserId: effectiveUserId, email: trustedEmail, displayName: String(display_name) });
+            }
             if (out.status === 'pending') {
               notifyOwnerNewPairRequest({
                 deviceId: String(device_id),
@@ -2586,152 +2678,4 @@ function serveLocalFile(req, res, filePath) {
 // El dueño pega su access-token; las llamadas a /admin/api/* lo mandan
 // como Bearer. Sin dependencias externas.
 // ─────────────────────────────────────────────────────────────────────
-const ADMIN_HTML = `<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ritmiq — Administración</title>
-<style>
-  :root { color-scheme: dark; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0a0a0c; color:#e8e8ea; padding:16px; }
-  h1 { font-size:20px; margin:0 0 4px; }
-  .muted { color:#9a9aa2; font-size:13px; }
-  .card { background:#151519; border:1px solid #26262c; border-radius:12px; padding:14px; margin:12px 0; }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid #202027; }
-  .row:last-child { border-bottom:0; }
-  .name { font-weight:600; }
-  .sub { color:#9a9aa2; font-size:12px; }
-  input { width:100%; padding:10px; border-radius:8px; border:1px solid #303038; background:#0f0f13; color:#e8e8ea; font-size:14px; }
-  button { border:0; border-radius:8px; padding:8px 12px; font-size:13px; font-weight:600; cursor:pointer; }
-  .btn-approve { background:#3ddc97; color:#062a1c; }
-  .btn-reject { background:#2a2a31; color:#e8e8ea; }
-  .btn-revoke { background:#ff5d6c; color:#2a0a0d; }
-  .pin { font-family: monospace; font-size:18px; letter-spacing:2px; color:#c9a6ff; }
-  .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:#26262c; color:#9a9aa2; }
-  .badge.yt { background:#1e3a2a; color:#3ddc97; }
-  .empty { color:#6a6a72; font-size:13px; padding:10px 0; }
-</style>
-</head>
-<body>
-  <h1>Ritmiq — Administración</h1>
-  <p class="muted">Gestiona los dispositivos que pueden usar este servidor.</p>
-
-  <div class="card" id="auth-card">
-    <label class="muted">Access-token del dueño</label>
-    <input id="token" type="password" placeholder="pega tu access-token" autocomplete="off">
-    <div style="margin-top:10px"><button class="btn-approve" onclick="save()">Guardar y cargar</button></div>
-  </div>
-
-  <div id="content" style="display:none">
-    <div class="card">
-      <h3 style="margin:0 0 8px">Cuentas por aprobar</h3>
-      <p class="sub" style="margin:0 0 8px">Cuentas que intentaron usar el servidor. Aprueba para que puedan escuchar.</p>
-      <div id="access-requests"></div>
-      <div style="display:flex;gap:8px;margin-top:10px">
-        <input id="manual-uid" placeholder="user_id de Supabase (manual)" style="flex:1">
-        <button class="btn-approve" onclick="allowManual()">Aprobar</button>
-      </div>
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 8px">Cuentas aprobadas</h3>
-      <div id="accounts"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 8px">Solicitudes de dispositivo (PIN)</h3>
-      <div id="pending"></div>
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 8px">Dispositivos</h3>
-      <div id="devices"></div>
-    </div>
-  </div>
-
-<script>
-  const tokenKey = 'ritmiq:admin:token';
-  function getToken(){ return localStorage.getItem(tokenKey) || ''; }
-  function save(){
-    const t = document.getElementById('token').value.trim();
-    if(!t) return;
-    localStorage.setItem(tokenKey, t);
-    load();
-  }
-  async function api(path, method='GET', body){
-    const r = await fetch(path, {
-      method,
-      headers: { 'Authorization': 'Bearer ' + getToken(), 'Content-Type':'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if(!r.ok) throw new Error(r.status);
-    return r.json();
-  }
-  async function act(kind, id){
-    try { await api('/admin/api/'+kind, 'POST', { device_id: id }); load(); }
-    catch(e){ alert('Error: ' + e.message); }
-  }
-  async function allowAccount(uid, email){
-    try { await api('/admin/api/accounts/allow', 'POST', { supabase_user_id: uid, email: email||null }); load(); }
-    catch(e){ alert('Error: ' + e.message); }
-  }
-  async function revokeAccount(uid){
-    if(!confirm('Quitar acceso a esta cuenta?')) return;
-    try { await api('/admin/api/accounts/revoke', 'POST', { supabase_user_id: uid }); load(); }
-    catch(e){ alert('Error: ' + e.message); }
-  }
-  function allowManual(){
-    const uid = document.getElementById('manual-uid').value.trim();
-    if(uid) allowAccount(uid, null);
-  }
-  function esc(s){ return String(s??'').replace(/[<>&]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
-  async function load(){
-    try {
-      const st = await api('/admin/api/state');
-      document.getElementById('auth-card').style.display='none';
-      document.getElementById('content').style.display='block';
-      // Cuentas por aprobar (solicitudes de acceso).
-      const areq = (st.accessRequests||[]).map(a => \`
-        <div class="row">
-          <div><div class="name">\${esc(a.email||a.display_name||'cuenta')}</div>
-            <div class="sub">\${esc(a.supabase_user_id)} · \${a.attempts||1} intento(s)</div></div>
-          <div><button class="btn-approve" onclick="allowAccount('\${esc(a.supabase_user_id)}', '\${esc(a.email||'')}')">Aprobar</button></div>
-        </div>\`).join('') || '<div class="empty">Sin solicitudes.</div>';
-      document.getElementById('access-requests').innerHTML = areq;
-      // Cuentas aprobadas.
-      const accts = (st.accounts||[]).map(a => \`
-        <div class="row">
-          <div><div class="name">\${esc(a.email||a.supabase_user_id)}</div>
-            <div class="sub">\${esc(a.supabase_user_id)}</div></div>
-          <div><button class="btn-revoke" onclick="revokeAccount('\${esc(a.supabase_user_id)}')">Quitar</button></div>
-        </div>\`).join('') || '<div class="empty">Ninguna cuenta aprobada.</div>';
-      document.getElementById('accounts').innerHTML = accts;
-      const pend = st.pending.map(p => \`
-        <div class="row">
-          <div><div class="name">\${esc(p.display_name)}</div>
-            <div class="sub">\${esc(p.supabase_user_id||'sin cuenta')}</div>
-            <div class="pin">PIN \${esc(p.pin)}</div></div>
-          <div style="display:flex;gap:8px">
-            <button class="btn-approve" onclick="act('approve','\${esc(p.device_id)}')">Aprobar</button>
-            <button class="btn-reject" onclick="act('reject','\${esc(p.device_id)}')">Rechazar</button>
-          </div>
-        </div>\`).join('') || '<div class="empty">No hay solicitudes.</div>';
-      document.getElementById('pending').innerHTML = pend;
-      const devs = st.devices.map(d => \`
-        <div class="row">
-          <div><div class="name">\${esc(d.display_name)}
-            \${d.has_cookies ? '<span class="badge yt">YouTube propio</span>' : ''}</div>
-            <div class="sub">\${esc(d.supabase_user_id||'sin cuenta')} · \${esc(d.status)}</div></div>
-          <div><button class="btn-revoke" onclick="act('revoke','\${esc(d.device_id)}')">Revocar</button></div>
-        </div>\`).join('') || '<div class="empty">Sin dispositivos.</div>';
-      document.getElementById('devices').innerHTML = devs;
-    } catch(e){
-      if(String(e.message)==='401'){ localStorage.removeItem(tokenKey); alert('Token inválido'); }
-      document.getElementById('auth-card').style.display='block';
-      document.getElementById('content').style.display='none';
-    }
-  }
-  if(getToken()) load();
-  setInterval(() => { if(getToken() && document.getElementById('content').style.display==='block') load(); }, 8000);
-</script>
-</body>
-</html>`;
+// Panel /admin: ver admin-page.js (ADMIN_PAGE_HTML).

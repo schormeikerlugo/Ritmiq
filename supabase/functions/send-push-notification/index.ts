@@ -164,6 +164,11 @@ function buildNavigateUrl(data: Record<string, unknown>): string {
   else if (type === 'friend_request' || type === 'friend_accepted') path = '/?openTab=requests';
   else if (type === 'jam_invite' || type === 'jam_invite_rejected') path = '/?openTab=requests';
   else if (type === 'notification' || type === 'playlist_pulled') path = '/?openTab=activity';
+  // Solicitud de acceso al servidor: abre el panel /admin del servidor.
+  else if (type === 'access_request') {
+    const u = String((data as Record<string, string>)?.url ?? '');
+    if (/^https:\/\/[^\s]+\/admin\/?$/.test(u)) return u;
+  }
   return APP_ORIGIN + path;
 }
 
