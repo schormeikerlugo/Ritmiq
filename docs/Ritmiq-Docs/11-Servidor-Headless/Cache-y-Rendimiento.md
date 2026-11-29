@@ -286,3 +286,7 @@ docker exec ritmiq-server sh -c "cd /app/apps/server && node src/import-shared-c
 
 - [[lan-server]], [[Multi-Endpoint-y-Seleccion-Host]], [[Reproduccion-Servidor-24-7]].
 - [[get-stream-url]], [[publish-stream-url]].
+
+## Sesión de YouTube limitada (2026-11-29)
+Síntoma: descargas "failed to fetch" en los móviles; en logs `download … FAIL video_unavailable` (62 fallos / 1 OK en 24 h). Causa: YouTube limitó la sesión de las cookies del dueño ("The current session has been rate-limited by YouTube for up to an hour"); sin cookies funcionaba. El mensaje contiene "Video unavailable" y se tomaba como fallo permanente.
+Solución (`packages/yt/src/ytdlp-wrapper.js`): `withCookieFallback` en `getStreamUrl`, `downloadAudio` y `getMetadata`; `isSessionRateLimited()` se comprueba antes que "no disponible" (`session_rate_limited`); al detectarlo, 60 min sin cookies y reintento inmediato sin ellas (`cookieCooldownInfo()`). Los subtítulos de letras (`lyrics-sync.js`) ya no usan cookies.

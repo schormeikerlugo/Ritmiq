@@ -48,6 +48,50 @@ import { spawn } from 'node:child_process';
  * @param {YtDlpOpts} [opts]
  * @returns {Promise<string>}
  */
+/* ── Sesión de YouTube limitada (rate-limit por cookies) ──────────────
+ * Si YouTube limita la sesión de las cookies ("The current session has been
+ * rate-limited by YouTube for up to an hour"), TODO falla con "Video
+ * unavailable" aunque sin cookies funcione. Al detectarlo: 60 min sin cookies
+ * y se reintenta la llamada sin ellas. Antes se marcaba la canción como no
+ * disponible para siempre. */
+const COOKIE_COOLDOWN_MS = 60 * 60_000;
+let cookieCooldownUntil = 0;
+
+/** ¿El error es la sesión limitada (no un vídeo realmente no disponible)? */
+export function isSessionRateLimited(msg) {
+  return /rate-limited|current session has been|try again later/i.test(String(msg ?? ''));
+}
+/** Estado del enfriamiento (para logs/admin). */
+export function cookieCooldownInfo() {
+  return { active: Date.now() < cookieCooldownUntil, until: cookieCooldownUntil };
+}
+const hasCookies = (o) => !!(o?.cookiesFile || o?.cookiesFromBrowser);
+const withoutCookies = (o) => ({ ...(o ?? {}), cookiesFile: undefined, cookiesFromBrowser: undefined });
+
+/**
+ * Ejecuta `fn(opts)` respetando el enfriamiento; si falla por sesión limitada
+ * con cookies, activa el enfriamiento y repite sin cookies.
+ * @template T
+ * @param {(o: any) => Promise<T>} fn
+ * @param {any} opts
+ * @returns {Promise<T>}
+ */
+async function withCookieFallback(fn, opts) {
+  const cooling = Date.now() < cookieCooldownUntil;
+  const first = cooling ? withoutCookies(opts) : opts;
+  try {
+    return await fn(first);
+  } catch (err) {
+    const msg = `${err?.message ?? ''} ${err?.detail ?? ''}`;
+    if (!cooling && hasCookies(opts) && isSessionRateLimited(msg)) {
+      cookieCooldownUntil = Date.now() + COOKIE_COOLDOWN_MS;
+      console.warn('[yt-dlp] YouTube limitó la sesión de las cookies: 60 min sin cookies');
+      return fn(withoutCookies(opts));
+    }
+    throw err;
+  }
+}
+
 function run(args, opts = {}) {
   const bin = opts.binary ?? 'yt-dlp';
   const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -85,6 +129,10 @@ function run(args, opts = {}) {
 // prueba primero en la siguiente resolución para no repagar clients fallidos.
 let winningClient = null;
 export async function getStreamUrl(youtubeIdOrUrl, opts) {
+  return withCookieFallback((o) => getStreamUrlOnce(youtubeIdOrUrl, o), opts);
+}
+
+async function getStreamUrlOnce(youtubeIdOrUrl, opts) {
   const url = normalizeUrl(youtubeIdOrUrl);
   // Selector m4a-first (para PWA iOS) o bestaudio puro (Electron/Chromium).
   // En Electron usamos `bestaudio` porque Chromium decodifica opus/webm
@@ -238,6 +286,8 @@ export async function getStreamUrl(youtubeIdOrUrl, opts) {
       const msg = err?.message ?? '';
       // Fallo PERMANENTE del video: no tiene sentido reintentar la cascada de
       // 7 clients (~15s perdidos). Cortamos de inmediato con un error claro.
+      // Sesión limitada: no es un vídeo no disponible (ver withCookieFallback).
+      if (isSessionRateLimited(msg)) { const e = new Error('session_rate_limited'); e.detail = msg; throw e; }
       const permanent =
         /This video is unavailable/i.test(msg) ||
         /Video unavailable/i.test(msg) ||
@@ -273,6 +323,10 @@ export async function getStreamUrl(youtubeIdOrUrl, opts) {
  * @returns {Promise<YtMetadata>}
  */
 export async function getMetadata(youtubeIdOrUrl, opts) {
+  return withCookieFallback((o) => getMetadataOnce(youtubeIdOrUrl, o), opts);
+}
+
+async function getMetadataOnce(youtubeIdOrUrl, opts) {
   const url = normalizeUrl(youtubeIdOrUrl);
   const args = [
     '-J',
@@ -364,6 +418,10 @@ function pickThumb(j) {
  * @returns {Promise<void>}
  */
 export async function downloadAudio(youtubeIdOrUrl, outputPath, opts = {}) {
+  return withCookieFallback((o) => downloadAudioOnce(youtubeIdOrUrl, outputPath, o), opts);
+}
+
+async function downloadAudioOnce(youtubeIdOrUrl, outputPath, opts = {}) {
   const url = normalizeUrl(youtubeIdOrUrl);
   const fmt = opts.format ?? 'opus';
 
@@ -383,6 +441,7 @@ export async function downloadAudio(youtubeIdOrUrl, outputPath, opts = {}) {
     } catch (err) {
       lastErr = err;
       const msg = err?.message ?? '';
+      if (isSessionRateLimited(msg)) { const e = new Error('session_rate_limited'); e.detail = msg; throw e; }
       // Video permanentemente no disponible: no probar más clients.
       if (/video is unavailable|Video unavailable|Private video|has been removed|removed by the uploader|account.*terminated|members-only/i.test(msg)) {
         const e = new Error('video_unavailable'); e.permanent = true; throw e;

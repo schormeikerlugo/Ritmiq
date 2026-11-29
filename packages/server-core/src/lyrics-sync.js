@@ -89,8 +89,8 @@ function ytdlp(ytOpts, extra, ytId) {
   return new Promise((resolve, reject) => {
     const args = [...extra, '--no-warnings', '--no-playlist'];
     if (ytOpts?.jsRuntime) args.push('--js-runtimes', ytOpts.jsRuntime);
-    if (ytOpts?.cookiesFile) args.push('--cookies', ytOpts.cookiesFile);
-    else if (ytOpts?.cookiesFromBrowser) args.push('--cookies-from-browser', ytOpts.cookiesFromBrowser);
+    // Sin cookies: los subtítulos no las necesitan y así no se gasta la
+    // sesión de YouTube del dueño (que YouTube limita si se abusa).
     args.push(`https://www.youtube.com/watch?v=${ytId}`);
     const child = spawn(ytOpts?.binary ?? 'yt-dlp', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
