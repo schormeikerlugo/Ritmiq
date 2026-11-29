@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useImportStore } from '../../stores/import.js';
 import { useViewStore } from '../../stores/view.js';
-import { getLanBaseUrlSync, getTunnelUrlSync } from '../../lib/lan-client.js';
+import { hasServerSync } from '../../lib/lan-client.js';
 import { useMobileViewport } from '../../lib/use-mobile-viewport.js';
 import { isDesktop } from '../../lib/api.js';
 import { Modal } from '../Modal/Modal.jsx';
@@ -36,11 +36,10 @@ function ImportBody({ onClose }) {
     onClose();
   }, [reset, onClose]);
 
-  // Desktop siempre lista (yt-dlp + scraper local). PWA: necesita LAN local
-  // O tunnel remoto configurado.
-  const lanReady = (typeof window !== 'undefined' && Boolean(window.ritmiq))
-    || !!getLanBaseUrlSync()
-    || !!getTunnelUrlSync();
+  // Desktop siempre lista (yt-dlp + scraper local). PWA/TV: cualquier servidor
+  // (el 24/7 por defecto, o el PC por LAN/túnel). Antes solo miraba el PC y
+  // pedía "conexión con tu PC" aunque el servidor 24/7 estuviera disponible.
+  const lanReady = (typeof window !== 'undefined' && Boolean(window.ritmiq)) || hasServerSync();
 
   const matched = items.filter((i) => i.status === 'persisted').length;
   const errored = items.filter((i) => i.status === 'error').length;
@@ -62,7 +61,7 @@ function ImportBody({ onClose }) {
     <>
       {!lanReady && (
         <p className={styles.warning}>
-          Para importar de Spotify necesitas conexión con tu PC. Configúrala en Ajustes.
+          No hay conexión con el servidor de Ritmiq. Revisa tu conexión a internet e inténtalo de nuevo.
         </p>
       )}
 

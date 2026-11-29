@@ -552,6 +552,11 @@ export function startTunnelKeepalive() {
   };
 }
 
+/** ¿Hay algún servidor disponible (24/7, PC por LAN o túnel)? */
+export function hasServerSync() {
+  return !!preferredBase();
+}
+
 /**
  * Obtiene los datos de una playlist pública de Spotify vía LAN/Tunnel.
  * @param {string} spotifyUrl

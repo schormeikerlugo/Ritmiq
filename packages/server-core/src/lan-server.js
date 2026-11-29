@@ -1784,7 +1784,10 @@ export async function startLanServer({
           url.pathname === '/shared-cache/check' ||
           url.pathname === '/art/resolve' ||
           url.pathname === '/art/candidates' ||
-          url.pathname === '/lyrics/sync'
+          url.pathname === '/lyrics/sync' ||
+          // Import de Spotify: solo lee el embed público de una playlist, igual
+          // que /yt/search (antes daba 401 a quien buscaba sin device_token).
+          url.pathname === '/spotify/playlist'
         );
       // Modelo Y: ademas del owner token, aceptamos device_token aprobado
       // para todos los endpoints de musica (/yt/*, /stream/*, /download/*,
@@ -2624,8 +2627,10 @@ async function fetchSpotifyPlaylist(input) {
   const tracks = trackList
     .filter((t) => t?.title && t?.subtitle)
     .map((t) => ({
-      title: String(t.title),
-      artist: String(t.subtitle),
+      title: String(t.title).replace(/\u00a0/g, ' ').trim(),
+      // El embed separa artistas con espacio duro ("KAROL G,\u00a0Judeline"):
+      // normalizar para que la búsqueda en YouTube encuentre la canción.
+      artist: String(t.subtitle).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim(),
       durationMs: Number(t.duration ?? 0),
     }));
 
