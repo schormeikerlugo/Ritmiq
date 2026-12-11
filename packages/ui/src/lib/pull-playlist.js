@@ -2,7 +2,8 @@
  * pull-playlist — materializa un snapshot de playlist como una COPIA propia.
  *
  * Se usa en dos sitios:
- *   1. Inbox (playlist compartida por un amigo) — sin origen.
+ *   1. Inbox (playlist compartida por un amigo) — usa el ID del envío si
+ *      el snapshot antiguo no incluye el origen.
  *   2. Perfil de un amigo (jalar una playlist visible) — con origen
  *      (sourcePlaylistId + sourceOwnerId) para permitir re-sincronizar después.
  *
@@ -10,8 +11,7 @@
  *   a) Por cada track del snapshot → asegurar una fila en `tracks`
  *      (library.addFromMeta, idempotente por (user_id, yt_id)) y recolectar
  *      los UUID reales.
- *   b) Crear la playlist propia (con visibility + source_* si aplica).
- *   c) addTracks(playlistId, uuids).
+ *   b) Guardar la carátula y los vínculos de la copia en una transacción.
  *
  * Snapshot track shape: { ytId, title, artist, coverUrl, durationSeconds }
  */
@@ -19,6 +19,7 @@
 import { useLibraryStore } from '../stores/library.js';
 import { usePlaylistsStore } from '../stores/playlists.js';
 import { supabase } from './supabase.js';
+import { rowToPlaylist } from './sync.js';
 import { toast } from '../stores/toast.js';
 
 /**
@@ -29,11 +30,15 @@ import { toast } from '../stores/toast.js';
  *   sourcePlaylistId?: string|null,
  *   sourceOwnerId?: string|null,
  *   existingPlaylistId?: string|null,  // si se pasa, hace MERGE en vez de crear (re-sync)
+ *   legacyShareId?: string|null,
  * }} opts
  * @returns {Promise<{ playlist: any, added: number } | null>}
  */
 export async function pullPlaylistSnapshot(opts) {
-  const { name, tracks, coverUrl = null, sourcePlaylistId = null, sourceOwnerId = null, existingPlaylistId = null } = opts;
+  const {
+    name, tracks, coverUrl = null, sourcePlaylistId = null, sourceOwnerId = null,
+    existingPlaylistId = null, legacyShareId = null,
+  } = opts;
   const snapshot = Array.isArray(tracks) ? tracks.filter((t) => t?.ytId) : [];
   if (snapshot.length === 0) {
     toast.show({ message: 'Esa playlist está vacía', icon: 'Info' });
@@ -41,7 +46,6 @@ export async function pullPlaylistSnapshot(opts) {
   }
 
   const library = useLibraryStore.getState();
-  const playlists = usePlaylistsStore.getState();
 
   // a) Materializar cada track en la biblioteca (idempotente) → UUIDs reales.
   const uuids = [];
@@ -66,32 +70,19 @@ export async function pullPlaylistSnapshot(opts) {
     return null;
   }
 
-  // b) Crear (o reutilizar) la playlist propia.
-  let playlist;
-  if (existingPlaylistId) {
-    playlist = playlists.playlists.find((p) => p.id === existingPlaylistId) ?? null;
-    if (!playlist) {
-      // La copia local ya no existe: crear de nuevo.
-      playlist = await usePlaylistsStore.getState().create(name, {
-        coverUrl, sourcePlaylistId, sourceOwnerId, silent: true,
-      });
-    } else if (coverUrl && !playlist.coverUrl) {
-      // Re-sync: si la copia no tenía carátula y el original sí, adoptarla.
-      try { await usePlaylistsStore.getState().setCover(playlist.id, coverUrl); } catch {}
-    }
-  } else {
-    playlist = await usePlaylistsStore.getState().create(name, {
-      coverUrl, sourcePlaylistId, sourceOwnerId, silent: true,
-    });
-  }
-
-  // c) Añadir los tracks (addTracks dedup contra los ya presentes → merge OK).
-  const before = (usePlaylistsStore.getState().contents[playlist.id] ?? []).length;
-  await usePlaylistsStore.getState().addTracks(playlist.id, uuids);
-  const after = (usePlaylistsStore.getState().contents[playlist.id] ?? []).length;
-  const added = after - before;
-
-  return { playlist, added };
+  const { data, error } = await supabase.rpc('save_playlist_snapshot', {
+    p_name: name,
+    p_cover_url: coverUrl,
+    p_source_playlist_id: sourcePlaylistId,
+    p_source_owner_id: sourceOwnerId,
+    p_existing_id: existingPlaylistId,
+    p_legacy_share_id: legacyShareId,
+    p_track_ids: uuids,
+  });
+  if (error) throw error;
+  const playlist = rowToPlaylist(data.playlist);
+  await usePlaylistsStore.getState().applySavedSnapshot(playlist, data.track_ids ?? []);
+  return { playlist, added: data.added };
 }
 
 /**

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { api, isDesktop } from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import {
-  pullPlaylists, pushPlaylist, deletePlaylistRemote,
+  pullPlaylists, ensureFavorites, rowToPlaylist, pushPlaylist, deletePlaylistRemote,
   pullPlaylistContents, pushPlaylistTrack, removePlaylistTrackRemote,
   reorderPlaylistRemote, reorderPlaylistsRemote,
 } from '../lib/sync.js';
@@ -74,12 +74,14 @@ export const usePlaylistsStore = create((set, get) => ({
             getCachedPlaylists(),
             getCachedPlaylistContents(),
           ]);
-          if (cachedPls.length > 0) {
-            const favs = cachedPls.find((p) => p.name === FAVS_NAME);
+          const ownPlaylists = cachedPls.filter((p) => p.userId === userId);
+          if (ownPlaylists.length > 0) {
+            const favs = ownPlaylists.find((p) => p.isFavorites)
+              ?? ownPlaylists.find((p) => p.isFavorites === undefined && p.name === FAVS_NAME);
             set({
-              playlists: cachedPls.slice().sort(sortPlaylists),
+              playlists: ownPlaylists.sort(sortPlaylists),
               favoritesId: favs?.id ?? null,
-              contents: cachedContents,
+              contents: Object.fromEntries(ownPlaylists.map((p) => [p.id, cachedContents[p.id] ?? []])),
             });
           }
         } catch (e) {
@@ -90,7 +92,7 @@ export const usePlaylistsStore = create((set, get) => ({
       // ── 2. PULL desde Supabase y refrescar cache ──
       let remote, contents;
       try {
-        remote = await pullPlaylists();
+        remote = await pullPlaylists(userId);
         contents = await pullPlaylistContents();
       } catch (e) {
         // Sin internet: nos quedamos con lo hidratado de Dexie.
@@ -100,20 +102,10 @@ export const usePlaylistsStore = create((set, get) => ({
       }
 
       // Asegurar 'Favoritas'
-      let favs = remote.find((p) => p.name === FAVS_NAME);
+      let favs = remote.find((p) => p.isFavorites);
       if (!favs) {
-        favs = {
-          id: randomId(),
-          userId,
-          name: FAVS_NAME,
-          isOffline: false,
-          coverUrl: null,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
         try {
-          await pushPlaylist(favs);
-          if (isDesktop) await api.playlistsUpsert(favs);
+          favs = await ensureFavorites();
           remote.unshift(favs);
         } catch (err) {
           // Si falla por FK (auth.users sin la fila), la sesión es inválida
@@ -175,12 +167,33 @@ export const usePlaylistsStore = create((set, get) => ({
       visibility: opts.visibility ?? 'private',
       sourcePlaylistId: opts.sourcePlaylistId ?? null,
       sourceOwnerId: opts.sourceOwnerId ?? null,
+      isFavorites: false,
     };
     await tryOrQueue(() => pushPlaylist(p), { kind: 'playlist.upsert', payload: p });
     if (isDesktop) await api.playlistsUpsert(p);
-    set((s) => ({ playlists: [...s.playlists, p] }));
+    set((s) => ({
+      playlists: s.playlists.some((playlist) => playlist.id === p.id) ? s.playlists : [...s.playlists, p],
+    }));
     if (!opts.silent) toast.success(`Playlist "${name}" creada`, { icon: 'ListMusic' });
     return p;
+  },
+
+  async applySavedSnapshot(playlist, trackIds) {
+    set((s) => ({
+      playlists: [...s.playlists.filter((p) => p.id !== playlist.id), playlist].sort(sortPlaylists),
+      contents: { ...s.contents, [playlist.id]: trackIds },
+    }));
+
+    if (isDesktop) {
+      await api.playlistsUpsert(playlist);
+      for (const trackId of trackIds) await api.playlistsAddTrack({ playlistId: playlist.id, trackId });
+      await api.playlistsReorder({ playlistId: playlist.id, orderedTrackIds: trackIds });
+    } else {
+      cachePlaylists(get().playlists).catch(() => {});
+      cachePlaylistContents(get().contents).catch(() => {});
+    }
+
+    if (playlist.isOffline) trackIds.forEach(enqueueOfflineDownload);
   },
 
   /**
@@ -578,7 +591,7 @@ export const usePlaylistsStore = create((set, get) => ({
       return;
     }
     if (!row) return;
-    const incoming = remoteRowToPlaylist(row);
+    const incoming = rowToPlaylist(row);
     set((s) => {
       const idx = s.playlists.findIndex((p) => p.id === incoming.id);
       let playlists;
@@ -589,8 +602,10 @@ export const usePlaylistsStore = create((set, get) => ({
       } else {
         playlists = [...s.playlists, incoming];
       }
-      const favs = playlists.find((p) => p.name === 'Favoritas');
-      return { playlists: playlists.sort(sortPlaylists), favoritesId: favs?.id ?? s.favoritesId };
+      return {
+        playlists: playlists.sort(sortPlaylists),
+        favoritesId: incoming.isFavorites ? incoming.id : s.favoritesId,
+      };
     });
     if (isDesktop) api.playlistsUpsert(incoming).catch(() => {});
   },
@@ -600,12 +615,8 @@ export const usePlaylistsStore = create((set, get) => ({
    * @param {{eventType:'INSERT'|'UPDATE'|'DELETE', new:any, old:any}} ev
    */
   applyRemotePlaylistTrack({ eventType, new: row, old }) {
-    // El canal realtime de `playlist_tracks` va SIN filtro y confía en RLS.
-    // Desde que existe la visibilidad de playlists (public/friends), la RLS
-    // TAMBIÉN deja leer playlist_tracks de OTROS usuarios → llegan eventos de
-    // playlists ajenas. Hay que ignorarlos: solo aplicamos los de playlists
-    // que están en NUESTRO store (las nuestras). Sin esto aparecían playlists
-    // fantasma (la del dueño, vacía) al ver un perfil ajeno.
+    // Realtime no tiene filtro de propietario para esta tabla. Solo aplicar
+    // eventos de las playlists propias que ya están en el store.
     const evPid = row?.playlist_id ?? old?.playlist_id;
     if (!evPid) return;
     const isMine = get().playlists.some((p) => p.id === evPid);
@@ -646,19 +657,3 @@ export const usePlaylistsStore = create((set, get) => ({
     }
   },
 }));
-
-function remoteRowToPlaylist(r) {
-  return {
-    id: r.id,
-    userId: r.user_id,
-    name: r.name,
-    isOffline: !!r.is_offline,
-    coverUrl: r.cover_url ?? null,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-    sortKey: r.sort_key ?? 0,
-    visibility: r.visibility ?? 'private',
-    sourcePlaylistId: r.source_playlist_id ?? null,
-    sourceOwnerId: r.source_owner_id ?? null,
-  };
-}

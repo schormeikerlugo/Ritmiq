@@ -46,7 +46,11 @@ export function ShareToFriendModal({ track, playlist, onClose }) {
       ? {
           kind:             'playlist',
           playlistName:     playlist.name,
-          playlistSnapshot: { tracks: playlist.tracks },
+          playlistSnapshot: {
+            playlistId: playlist.id,
+            coverUrl: playlist.coverUrl ?? null,
+            tracks: playlist.tracks,
+          },
           message:          message.trim() || null,
         }
       : {

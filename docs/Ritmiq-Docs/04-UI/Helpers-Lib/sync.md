@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/lib/sync.js
 tags: [helper, sync, supabase, pull, push]
 ---
@@ -22,7 +22,9 @@ tags: [helper, sync, supabase, pull, push]
 | `pullTracks()` | Supabase → cliente | SELECT * tracks ORDER BY created_at DESC |
 | `pushTrack(track)` | cliente → Supabase | UPSERT on conflict id |
 | `deleteTrackRemote(trackId)` | cliente → Supabase | DELETE WHERE id |
-| `pullPlaylists()` | Supabase → cliente | SELECT * playlists ORDER BY created_at ASC |
+| `pullPlaylists(userId)` | Supabase → cliente | Solo playlists propias, ordenadas por `sort_key` descendente y `created_at` ascendente |
+| `ensureFavorites()` | Supabase → cliente | Obtiene o crea la playlist de sistema de la sesión |
+| `rowToPlaylist(row)` | Supabase → cliente | Convierte una fila al modelo, incluido `isFavorites` |
 | `pushPlaylist(p)` | cliente → Supabase | UPSERT on conflict id |
 | `deletePlaylistRemote(playlistId)` | cliente → Supabase | DELETE |
 | `pullPlaylistContents()` | Supabase → cliente | `{ playlistId: [trackId] }` ordenado por position |
@@ -70,4 +72,5 @@ Aplica [[url-rewrite]] para que las portadas guardadas con IP loopback funcionen
 | Sin `onConflict` en upsert | Inserta duplicados si el track ya existe → error de PK violation. |
 
 ## Notas / Changelog
+- 2026-12-11: el pull de playlists exige propietario; mapper compartido con Realtime y copias.
 - 2026-05-22: nivel medio.

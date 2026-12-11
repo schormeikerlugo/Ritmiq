@@ -81,7 +81,7 @@ export async function deleteTrackRemote(trackId) {
 /* ── playlists ──────────────────────────────────────────────────────── */
 
 /** @param {any} row */
-function rowToPlaylist(row) {
+export function rowToPlaylist(row) {
   return {
     id: row.id,
     userId: row.user_id,
@@ -94,6 +94,7 @@ function rowToPlaylist(row) {
     visibility: row.visibility ?? 'private',
     sourcePlaylistId: row.source_playlist_id ?? null,
     sourceOwnerId: row.source_owner_id ?? null,
+    isFavorites: !!row.is_favorites,
   };
 }
 
@@ -118,15 +119,22 @@ function playlistToRow(p) {
 }
 
 /** @returns {Promise<Playlist[]>} */
-export async function pullPlaylists() {
+export async function pullPlaylists(userId) {
   // Orden: sort_key DESC (drag + uso), created_at como desempate estable.
   const { data, error } = await supabase
     .from('playlists')
     .select('*')
+    .eq('user_id', userId)
     .order('sort_key', { ascending: false })
     .order('created_at', { ascending: true });
   if (error) throw error;
   return (data ?? []).map(rowToPlaylist);
+}
+
+export async function ensureFavorites() {
+  const { data, error } = await supabase.rpc('ensure_favorites');
+  if (error) throw error;
+  return rowToPlaylist(data);
 }
 
 /**

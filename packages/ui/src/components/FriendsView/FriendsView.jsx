@@ -535,7 +535,7 @@ function InboxCard({ item, onPlay, onSave }) {
         ? `${item.playlistSnapshot.tracks.length} ${item.playlistSnapshot.tracks.length === 1 ? 'canción' : 'canciones'}`
         : '');
 
-  const cover = item.coverUrl ?? item.playlistSnapshot?.tracks?.[0]?.coverUrl ?? null;
+  const cover = item.playlistSnapshot?.coverUrl ?? item.coverUrl ?? item.playlistSnapshot?.tracks?.[0]?.coverUrl ?? null;
   const senderDisplay = item.senderDisplayName ?? item.senderUsername;
 
   return (
@@ -727,9 +727,15 @@ async function handleSavePlaylist(item) {
   const { pullPlaylistSnapshot } = await import('../../lib/pull-playlist.js');
   try {
     const name = item.playlistName ?? `Playlist de @${item.senderUsername}`;
+    const snapshot = item.playlistSnapshot;
+    const sourcePlaylistId = snapshot?.playlistId ?? null;
     const res = await pullPlaylistSnapshot({
       name,
-      tracks: item.playlistSnapshot?.tracks ?? [],
+      tracks: snapshot?.tracks ?? [],
+      coverUrl: snapshot?.coverUrl ?? item.coverUrl ?? null,
+      sourcePlaylistId,
+      sourceOwnerId: sourcePlaylistId ? item.senderId : null,
+      legacyShareId: sourcePlaylistId ? null : item.id,
     });
     if (res) {
       await useSocialStore.getState().markInboxItemSaved(item.id);

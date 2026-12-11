@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-28
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/stores/playlists.js
 tags: [store, playlists, favoritas, offline, sync, realtime, orden]
 ---
@@ -48,7 +48,7 @@ UI: **Sidebar** usa drag HTML5 nativo para reordenar (distingue el MIME
 
 ## Invariante: playlist "Favoritas"
 
-La playlist `FAVS_NAME = 'Favoritas'` siempre existe. `load()` la crea automáticamente si no existe en Supabase. `favoritesId` es su id.
+`favoritesId` identifica la playlist de sistema marcada con `isFavorites`. Si falta, `load()` llama a `ensure_favorites()` para obtenerla o crearla en Supabase. El nombre solo identifica Favoritas en cachés antiguas que aún no tienen el marcador.
 
 ## Inventario de acciones
 
@@ -76,29 +76,7 @@ La playlist `FAVS_NAME = 'Favoritas'` siempre existe. `load()` la crea automáti
 ## Anatomía del código (snippets clave)
 
 ### 1. Auto-creación de Favoritas con sign-out en FK inválida
-`packages/ui/src/stores/playlists.js:87-113`
-
-```js
-let favs = remote.find((p) => p.name === FAVS_NAME);
-if (!favs) {
-  favs = { id: randomId(), userId, name: FAVS_NAME, ... };
-  try {
-    await pushPlaylist(favs);
-    if (isDesktop) await api.playlistsUpsert(favs);
-    remote.unshift(favs);
-  } catch (err) {
-    // Si falla por FK (auth.users sin la fila), la sesión es inválida
-    // → sign out automático.
-    const code = err?.code ?? err?.details ?? '';
-    if (String(code).includes('23503') || /foreign key/.test(err?.message ?? '')) {
-      await supabase.auth.signOut();
-      set({ ..., error: 'Sesión expirada. Vuelve a iniciar sesión.' });
-      return;
-    }
-    throw err;
-  }
-}
-```
+Carga las playlists del dueño actual tanto en la consulta remota como al hidratar Dexie. Si ninguna tiene `isFavorites`, usa `ensureFavorites()` y añade la fila devuelta.
 
 **Por qué sign-out automático en FK 23503**: si el INSERT de Favoritas falla por `foreign key violation` contra `auth.users`, significa que el `user_id` en el token ya no existe en la DB (típico tras `supabase db reset`). Seguir con esa sesión generaría errores en cascada en todas las operaciones. El sign-out forzado es más limpio que mostrar errores crípticos.
 
@@ -196,5 +174,6 @@ set((s) => {
 | `applyRemotePlaylistTrack` insertando al final | Tracks de otros dispositivos aparecen al final aunque se añadieran en el medio. |
 
 ## Notas / Changelog
+- 2026-12-11: Favoritas única por cuenta, biblioteca filtrada por dueño y copia compartida sincronizada desde el resultado de `save_playlist_snapshot`.
 - 2026-05-22: nivel pleno.
 - 2026-06-13 (selección múltiple): añadidas acciones plurales `addTracks`, `removeTracks`, `toggleFavoriteMany` para operar sobre N tracks con **un solo `set` de estado y un único toast agregado** (en vez de N toasts y N renders al iterar las variantes singulares). Consumidas por [[PlaylistView]], [[Library]] (filtro Descargados) y [[SaveDialog]] (modo multi-track). Ver [[Decisiones-Tecnicas-ADR|ADR-030]].

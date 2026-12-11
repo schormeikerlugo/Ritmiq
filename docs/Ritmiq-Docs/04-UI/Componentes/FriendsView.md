@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/components/FriendsView/FriendsView.jsx
 tags: [componente, social, amigos, presencia, solicitudes, inbox]
 ---
@@ -55,6 +55,7 @@ Cuando el usuario está en esta vista, [[use-badge]] recibe `autoClearOnViewing=
 | `loadFriends` sin cargar `profiles` por separado | `mutual_friends` VIEW sin FK → error de join en PostgREST. |
 
 ## Notas / Changelog
+- 2026-12-11: «Guardar playlist» pasa carátula y origen a `pullPlaylistSnapshot`; los envíos antiguos se identifican por su propio ID.
 - 2026-05-22: nivel pleno.
 - 2026-06-01 (**invitar a jam**, Bloque 3.6):
   - **FriendsTab**: botón "Invitar" (pill accent, icono `Radio`) en cada fila, visible solo si el

@@ -3,7 +3,7 @@ tipo: flujo
 capa: flujo
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 tags: [flujo, social, share, push, realtime]
 ---
 
@@ -75,5 +75,10 @@ sequenceDiagram
 - DB: [[shared_items]], [[push_subscriptions]], [[friendships]].
 - Realtime: [[use-social-realtime]] canal `shared_items`.
 
+## Guardar una playlist compartida
+
+La bandeja y el perfil llaman a `pullPlaylistSnapshot` (`packages/ui/src/lib/pull-playlist.js`). Primero se materializan las canciones en la cuenta receptora; luego `save_playlist_snapshot()` confirma en una transacción la copia privada, su carátula y sus canciones en orden. La copia del mismo origen se reutiliza, también al sincronizar nuevamente. Para envíos antiguos sin origen se usa su ID como identidad, sin deducir el original a partir del nombre.
+
 ## Notas / Changelog
+- 2026-12-11: guardar desde bandeja y perfil reutiliza la misma copia si se conoce el origen.
 - 2026-05-22: F8.

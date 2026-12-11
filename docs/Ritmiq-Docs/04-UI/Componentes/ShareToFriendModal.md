@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/components/ShareToFriendModal/ShareToFriendModal.jsx
 tags: [componente, social, share, modal, amigos]
 ---
@@ -47,4 +47,5 @@ tags: [componente, social, share, modal, amigos]
 - [[PlaylistView]] → menú contextual del header.
 
 ## Notas / Changelog
+- 2026-12-11: los snapshots de playlist incluyen `playlistId`, `coverUrl` y las canciones en orden.
 - 2026-05-22: nivel medio.
