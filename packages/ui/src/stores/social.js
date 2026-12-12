@@ -37,6 +37,9 @@ export const useSocialStore = create((set, get) => ({
   /** @type {Friend[]} amigos con status='accepted' */
   friends: [],
   friendsLoading: false,
+  friendsError: false,
+  friendsOwner: null,
+  friendsRequest: 0,
 
   /** @type {FriendRequest[]} solicitudes entrantes pendientes */
   incomingRequests: [],
@@ -251,38 +254,43 @@ export const useSocialStore = create((set, get) => ({
   // ── Amigos ─────────────────────────────────────────────────────────
 
   async loadFriends(userId) {
-    set({ friendsLoading: true });
-    // mutual_friends es una VIEW (no tabla) por lo que PostgREST no puede
-    // hacer embedded joins. Hacemos dos pasos: 1) IDs de amigos, 2) lookup
-    // de perfiles. Mas robusto que confiar en hidden FK.
-    const { data: friendRows } = await supabase
-      .from('mutual_friends')
-      .select('friend_id')
-      .eq('user_id', userId);
-
-    const ids = (friendRows ?? []).map((r) => r.friend_id);
-    if (ids.length === 0) {
-      set({ friends: [], friendsLoading: false });
-      return;
-    }
-
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('user_id, username, display_name, avatar_url')
-      .in('user_id', ids);
-
-    const profileMap = new Map((profiles ?? []).map((p) => [p.user_id, p]));
-    const friends = ids.map((id) => {
-      const p = profileMap.get(id);
-      return {
-        id,
-        userId:      id,
-        username:    p?.username ?? '',
-        displayName: p?.display_name ?? null,
-        avatarUrl:   p?.avatar_url ?? null,
-      };
+    if (!userId) return;
+    // Arranque, navegación y Realtime pueden solaparse. Solo la consulta
+    // más reciente puede sustituir la lista de esta cuenta.
+    const request = get().friendsRequest + 1;
+    set({
+      friendsRequest: request, friendsOwner: userId, friendsLoading: true, friendsError: false,
+      ...(get().friendsOwner !== userId ? { friends: [] } : {}),
     });
-    set({ friends, friendsLoading: false });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const { data: rows, error } = await supabase.from('mutual_friends')
+        .select('friend_id').eq('user_id', userId).abortSignal(controller.signal);
+      if (request !== get().friendsRequest) return;
+      if (error || !Array.isArray(rows)) throw error ?? new Error('Sin datos de amistad');
+      const ids = rows.map(r => r.friend_id);
+      let friends = [];
+      if (ids.length) {
+        const { data, error: profileError } = await supabase.from('profiles')
+          .select('user_id, username, display_name, avatar_url')
+          .in('user_id', ids).abortSignal(controller.signal);
+        if (profileError || !Array.isArray(data)) throw profileError ?? new Error('Sin perfiles');
+        const profiles = new Map(data.map(p => [p.user_id, p]));
+        friends = ids.map(id => {
+          const p = profiles.get(id);
+          return {
+            id, userId: id, username: p?.username ?? 'Usuario',
+            displayName: p?.display_name ?? null, avatarUrl: p?.avatar_url ?? null,
+          };
+        });
+      }
+      if (request === get().friendsRequest) set({ friends, friendsLoading: false });
+    } catch {
+      if (request === get().friendsRequest) set({ friendsError: true, friendsLoading: false });
+    } finally {
+      clearTimeout(timeout);
+    }
   },
 
   // ── Solicitudes ────────────────────────────────────────────────────
@@ -661,6 +669,9 @@ export const useSocialStore = create((set, get) => ({
     set({
       profile: null,
       friends: [],
+      friendsOwner: null,
+      friendsError: false,
+      friendsRequest: get().friendsRequest + 1,
       incomingRequests: [],
       outgoingRequests: [],
       inbox: [],

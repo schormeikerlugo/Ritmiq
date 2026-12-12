@@ -96,10 +96,8 @@ export const useViewStore = create((set, get) => ({
    *  'devices', 'pairing', etc.). null = grid principal de Ajustes. */
   settingsSubview: null,
 
-  /** @type {null | 'friends'|'activity'|'requests'|'search'|'inbox'}
-   *  Pestaña inicial deseada al abrir FriendsView (deep-link / notif). La lee
-   *  FriendsView al montar y luego se limpia. */
-  friendsTab: null,
+  /** @type {'friends'|'activity'|'requests'|'search'|'inbox'} Pestaña activa. */
+  friendsTab: 'friends',
   /** @param {'friends'|'activity'|'requests'|'search'|'inbox'} tab */
   setFriendsTab: (tab) => set({ friendsTab: tab }),
 

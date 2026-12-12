@@ -27,16 +27,8 @@ import styles from './FriendsView.module.css';
 
 export function FriendsView() {
   const user = useAuthStore((s) => s.user);
-  // Pestaña inicial: si un deep-link / notificación pidió una concreta
-  // (view store friendsTab), abrir en ella y limpiarla.
-  const requestedTab = useViewStore((s) => s.friendsTab);
-  const [tab, setTab] = useState(() => requestedTab ?? 'friends');
-  useEffect(() => {
-    if (requestedTab) {
-      setTab(requestedTab);
-      useViewStore.getState().setFriendsTab(null);
-    }
-  }, [requestedTab]);
+  const activeTab = useViewStore((s) => s.friendsTab);
+  const setTab = useViewStore((s) => s.setFriendsTab);
 
   const incomingCount = useSocialStore((s) => s.incomingRequests.length);
   const unreadInbox   = useSocialStore((s) => s.inbox.filter((i) => !i.readAt).length);
@@ -55,7 +47,7 @@ export function FriendsView() {
     loadNotifications(user.id);
     loadJamInvites(user.id);
     loadFriendsPresence();
-  }, [user]);
+  }, [user?.id]);
 
   const tabs = [
     { id: 'friends',  label: 'Amigos',     icon: 'Users' },
@@ -64,6 +56,7 @@ export function FriendsView() {
     { id: 'search',   label: 'Buscar',      icon: 'Search' },
     { id: 'inbox',    label: 'Compartido',  icon: 'Inbox',     badge: unreadInbox },
   ];
+  const tab = tabs.some(t => t.id === activeTab) ? activeTab : 'friends';
 
   return (
     <div className={styles.root}>
@@ -93,7 +86,7 @@ export function FriendsView() {
       </div>
 
       {/* Contenido del tab activo */}
-      <div className={styles.content} role="tabpanel" data-scroll-reset="true">
+      <div key={tab} className={styles.content} role="tabpanel" data-scroll-reset="true">
         {tab === 'friends'  && <FriendsTab />}
         {tab === 'activity' && <ActivityTab />}
         {tab === 'requests' && <RequestsTab />}
@@ -142,6 +135,8 @@ function JamBanner() {
 // ── Tab: Amigos ───────────────────────────────────────────────────────
 
 function FriendsTab() {
+  const userId = useAuthStore(s => s.user?.id);
+  const friendsError = useSocialStore(s => s.friendsError);
   const friends        = useSocialStore((s) => s.friends);
   const friendsLoading = useSocialStore((s) => s.friendsLoading);
   const presence       = useSocialStore((s) => s.friendsPresence);
@@ -166,7 +161,13 @@ function FriendsTab() {
     }
   };
 
-  if (friendsLoading) return <TrackRowSkeleton count={5} />;
+  const retry = () => userId && useSocialStore.getState().loadFriends(userId);
+  if (friends.length === 0 && friendsLoading) return <TrackRowSkeleton count={5} />;
+  if (friends.length === 0 && friendsError) {
+    return <EmptyState icon="AlertCircle" title="No pudimos cargar tus amigos"
+      subtitle="Revisa tu conexión y vuelve a intentarlo."
+      action={{ label: 'Reintentar', onClick: retry }} />;
+  }
   if (friends.length === 0) {
     return (
       <EmptyState
@@ -179,6 +180,11 @@ function FriendsTab() {
 
   return (
     <>
+      {friendsError && (
+        <p role="status" className={styles.refreshError}>
+          No se pudo actualizar la lista. <button onClick={retry}>Reintentar</button>
+        </p>
+      )}
       <ul className={styles.list}>
         {friends.map((f) => {
           const p = presence.get(f.userId);

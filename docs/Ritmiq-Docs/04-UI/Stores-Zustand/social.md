@@ -224,6 +224,7 @@ bug que ya se había corregido para `loadProfile`. Commit `c0673b1`.
 | `reset()` que no limpia `friendsPresence` | Presencia del usuario anterior visible para el siguiente que hace login. |
 
 ## Notas / Changelog
+- 2026-12-11: `loadFriends` conserva la última lista de la cuenta durante la actualización, ignora respuestas anteriores y marca `friendsError` ante fallos o al superar 15 segundos.
 - 2026-08-11: `loadFriends` + `loadInbox` se cargan al login en `App.jsx` (antes solo al abrir FriendsView → compartir canción quedaba bloqueado sin abrir Amigos). Commit `c0673b1`.
 - 2026-05-22: nivel pleno.
 - 2026-06-01 (**invitaciones de jam**, Bloque 3.6): estado nuevo `jamInvites[]`; `pendingCount`

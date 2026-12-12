@@ -55,6 +55,7 @@ Cuando el usuario está en esta vista, [[use-badge]] recibe `autoClearOnViewing=
 | `loadFriends` sin cargar `profiles` por separado | `mutual_friends` VIEW sin FK → error de join en PostgREST. |
 
 ## Notas / Changelog
+- 2026-12-11: la navegación abre la lista incluso desde otra pestaña. Si falla la carga se ofrece Reintentar y se mantienen visibles los perfiles ya cargados.
 - 2026-12-11: + en la actividad de amigos abre [[SaveDialog]] con la canción seleccionada, aunque el amigo cambie de pista después.
 - 2026-12-11: «Guardar playlist» pasa carátula y origen a `pullPlaylistSnapshot`; los envíos antiguos se identifican por su propio ID.
 - 2026-05-22: nivel pleno.
