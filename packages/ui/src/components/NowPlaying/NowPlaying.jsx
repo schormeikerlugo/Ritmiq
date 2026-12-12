@@ -193,7 +193,7 @@ export function NowPlaying() {
   }, [open]);
 
   const ephemeral = currentTrack ? isEphemeralTrack(currentTrack) : false;
-  const fav = !!currentTrack && !ephemeral && isFavorite(currentTrack.id);
+  const fav = usePlaylistsStore(s => !!currentTrack && !ephemeral && s.isFavorite(currentTrack.id));
 
   const handleClose = () => {
     if (closing) return;

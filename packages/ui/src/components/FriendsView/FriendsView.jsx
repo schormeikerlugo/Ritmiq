@@ -20,6 +20,7 @@ import { toast } from '../../stores/toast.js';
 import { Icon } from '../Icon/Icon.jsx';
 import { EmptyState } from '../primitives/index.js';
 import { TrackRowSkeleton } from '../Skeleton/index.js';
+import { SaveDialog, SavePresenceButton } from '../SaveDialog/SaveDialog.jsx';
 import styles from './FriendsView.module.css';
 
 // ── Componente raiz ───────────────────────────────────────────────────
@@ -150,6 +151,7 @@ function FriendsTab() {
   const jamSession = useJamStore((s) => s.session);
   const canInvite  = jamMode === 'hosting' && !!jamSession;
   const [inviting, setInviting] = useState(null);
+  const [saving, setSaving] = useState(null);
 
   const inviteToJam = async (friend) => {
     if (!jamSession) return;
@@ -176,46 +178,51 @@ function FriendsTab() {
   }
 
   return (
-    <ul className={styles.list}>
-      {friends.map((f) => {
-        const p = presence.get(f.userId);
-        return (
-          <li key={f.userId} className={styles.friendRow} role="button" tabIndex={0} onClick={() => goProfile(f.userId)}>
-            <Avatar user={f} />
-            <div className={styles.friendInfo}>
-              <span className={styles.displayName}>{f.displayName ?? f.username}</span>
-              <span className={styles.username}>@{f.username}</span>
-              {p && (
-                <div className={styles.presenceRow}>
-                  {p.coverUrl && (
-                    <img src={p.coverUrl} alt="" className={styles.presenceCover} loading="lazy" />
+    <>
+      <ul className={styles.list}>
+        {friends.map((f) => {
+          const p = presence.get(f.userId);
+          return (
+            <li key={f.userId} className={styles.friendRow}>
+              <button type="button" className={styles.profileLink} onClick={() => goProfile(f.userId)}>
+                <Avatar user={f} />
+                <span className={styles.friendInfo}>
+                  <span className={styles.displayName}>{f.displayName ?? f.username}</span>
+                  <span className={styles.username}>@{f.username}</span>
+                  {p && (
+                    <span className={styles.presenceRow}>
+                      {p.coverUrl && (
+                        <img src={p.coverUrl} alt="" className={styles.presenceCover} loading="lazy" />
+                      )}
+                      <span className={styles.presenceLabel}>
+                        <Icon name="Headphones" size={12} />
+                        {p.title ?? 'Escuchando música'}
+                        {p.artist ? ` · ${p.artist}` : ''}
+                      </span>
+                    </span>
                   )}
-                  <span className={styles.presenceLabel}>
-                    <Icon name="Headphones" size={12} />
-                    {p.title ?? 'Escuchando musica'}
-                    {p.artist ? ` · ${p.artist}` : ''}
-                  </span>
-                </div>
-              )}
-            </div>
-            {canInvite ? (
-              <button
-                className={styles.inviteJamBtn}
-                disabled={inviting === f.userId}
-                onClick={(e) => { e.stopPropagation(); inviteToJam(f); }}
-                aria-label={`Invitar a ${f.displayName ?? f.username} a la jam`}
-                title="Invitar a la jam"
-              >
-                <Icon name="Radio" size={14} />
-                {inviting === f.userId ? '...' : 'Invitar'}
+                </span>
+                {!canInvite && !p?.ytId && <Icon name="ChevronRight" size={16} className={styles.chevron} />}
               </button>
-            ) : (
-              <Icon name="ChevronRight" size={16} className={styles.chevron} />
-            )}
-          </li>
-        );
-      })}
-    </ul>
+              <SavePresenceButton entry={p} onSave={setSaving} />
+              {canInvite && (
+                <button
+                  className={styles.inviteJamBtn}
+                  disabled={inviting === f.userId}
+                  onClick={() => inviteToJam(f)}
+                  aria-label={`Invitar a ${f.displayName ?? f.username} a la jam`}
+                  title="Invitar a la jam"
+                >
+                  <Icon name="Radio" size={14} />
+                  {inviting === f.userId ? '...' : 'Invitar'}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {saving && <SaveDialog track={saving} onClose={() => setSaving(null)} />}
+    </>
   );
 }
 

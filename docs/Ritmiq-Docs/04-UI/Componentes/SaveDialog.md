@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-06-13
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/components/SaveDialog/SaveDialog.jsx
 tags: [componente, guardar, playlist, modal, portal]
 ---
@@ -67,6 +67,7 @@ El cuerpo (`SaveDialogBody`) es un componente separado con su propio estado loca
 - [[Library]] → barra de selección del filtro Descargados (multi)
 
 ## Notas / Changelog
+- 2026-12-11: `SavePresenceButton` y resolución por `ytId` para mantener los checks actualizados al guardar una candidata en varias playlists.
 - 2026-05-22: nivel medio.
 - 2026-06-13 (multi-track): soporta `tracks[]` además de `track` (back-compat). Checkbox
   tri-estado por playlist + acciones plurales `addTracks`/`removeTracks`. Usado por la

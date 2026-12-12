@@ -118,7 +118,12 @@ export const useViewStore = create((set, get) => ({
   goStats:     () => set({ view: { kind: 'stats' }, history: [], sidebarOpen: false }),
   goHistory:   () => set({ view: { kind: 'history' }, history: [], sidebarOpen: false }),
   /** @param {'friends'|'activity'|'requests'|'search'|'inbox'} [tab] */
-  goFriends:   (tab) => set({ view: { kind: 'friends' }, history: [], sidebarOpen: false, ...(tab ? { friendsTab: tab } : {}) }),
+  // Sidebar y BottomNav también pasan este handler directamente a onClick.
+  // El evento de React no es una pestaña ni debe quedar en el store.
+  goFriends: (tab) => set({
+    view: { kind: 'friends' }, history: [], sidebarOpen: false,
+    friendsTab: ['friends', 'activity', 'requests', 'search', 'inbox'].includes(tab) ? tab : 'friends',
+  }),
   /** @param {string} userId */
   goProfile:   (userId) => navigateTo(set, get, { kind: 'profile', userId }),
   goSearchView: () => set({ view: { kind: 'search', query: '' }, history: [], sidebarOpen: false }),

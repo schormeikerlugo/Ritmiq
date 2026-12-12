@@ -165,6 +165,15 @@
 }
 .friendRow:hover { background: var(--color-bg-2); }
 
+.profileLink {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-3);
+  text-align: left;
+}
+
 /* ── Avatar ──────────────────────────────────────────────────────── */
 
 .avatar {

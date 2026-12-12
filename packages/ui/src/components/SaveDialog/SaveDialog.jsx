@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLibraryStore } from '../../stores/library.js';
 import { usePlaylistsStore } from '../../stores/playlists.js';
-import { isEphemeralTrack } from '../../lib/track-helpers.js';
+import { isEphemeralTrack, presenceTrack } from '../../lib/track-helpers.js';
 import { useMobileViewport } from '../../lib/use-mobile-viewport.js';
 import { isDesktop } from '../../lib/api.js';
 import { Icon } from '../Icon/Icon.jsx';
@@ -10,6 +10,19 @@ import { Button, TextField } from '../primitives/index.js';
 import { useBottomSheet } from '../../stores/bottom-sheet.js';
 import { toast } from '../../stores/toast.js';
 import styles from './SaveDialog.module.css';
+
+export function SavePresenceButton({ entry, onSave }) {
+  const saved = useLibraryStore(s => !!entry?.ytId && s.tracks.some(t => t.ytId === entry.ytId));
+  if (!entry?.ytId) return null;
+  const label = `${saved ? 'Gestionar playlists de' : 'Guardar'} ${entry.title || 'esta canción'}`;
+  return (
+    <button type="button" className={styles.presenceSave} data-saved={saved}
+      title={label} aria-label={label}
+      onClick={() => onSave(presenceTrack(entry, useLibraryStore.getState().tracks))}>
+      <Icon name={saved ? 'Check' : 'Plus'} size={20} />
+    </button>
+  );
+}
 
 /**
  * Cuerpo del dialog — extraido como componente propio para que tenga su
@@ -34,7 +47,11 @@ function SaveBody({ track, tracks: tracksProp, onClose }) {
   // Modo multi: si llega `tracks` (array) operamos sobre todos; si no,
   // back-compat con el `track` único.
   const multi = Array.isArray(tracksProp) && tracksProp.length > 0;
-  const items = multi ? tracksProp : (track ? [track] : []);
+  // El sheet móvil conserva la referencia inicial aunque la canción ya se
+  // haya guardado. Resolverla por ytId para reflejar su UUID y sus checks.
+  const items = (multi ? tracksProp : (track ? [track] : [])).map(t =>
+    isEphemeralTrack(t) && t.ytId ? libraryTracks.find(x => x.ytId === t.ytId) ?? t : t
+  );
 
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -73,6 +90,8 @@ function SaveBody({ track, tracks: tracksProp, onClose }) {
         { icon: 'Library' },
       );
       onClose();
+    } catch {
+      toast.error('No se pudo guardar en tu biblioteca. Inténtalo de nuevo.');
     } finally { setBusy(false); }
   };
 
@@ -100,6 +119,8 @@ function SaveBody({ track, tracks: tracksProp, onClose }) {
         if (allPresent) await removeTrack(pl.id, ids[0]);
         else await addTrack(pl.id, ids[0]);
       }
+    } catch {
+      toast.error('No se pudo actualizar la playlist. Inténtalo de nuevo.');
     } finally { setBusy(false); }
   };
 
@@ -116,6 +137,8 @@ function SaveBody({ track, tracks: tracksProp, onClose }) {
       setCreating(false);
       setNewName('');
       onClose();
+    } catch {
+      toast.error('No se pudo guardar en la nueva playlist. Inténtalo de nuevo.');
     } finally { setBusy(false); }
   };
 
@@ -161,6 +184,7 @@ function SaveBody({ track, tracks: tracksProp, onClose }) {
             <li key={pl.id}>
               <button
                 className={styles.row}
+                aria-pressed={partial ? 'mixed' : checked}
                 onClick={() => onTogglePlaylist(pl)}
                 disabled={busy}
               >

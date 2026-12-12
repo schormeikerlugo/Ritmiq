@@ -316,6 +316,8 @@ Cada decisión sigue el formato:
 
 ## ADR-036 — Compartido dinámico de playlists: visibilidad, jalado y notificaciones
 
+- **Actividad de amigos (2026-12-11)**: Amigos y Perfil ofrecen guardar una canción visible mediante la misma lógica de biblioteca y playlists. Se conserva la privacidad de presencia: solo se consume la actividad que Supabase comparte con amigos mutuos. El identificador de YouTube nunca se usa como UUID de la biblioteca.
+
 - **Contexto**: compartir playlists solo existía como snapshot JSON al inbox, y el botón "Guardar" del inbox estaba **roto** (llamaba `createPlaylist`/`addTracksToPlaylist` inexistentes y pasaba objetos donde se esperaban trackIds). No había forma de que otros descubrieran/"jalaran" tus playlists desde tu perfil, ni control de visibilidad, ni notificaciones.
 - **Decisión**:
   1. **Visibilidad por playlist** (`playlists.visibility` = `private`|`friends`|`public`, default `private`). Índice parcial para las expuestas. Selector en el menú de PlaylistView + badge en el header. Favoritas siempre privada.

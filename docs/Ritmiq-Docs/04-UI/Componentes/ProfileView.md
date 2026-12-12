@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/components/ProfileView/ProfileView.jsx
 tags: [componente, perfil, social, presencia, amistad]
 ---
@@ -47,7 +47,7 @@ Si el amigo tiene `friendsPresence.get(userId)` activo y `show_activity=true`:
 "Escuchando ahora · Título · Artista"
 [▶ Escuchar también]
 ```
-Click en "Escuchar también" → `playNow([metaToCandidate(presenceEntry)])`.
+«Escuchando ahora» usa `presenceTrack` para reproducir la canción propia si existe o una candidata `yt:`. El botón + abre [[SaveDialog]] sin iniciar la reproducción.
 
 ## Datos del perfil
 
@@ -58,4 +58,5 @@ supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle()
 Los perfiles son públicos (sin RLS restrictiva en esta tabla).
 
 ## Notas / Changelog
+- 2026-12-11: guardado desde actividad visible de amigos y corrección del ID al reproducir.
 - 2026-05-22: nivel medio.

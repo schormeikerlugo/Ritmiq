@@ -15,6 +15,9 @@ import { useViewStore } from '../../stores/view.js';
 import { useSocialStore } from '../../stores/social.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { usePlayerStore } from '../../stores/player.js';
+import { useLibraryStore } from '../../stores/library.js';
+import { presenceTrack } from '../../lib/track-helpers.js';
+import { SaveDialog, SavePresenceButton } from '../SaveDialog/SaveDialog.jsx';
 import { supabase } from '../../lib/supabase.js';
 import { Icon } from '../Icon/Icon.jsx';
 import { EmptyState } from '../primitives/index.js';
@@ -35,6 +38,7 @@ export function ProfileView({ userId }) {
   const [loading, setLoading]   = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [shareOpen, setShareOpen]   = useState(false);
+  const [saving, setSaving] = useState(null);
 
   // Playlists visibles del perfil (resueltas por la Edge get-profile-playlists,
   // que respeta visibilidad + amistad).
@@ -124,7 +128,7 @@ export function ProfileView({ userId }) {
   const pendingOut = outgoingReqs.some((r) => r.requesterId === userId);
   const pendingIn  = incomingReqs.find((r) => r.requesterId === userId);
 
-  const presenceEntry = presence.get(userId);
+  const presenceEntry = isFriend && profile?.show_activity ? presence.get(userId) : null;
 
   async function handleAddFriend() {
     setActionBusy(true);
@@ -149,17 +153,8 @@ export function ProfileView({ userId }) {
   }
 
   function handlePlaySameTrack() {
-    if (!presenceEntry?.ytId) return;
-    usePlayerStore.getState().playNow({
-      id:    presenceEntry.ytId,
-      ytId:  presenceEntry.ytId,
-      yt_id: presenceEntry.ytId,
-      title:  presenceEntry.title ?? '',
-      artist: presenceEntry.artist ?? '',
-      coverUrl:  presenceEntry.coverUrl,
-      cover_url: presenceEntry.coverUrl,
-      source: 'youtube',
-    });
+    const track = presenceTrack(presenceEntry, useLibraryStore.getState().tracks);
+    if (track) usePlayerStore.getState().playNow(track);
   }
 
   if (loading) {
@@ -224,24 +219,28 @@ export function ProfileView({ userId }) {
 
         {/* Escuchando ahora */}
         {presenceEntry && (
-          <div className={styles.presenceCard} role="button" tabIndex={0} onClick={handlePlaySameTrack}>
-            {presenceEntry.coverUrl && (
-              <img src={presenceEntry.coverUrl} alt="" className={styles.presenceCover} loading="lazy" />
-            )}
-            <div className={styles.presenceInfo}>
-              <span className={styles.presenceLabel}>
-                <Icon name="Headphones" size={13} /> Escuchando ahora
+          <div className={styles.presenceCard}>
+            <button type="button" className={styles.presenceListen} disabled={!presenceEntry.ytId}
+              onClick={handlePlaySameTrack} aria-label={`Escuchar ${presenceEntry.title || 'esta canción'}`}>
+              {presenceEntry.coverUrl && (
+                <img src={presenceEntry.coverUrl} alt="" className={styles.presenceCover} loading="lazy" />
+              )}
+              <span className={styles.presenceInfo}>
+                <span className={styles.presenceLabel}>
+                  <Icon name="Headphones" size={13} /> Escuchando ahora
+                </span>
+                <span className={styles.presenceTrack}>
+                  {presenceEntry.title ?? 'Música'}
+                  {presenceEntry.artist ? ` · ${presenceEntry.artist}` : ''}
+                </span>
               </span>
-              <span className={styles.presenceTrack}>
-                {presenceEntry.title ?? 'Musica'}
-                {presenceEntry.artist ? ` · ${presenceEntry.artist}` : ''}
-              </span>
-            </div>
-            {presenceEntry.ytId && (
-              <button className={styles.presencePlay} aria-label="Escuchar esto">
-                <Icon name="Play" size={14} filled />
-              </button>
-            )}
+              {presenceEntry.ytId && (
+                <span className={styles.presencePlay}>
+                  <Icon name="Play" size={14} filled />
+                </span>
+              )}
+            </button>
+            <SavePresenceButton entry={presenceEntry} onSave={setSaving} />
           </div>
         )}
 
@@ -355,6 +354,7 @@ export function ProfileView({ userId }) {
         )}
       </div>
 
+      {saving && <SaveDialog track={saving} onClose={() => setSaving(null)} />}
       {shareOpen && (
         // Si hay presencia, compartir ese track; si no, el usuario elige
         <ShareToFriendModal

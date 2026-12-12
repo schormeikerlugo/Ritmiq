@@ -20,6 +20,18 @@ export function isEphemeralTrack(t) {
   return !!t && isEphemeralId(t.id);
 }
 
+// Presencia comparte metadata, no el UUID de la biblioteca del receptor.
+export function presenceTrack(entry, library) {
+  if (!entry?.ytId) return null;
+  return library.find(t => t.ytId === entry.ytId) ?? metaToCandidate({
+    id: entry.ytId,
+    title: entry.title || 'Canción compartida',
+    uploader: entry.artist,
+    thumbnail: entry.coverUrl,
+    duration: entry.durationSeconds,
+  });
+}
+
 /**
  * Convierte una metadata de yt-dlp/búsqueda en un Track efímero reproducible.
  *

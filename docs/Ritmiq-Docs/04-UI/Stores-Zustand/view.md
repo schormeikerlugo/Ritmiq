@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-27
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/stores/view.js
 tags: [store, navegacion, router, historial]
 ---
@@ -115,6 +115,7 @@ function navigateTo(set, get, view) {
 | Bajar `HISTORY_MAX` a 5 | Sesiones de exploración largas pierden historial relevante. |
 
 ## Notas / Changelog
+- 2026-12-11: `goFriends` valida la pestaña; al tocar la navegación abre Amigos sin guardar el evento del clic.
 - 2026-05-22: nivel simple.
 - 2026-05-27 (Fase 0.5): nuevo view kind `'ytPlaylist'` con `ytPlaylistId` (YouTube playlistId, no UUID). Nueva acción `goYtPlaylist(id)` con historial (exploratoria). Routea a [[YtPlaylistView]] en `App.jsx`. Commit `d585e68`.
 - 2026-05-27 (Fase 3.5): `queueOpen` ahora se persiste en `localStorage.ritmiq.queue-open-desktop`. Solo aplica en desktop (`matchMedia max-width 768px` lo rechaza). `loadQueueOpenInitial()` + `persistQueueOpen()` con guards SSR-safe. `toggleQueue` y `closeQueue` sincronizan automáticamente. Sin UI nueva. Commit `4e49180`.

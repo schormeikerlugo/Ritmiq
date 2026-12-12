@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/lib/track-helpers.js
 tags: [helper, track, efimero, utilitario]
 ---
@@ -62,4 +62,5 @@ function metaToCandidate(meta: {
 | Quitar `rewriteHost` en `metaToCandidate` | Thumbnails con IP loopback no cargan en la PWA del móvil en dev LAN. |
 
 ## Notas / Changelog
+- 2026-12-11: `presenceTrack(entry, library)` devuelve la canción del receptor por `ytId`, una candidata efímera o `null` si no hay vídeo.
 - 2026-05-22: nivel simple.

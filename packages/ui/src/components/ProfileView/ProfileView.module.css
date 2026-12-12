@@ -112,11 +112,20 @@
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
   width: 100%;
-  max-width: 320px;
+  max-width: 380px;
   transition: background var(--dur-fast) var(--ease-standard);
   margin-top: var(--space-1);
 }
 .presenceCard:hover { background: rgba(124, 92, 255, 0.17); }
+
+.presenceListen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+}
 
 .presenceCover {
   width: 40px;
@@ -135,6 +144,8 @@
 }
 
 .presenceLabel {
+  overflow: hidden;
+  white-space: nowrap;
   font-size: var(--fs-xs);
   color: var(--color-accent);
   display: flex;

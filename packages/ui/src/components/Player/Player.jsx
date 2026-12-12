@@ -175,7 +175,7 @@ export function Player() {
   const ephemeral = currentTrack ? isEphemeralTrack(currentTrack) : false;
   const inLibrary = !!currentTrack && !ephemeral &&
                     tracks.some((t) => t.id === currentTrack.id);
-  const fav = !!currentTrack && !ephemeral && isFavorite(currentTrack.id);
+  const fav = usePlaylistsStore(s => !!currentTrack && !ephemeral && s.isFavorite(currentTrack.id));
 
   const onHeart = async (e) => {
     e?.stopPropagation();
