@@ -3,7 +3,7 @@ tipo: modulo
 capa: api
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/api/src/supabase.js
 tags: [api, supabase, cliente]
 ---
@@ -28,18 +28,18 @@ function createSupabase(url: string, anonKey: string): SupabaseClient
 ```js
 import { createClient } from '@supabase/supabase-js';
 
-export function createSupabase(url, anonKey) {
+export function createSupabase(url, anonKey, detectSessionInUrl = false) {
   return createClient(url, anonKey, {
     auth: {
       persistSession: true,    // guarda session en localStorage
       autoRefreshToken: true,  // renueva access_token antes de que expire
-      detectSessionInUrl: false, // deshabilita OAuth callback en URL
+      detectSessionInUrl,
     },
   });
 }
 ```
 
-**Por qué `detectSessionInUrl: false`**: Ritmiq no usa flujos OAuth con redirect. Si no lo deshabilitamos, Supabase intenta parsear el fragment `#access_token=...` de la URL en cada carga — confunde el router de Vite en desarrollo y no hace nada útil.
+**Por qué `detectSessionInUrl: false` por defecto**: solo la UI activa la detección al recibir un retorno de correo reconocido por `lib/supabase.js`.
 
 **Por qué `persistSession: true`**: el usuario no debería tener que loguearse cada vez que abre la app. La sesión se guarda en `localStorage` con la clave `supabase.auth.token`.
 
@@ -70,9 +70,10 @@ export function createSupabase(url, anonKey) {
 
 | Cambio | Síntoma observable |
 |---|---|
-| `detectSessionInUrl: true` | En dev, Vite hash-router confundido con fragments de OAuth. En prod, no afecta pero es ruido. |
+| Desactivar la detección para todos los retornos | La confirmación no inicia sesión y la recuperación no puede validar el enlace. |
 | `autoRefreshToken: false` | Tras 1h de sesión activa, todas las llamadas a Supabase devuelven 401. |
 | `persistSession: false` | Usuario se cierra y se reabre la app → debe loguearse de nuevo cada vez. |
 
 ## Notas / Changelog
+- 2026-12-11: parámetro opcional para retornos de Supabase Auth.
 - 2026-05-22: nivel simple.

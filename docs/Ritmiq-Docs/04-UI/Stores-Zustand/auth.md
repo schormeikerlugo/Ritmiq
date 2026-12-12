@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/stores/auth.js
 tags: [store, auth, sesion, supabase]
 ---
@@ -98,6 +98,7 @@ async signUp(email, password, meta = {}) {
 | `signUp` sin guardar `user_metadata` | Usuario creado con username random `user_<8chars>` aunque haya elegido uno al registrarse. |
 
 ## Notas / Changelog
+- 2026-12-11: `signUp` devuelve si existe sesión inmediata; `resetPassword` usa el destino configurado en Supabase Auth.
 - 2026-05-22: nivel medio.
 - 2026-05-31 (**fix offline crítico**): `init()` ya no hace `signOut()` cuando `getUser()`
   falla por **error de red**. Antes, reabrir la PWA sin internet → `getUser()` error →

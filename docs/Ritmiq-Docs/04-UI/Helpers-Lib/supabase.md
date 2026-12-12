@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/lib/supabase.js
 tags: [helper, supabase, singleton, cliente]
 ---
@@ -52,4 +52,5 @@ Prácticamente todos los módulos de UI que tocan Supabase: [[auth]], [[library]
 | Quitar la reescritura de URL | PWA en móvil + Supabase local → todas las llamadas fallan con "connection refused" a 127.0.0.1. |
 
 ## Notas / Changelog
+- 2026-12-11: `emailCallback` comparte la inicialización del SDK para enlaces de correo, limpia la URL y entrega el resultado a `EmailReturn`. Ver [[Login-y-Sesion]].
 - 2026-05-22: nivel simple.

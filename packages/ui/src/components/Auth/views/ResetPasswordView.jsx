@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAuthStore } from '../../../stores/auth.js';
+import { supabase } from '../../../lib/supabase.js';
 import { translateAuthError } from '../../../lib/errorMessages.js';
 import { isPasswordAcceptable } from '../../../lib/passwordStrength.js';
 import {
@@ -11,20 +12,18 @@ import styles from './ResetPasswordView.module.css';
 
 /**
  * Vista que se renderiza como pantalla completa cuando el user pulsa el link
- * del email de recovery. App.jsx detecta el hash `#reset-password` o el query
- * `?type=recovery&access_token=...` y renderiza este componente en lugar de
- * AuthScreen / shell normal.
+ * del email de recovery y el SDK ha validado la sesión del enlace.
  *
  * Al exito redirige a "/" limpio.
  */
-export function ResetPasswordView() {
+export function ResetPasswordView({ userId }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [localError, setLocalError] = useState(null);
   const [shake, setShake] = useState(false);
-  const { updatePassword, signOut } = useAuthStore();
+  const { updatePassword } = useAuthStore();
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches,
   );
@@ -48,13 +47,13 @@ export function ResetPasswordView() {
   }, []);
 
   const goHome = useCallback(async () => {
-    // Cerramos la sesion temporal de recovery y limpiamos el hash
-    try { await signOut(); } catch { /* ignore */ }
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user.id === userId) await supabase.auth.signOut({ scope: 'local' });
     if (typeof window !== 'undefined') {
       window.location.hash = '';
       window.location.replace('/');
     }
-  }, [signOut]);
+  }, [userId]);
 
   const onSubmit = useCallback(async (e) => {
     e.preventDefault();
@@ -73,6 +72,11 @@ export function ResetPasswordView() {
 
     setBusy(true);
     try {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user.id !== userId) {
+        setLocalError('La sesión cambió. Solicita otro enlace de recuperación.');
+        return;
+      }
       await updatePassword(password);
       setDone(true);
       setTimeout(() => { goHome(); }, 1800);
@@ -82,7 +86,7 @@ export function ResetPasswordView() {
     } finally {
       setBusy(false);
     }
-  }, [password, confirm, updatePassword, goHome, triggerShake]);
+  }, [password, confirm, updatePassword, goHome, triggerShake, userId]);
 
   return (
     <div className={styles.screen}>

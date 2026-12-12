@@ -35,8 +35,8 @@ import { TrackRowSkeleton } from './components/Skeleton/index.js';
 // Para el usuario es indistinguible del comportamiento previo.
 const AuthScreen = lazy(() => import('./components/Auth/AuthScreen.jsx')
   .then((m) => ({ default: m.AuthScreen })));
-const ResetPasswordView = lazy(() => import('./components/Auth/views/ResetPasswordView.jsx')
-  .then((m) => ({ default: m.ResetPasswordView })));
+const EmailReturn = lazy(() => import('./components/Auth/EmailReturn.jsx')
+  .then((m) => ({ default: m.EmailReturn })));
 const Onboarding = lazy(() => import('./components/Onboarding/Onboarding.jsx')
   .then((m) => ({ default: m.Onboarding })));
 
@@ -78,7 +78,7 @@ import { usePlayerStore } from './stores/player.js';
 import { metaToCandidate } from './lib/track-helpers.js';
 import logotipoUrl from './assets/logotipo.png';
 import { useAuthStore } from './stores/auth.js';
-import { supabase } from './lib/supabase.js';
+import { emailCallback, supabase } from './lib/supabase.js';
 import { useLibraryStore } from './stores/library.js';
 import { usePlaylistsStore } from './stores/playlists.js';
 import { useHistoryStore } from './stores/history.js';
@@ -201,20 +201,22 @@ function detectLaunchIntent() {
 }
 const initialLaunchIntent = detectLaunchIntent();
 
-// Detecta si el usuario llega via link de recovery de password.
-// Supabase mete el access_token en el hash con type=recovery.
-function detectRecoveryFromUrl() {
-  if (typeof window === 'undefined') return false;
-  const h = window.location.hash ?? '';
-  if (h.includes('type=recovery')) return true;
-  if (h.startsWith('#reset-password')) return true;
-  return false;
+export function App() {
+  const [pending, setPending] = useState(!!emailCallback);
+  const finish = useCallback(() => setPending(false), []);
+  if (pending) {
+    return (
+      <Suspense fallback={<div className={styles.boot}>Abriendo Ritmiq…</div>}>
+        <EmailReturn result={emailCallback} onFinish={finish} />
+      </Suspense>
+    );
+  }
+  return <AppContent />;
 }
 
-export function App() {
+function AppContent() {
   const { user, loading, init } = useAuthStore();
   const [share, setShare] = useState(initialShare);
-  const [recoveryMode, setRecoveryMode] = useState(detectRecoveryFromUrl);
   const loadLibrary = useLibraryStore((s) => s.load);
   const resetLibrary = useLibraryStore((s) => s.reset);
   const loadPlaylists = usePlaylistsStore((s) => s.load);
@@ -431,22 +433,6 @@ export function App() {
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
-
-  // Recovery flow: Supabase dispara onAuthStateChange con 'PASSWORD_RECOVERY'
-  // cuando el user pulsa el link del email. Escuchamos directamente al cliente.
-  useEffect(() => {
-    let unsub = () => {};
-    (async () => {
-      try {
-        const { supabase } = await import('./lib/supabase.js');
-        const { data } = supabase.auth.onAuthStateChange((event) => {
-          if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true);
-        });
-        unsub = () => data?.subscription?.unsubscribe?.();
-      } catch { /* ignore */ }
-    })();
-    return () => unsub();
   }, []);
 
   // PWA: auto-detectar LAN server en la IP del host al cargar.
@@ -748,17 +734,6 @@ export function App() {
         <img src={logotipoUrl} alt="Ritmiq" className={styles.bootLogo} />
         <span className={styles.bootHint}>Cargando…</span>
       </div>
-    );
-  }
-  // Recovery flow tiene prioridad sobre login normal: el user ya tiene
-  // sesion temporal (Supabase la crea automaticamente al validar el link).
-  // Suspense fallback null: el splash inline del index.html sigue visible
-  // durante la descarga del chunk Auth.
-  if (recoveryMode) {
-    return (
-      <Suspense fallback={null}>
-        <ResetPasswordView />
-      </Suspense>
     );
   }
   if (!user) {

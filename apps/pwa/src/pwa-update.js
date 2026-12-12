@@ -22,6 +22,7 @@
  * pierden al DESINSTALAR la PWA.
  */
 import { registerSW } from 'virtual:pwa-register';
+import { emailCallback } from '@ritmiq/ui/lib/supabase.js';
 import { usePwaUpdateStore } from '@ritmiq/ui/stores/pwa-update.js';
 import { usePlayerStore } from '@ritmiq/ui/stores/player.js';
 import { toast } from '@ritmiq/ui/stores/toast.js';
@@ -54,7 +55,9 @@ export function setupPwaUpdates() {
       // Si NO se está reproduciendo, auto-aplicar el SW nuevo (recarga suave).
       // Así los usuarios reciben cambios sin tener que pulsar nada tras un
       // deploy. Si está sonando algo, no cortamos: avisamos con un toast.
-      if (!isPlayingNow()) {
+      // No recargar tras consumir un enlace de un solo uso: se perdería
+      // la vista de confirmación o el formulario de nueva contraseña.
+      if (!isPlayingNow() && !emailCallback) {
         toast.info('Actualizando a la última versión…', { icon: 'ArrowDownToLine', duration: 2500 });
         // Pequeño respiro para que el toast se pinte antes de recargar.
         // Usamos updateSW(true) directo (referencia local fiable, no depende

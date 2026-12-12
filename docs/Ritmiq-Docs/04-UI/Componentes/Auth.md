@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-26
+ultima-revision: 2026-12-11
 archivo: packages/ui/src/components/Auth/AuthScreen.jsx
 tags: [componente, auth, login, registro, username, forgot-password]
 ---
@@ -41,7 +41,7 @@ packages/ui/src/components/Auth/
 | `signup` | `SignUpView` | DisplayName (opcional) + Email + @Username (obligatorio con auto-sugerencia del email en blur) + Password con strength meter. |
 | `forgot` | `ForgotPasswordView` | Email único; al enviar muestra confirmación "Revisa tu correo". |
 
-`ResetPasswordView` es una pantalla separada renderizada por `App.jsx` cuando detecta `#reset-password` en la URL o cuando Supabase dispara `onAuthStateChange` con `event === 'PASSWORD_RECOVERY'`.
+`EmailReturn` se monta antes del shell. Solo abre `ResetPasswordView` para un retorno de recuperación con sesión validada. El registro confirmado muestra una bienvenida; `RequestEmail` permite solicitar otro correo.
 
 ## Primitives nuevos (reutilizables)
 
@@ -96,10 +96,10 @@ Al hacer blur del email, si el usuario aún no editó el username, se auto-relle
 ## Recovery flow (link de email)
 
 1. Usuario pulsa "¿Olvidaste tu contraseña?" → `ForgotPasswordView`.
-2. Envía email → `supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/#reset-password' })`.
+2. Envía email → `supabase.auth.resetPasswordForEmail(email)` con destino a la PWA.
 3. Usuario abre el correo y pulsa el link.
 4. Supabase valida el token y crea sesión temporal de recovery.
-5. `App.jsx` detecta `#reset-password` en URL o evento `PASSWORD_RECOVERY` y renderiza `ResetPasswordView` en lugar del shell normal.
+5. `EmailReturn` verifica el resultado del SDK y pasa el ID del usuario a `ResetPasswordView`.
 6. Usuario escribe nueva contraseña + confirm → `updatePassword(newPassword)` → success → `signOut` + redirect a `/`.
 
 ## Hero waveform (`AuthHero`)
@@ -107,6 +107,7 @@ Al hacer blur del email, si el usuario aún no editó el username, se auto-relle
 SVG con 56 barras (32 en mobile) cada una con animación CSS `scaleY` independiente. Gradient lineal de marca (morado → cian → rosa → verde). Glow de fondo animado con `radial-gradient`. Tagline grande con accent gradient. Reduced-motion lo deja estático.
 
 ## Notas / Changelog
+- 2026-12-11: confirmación animada y recuperación con reenvío. Ver [[Login-y-Sesion]].
 
 - 2026-05-26: Refactor completo. AuthScreen split en views. Primitives nuevos. Forgot/Reset password. Errores traducidos. Password strength meter. Hero waveform animado. Username obligatorio con auto-sugerencia.
 - 2026-05-22: nivel medio (versión anterior: 186 líneas, 1 archivo).

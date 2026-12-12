@@ -139,11 +139,12 @@ export const useAuthStore = create((set, get) => ({
     if (meta.displayName) data.display_name = meta.displayName.trim();
     if (Object.keys(data).length > 0) options.data = data;
 
-    const { error } = await supabase.auth.signUp({ email, password, options });
+    const { data: result, error } = await supabase.auth.signUp({ email, password, options });
     if (error) {
       set({ error: error.message });
       throw error;
     }
+    return !!result.session;
   },
 
   async signOut() {
@@ -159,10 +160,8 @@ export const useAuthStore = create((set, get) => ({
    */
   async resetPassword(email) {
     set({ error: null });
-    const redirectTo = typeof window !== 'undefined'
-      ? `${window.location.origin}/#reset-password`
-      : undefined;
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+    // El sitio de Auth es la PWA, incluso si se pidió el enlace desde escritorio.
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
     if (error) {
       set({ error: error.message });
       throw error;

@@ -3,7 +3,7 @@ tipo: flujo
 capa: flujo
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-26
+ultima-revision: 2026-12-11
 tags: [flujo, auth, login, sesion, realtime, forgot-password, reset-password]
 ---
 
@@ -84,6 +84,10 @@ sequenceDiagram
 - Hooks: [[use-social-realtime]], [[use-push]], [[use-presence]].
 - Helpers: [[realtime]], [[sync]], [[supabase|ui/lib/supabase]].
 
+## Confirmación del registro
+
+Si `signUp` no devuelve sesión, `RequestEmail` explica dónde confirmar y permite reenviar tras 60 segundos. Al volver del correo, `EmailReturn` espera la inicialización del SDK antes de montar el resto de la app. Con sesión verificada, saluda por nombre y continúa hacia la app en seis segundos (se puede pausar o adelantar). El recorrido de bienvenida depende del estado de ese navegador. Enlaces caducados o usados permiten pedir confirmación o recuperación; la verificación de una cuenta ya abierta solo se indica tras consultar `getUser()`.
+
 ## Flujo de recuperación de contraseña
 
 ```mermaid
@@ -96,18 +100,18 @@ sequenceDiagram
   participant Mail as Correo del usuario
 
   U->>Forgot: "¿Olvidaste tu contraseña?"
-  Forgot->>SB: resetPasswordForEmail(email, redirectTo=#reset-password)
+  Forgot->>SB: resetPasswordForEmail(email)
   SB->>Mail: envía link mágico (válido 1 hora)
   Forgot-->>U: "Revisa tu correo"
   U->>Mail: abre correo
-  Mail->>App: click en link → app abre con #reset-password
+  Mail->>App: click en link → PWA recibe retorno de recuperación
   App->>SB: valida token, crea sesión temporal
-  SB-->>App: onAuthStateChange('PASSWORD_RECOVERY')
+  SB-->>App: initialize() y sesión verificada
   App->>Reset: renderiza ResetPasswordView (override del shell normal)
   U->>Reset: nueva contraseña + confirm
   Reset->>SB: updateUser({ password })
   SB-->>Reset: OK
-  Reset->>SB: signOut() (cierra sesión de recovery)
+  Reset->>SB: signOut local (cierra sesión de recovery)
   Reset->>App: redirect "/" → AuthScreen signin
   U->>App: ingresa con la nueva contraseña
 ```
@@ -119,8 +123,20 @@ sequenceDiagram
 | `SignInView` (default) | apertura del shell sin sesión | `signIn(email, password)` |
 | `SignUpView` | click en "Crear una" | `signUp(email, password, { username, displayName })` con username obligatorio |
 | `ForgotPasswordView` | click en "¿Olvidaste tu contraseña?" | `resetPassword(email)` |
-| `ResetPasswordView` | URL hash `#reset-password` o evento `PASSWORD_RECOVERY` (renderizado por App.jsx, no por el shell) | `updatePassword(newPassword)` |
+| `ResetPasswordView` | Retorno de recuperación validado por Supabase | `updatePassword(newPassword)` |
+
+## Correos de acceso
+
+Supabase Auth usa `https://ritmiq.app` como destino por defecto. Las 13 plantillas en español están en `supabase/templates/auth.mjs`. Publicarlas no activa avisos de seguridad que estén deshabilitados. El envío usa Resend (`smtp.resend.com:465`, remitente `Ritmiq <noreply@ritmiq.org>`, 30 correos por hora en Supabase).
+
+Desde la raíz, `node --env-file=.env.local scripts/auth-emails.mjs` acepta:
+
+- `templates`: publica asuntos, HTML y URL de producción y comprueba el resultado.
+- `test direccion@ejemplo.com`: envía tres vistas previas por la API de Resend sin crear sesiones. El lote tiene clave de idempotencia por contenido y destinatario.
+- `smtp`: configura y verifica los campos de SMTP de Supabase. Requiere `RESEND_API_KEY` con permiso de envío para `ritmiq.org`. Mantenerla fuera del cliente.
 
 ## Notas / Changelog
+- 2026-12-11: `EmailReturn`, reenvío, sesión automática y recuperación validada. La PWA difiere la recarga automática durante el retorno.
+- 2026-12-11: plantillas de marca y SMTP de Resend. Entrega de tres pruebas directas verificada.
 - 2026-05-26: Añadido flujo de recovery (ForgotPasswordView + ResetPasswordView). El shell del AuthScreen ahora soporta 3 modos (signin/signup/forgot). Documentación actualizada en [[Auth]].
 - 2026-05-22: F8.

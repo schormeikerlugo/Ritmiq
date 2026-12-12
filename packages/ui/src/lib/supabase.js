@@ -41,4 +41,46 @@ if (!url || !anonKey) {
   console.info('[supabase] using', url);
 }
 
-export const supabase = createSupabase(url ?? '', anonKey ?? '');
+// Capturar solo la intención antes de que el SDK limpie el fragmento.
+function emailReturn() {
+  if (typeof window === 'undefined' || !/^https?:$/.test(location.protocol)) return null;
+  const params = new URLSearchParams(location.hash.slice(1));
+  const type = params.get('type');
+  const query = new URLSearchParams(location.search);
+  if (query.has('error_code') && query.has('error')) {
+    return { type: query.get('type'), invalid: true };
+  }
+  if (params.has('error_code') || params.has('error_description') || params.has('error')) {
+    return { type, invalid: true };
+  }
+  if (location.hash === '#reset-password') return { type: 'recovery', invalid: true };
+  if (!['signup', 'recovery', 'invite', 'magiclink', 'email_change'].includes(type)) return null;
+  return { type, invalid: !params.has('access_token') || !params.has('refresh_token') };
+}
+
+const intent = emailReturn();
+export const supabase = createSupabase(url ?? '', anonKey ?? '', !!intent && !intent.invalid);
+
+async function resolveEmailReturn({ type, invalid }) {
+  try {
+    // initialize() comparte la promesa del constructor, también con React StrictMode.
+    const { error } = await supabase.auth.initialize();
+    if (!invalid && !error) {
+      const { data } = await supabase.auth.getSession();
+      const user = data.session?.user;
+      if (user?.email_confirmed_at) return { type, user };
+    }
+  } catch {
+    // Una sesión anterior nunca acredita que el nuevo enlace haya funcionado.
+  } finally {
+    const clean = new URL(location.href);
+    clean.hash = '';
+    for (const key of ['error', 'error_code', 'error_description', 'type', 'access_token', 'refresh_token']) {
+      clean.searchParams.delete(key);
+    }
+    history.replaceState(history.state, '', clean);
+  }
+  return { type, user: null };
+}
+
+export const emailCallback = intent ? resolveEmailReturn(intent) : null;

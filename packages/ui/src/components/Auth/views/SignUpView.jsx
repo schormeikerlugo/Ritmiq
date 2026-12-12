@@ -5,9 +5,10 @@ import { translateAuthError } from '../../../lib/errorMessages.js';
 import { isPasswordAcceptable } from '../../../lib/passwordStrength.js';
 import { suggestUsernameFromEmail } from '../../../lib/usernameSuggest.js';
 import {
-  Button, TextField, PasswordField, FormError, FormSuccess,
+  Button, TextField, PasswordField, FormError,
 } from '../../primitives/index.js';
 import { Icon } from '../../Icon/Icon.jsx';
+import { RequestEmail } from '../RequestEmail.jsx';
 import styles from './SignUpView.module.css';
 
 const USERNAME_RE = /^[a-z0-9_]+$/;
@@ -31,7 +32,7 @@ export function SignUpView({ onGoSignIn }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState(null);
-  const [info, setInfo] = useState(null);
+  const [sent, setSent] = useState(false);
   const [shake, setShake] = useState(false);
   const [usernameStatus, setUsernameStatus] = useState(/** @type {'idle'|'invalid'|'checking'|'available'|'taken'|'error'} */('idle'));
   const { signUp, clearError } = useAuthStore();
@@ -150,28 +151,26 @@ export function SignUpView({ onGoSignIn }) {
   const onSubmit = useCallback(async (e) => {
     e.preventDefault();
     setLocalError(null);
-    setInfo(null);
     clearError();
     if (!validate()) return;
 
     setBusy(true);
     try {
-      await signUp(email.trim(), password, {
+      const signedIn = await signUp(email.trim(), password, {
         username: username.trim().toLowerCase(),
         displayName: displayName.trim() || username.trim(),
       });
-      setInfo('¡Cuenta creada! Ya puedes iniciar sesión.');
-      // Por seguridad limpiamos el password antes de cambiar vista
       setPassword('');
-      // Damos al user un breve momento para ver el mensaje
-      setTimeout(() => onGoSignIn(), 1200);
+      if (!signedIn) setSent(true);
     } catch (err) {
       setLocalError(translateAuthError(err, { context: 'signup' }));
       triggerShake();
     } finally {
       setBusy(false);
     }
-  }, [email, password, username, displayName, signUp, clearError, validate, triggerShake, onGoSignIn]);
+  }, [email, password, username, displayName, signUp, clearError, validate, triggerShake]);
+
+  if (sent) return <RequestEmail initialEmail={email.trim()} onFinish={onGoSignIn} />;
 
   return (
     <form
@@ -184,7 +183,6 @@ export function SignUpView({ onGoSignIn }) {
         <p className={styles.subtitle}>Únete y descubre música con tus amigos.</p>
       </header>
 
-      <FormSuccess onDismiss={() => setInfo(null)}>{info}</FormSuccess>
       <FormError onDismiss={() => setLocalError(null)}>{localError}</FormError>
 
       <TextField
