@@ -26,6 +26,19 @@ function lanArt(kind, ytId, size) {
   return lan ? `${lan}/art/${kind}/${ytId}${kind === 'track' && size <= 300 ? '?s=300' : ''}` : null;
 }
 
+// Limitar solo variantes conocidas de CDN, sin tocar URLs firmadas ni
+// miniaturas de YouTube que pueden no existir en otras resoluciones.
+export function smallCover(url) {
+  if (typeof url !== 'string') return url;
+  if (/^https:\/\/[\w-]+\.mzstatic\.com\//.test(url)) {
+    return url.replace(/\/([4-9]\d{2}|\d{4})x\1bb\.jpg$/, '/300x300bb.jpg');
+  }
+  if (/^https:\/\/[\w-]+\.dzcdn\.net\/images\/cover\//.test(url)) {
+    return url.replace(/\/(?:500x500|1000x1000)-/, '/250x250-');
+  }
+  return url;
+}
+
 /**
  * URL de portada para mostrar (sin hooks: para usos puntuales).
  * @param {{ ytId?: string|null, coverUrl?: string|null }} track
@@ -33,7 +46,7 @@ function lanArt(kind, ytId, size) {
  */
 export function coverOf(track, size = 300) {
   if (!track) return null;
-  if (!isYouTubeThumb(track.coverUrl)) return track.coverUrl;
+  if (!isYouTubeThumb(track.coverUrl)) return size <= 300 ? smallCover(track.coverUrl) : track.coverUrl;
   const e = track.ytId ? useArtStore.getState().entries[track.ytId] : null;
   if (e?.s === 'found') return lanArt('track', track.ytId, size) ?? (size <= 300 ? e.cs : e.c) ?? track.coverUrl;
   return track.coverUrl ?? null;
@@ -55,7 +68,7 @@ export function useTrackCover(track, size = 300, opts = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ytId, custom, entry]);
   if (!track) return null;
-  if (custom) return track.coverUrl;
+  if (custom) return size <= 300 ? smallCover(track.coverUrl) : track.coverUrl;
   if (entry?.s === 'found') return lanArt('track', ytId, size) ?? (size <= 300 ? entry.cs : entry.c) ?? track.coverUrl;
   return track.coverUrl ?? null;
 }

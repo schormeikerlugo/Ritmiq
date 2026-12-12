@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-12
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -410,5 +410,9 @@ Cada decisión sigue el formato:
 - **Consecuencias**: Veneno/La Terraza/Wasted Years/Nublado recuperadas al instante; "As It Was" con subtítulos del vídeo; "Dinero y Poder" alineada por Whisper en 47 s. Imagen del servidor +1 etapa de build; modelo 540 MB en `/data/models`. Ver [[Letras-Sincronizadas]], [[track_lyrics]], [[lyrics]].
 
 ---
+
+## ADR-047 — Lista local y caché de imágenes (2026-12-12)
+
+La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabase. Realtime entrega actualizaciones de perfil y `friend_changes` corrige avisos perdidos. Las fotos nuevas tienen rutas únicas y dos tamaños. La PWA usa cachés acotadas y caducidad para proveedores externos que no emiten avisos. Ver [[social]] y [[use-social-realtime]].
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

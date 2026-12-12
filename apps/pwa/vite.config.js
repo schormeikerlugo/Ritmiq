@@ -164,12 +164,31 @@ export default defineConfig({
         navigateFallbackDenylist: [/\/stream\//, /\.trycloudflare\.com/, /\.cfargotunnel\.com/],
         runtimeCaching: [
           {
+            urlPattern: /^https:\/\/[\w-]+\.supabase\.co\/storage\/v1\/object\/public\/avatars\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ritmiq-avatars',
+              expiration: { maxEntries: 300, maxAgeSeconds: 30 * 86400, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            urlPattern: /^https:\/\/(?:[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|i\.scdn\.co|[\w-]+\.googleusercontent\.com|[\w-]+\.ggpht\.com)\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'ritmiq-official-covers',
+              expiration: { maxEntries: 600, maxAgeSeconds: 14 * 86400, purgeOnQuotaError: true },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
             // Covers de Supabase Storage (cover_url personalizado del usuario,
             // playlists con cover propio, etc.).
-            urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/.*/,
+            urlPattern: /^https:\/\/[\w-]+\.supabase\.co\/storage\/v1\/object\/public\//,
             handler: 'CacheFirst',
             options: {
               cacheName: 'ritmiq-covers',
+              cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },

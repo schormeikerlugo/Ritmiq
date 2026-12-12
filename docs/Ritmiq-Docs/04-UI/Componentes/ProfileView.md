@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-11
+ultima-revision: 2026-12-12
 archivo: packages/ui/src/components/ProfileView/ProfileView.jsx
 tags: [componente, perfil, social, presencia, amistad]
 ---
@@ -58,5 +58,6 @@ supabase.from('profiles').select('*').eq('user_id', userId).maybeSingle()
 Los perfiles son públicos (sin RLS restrictiva en esta tabla).
 
 ## Notas / Changelog
+- 2026-12-12: la foto de un amigo sigue los cambios de [[social]]; abrir el perfil también actualiza su versión.
 - 2026-12-11: guardado desde actividad visible de amigos y corrección del ID al reproducir.
 - 2026-05-22: nivel medio.

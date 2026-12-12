@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-08-11
+ultima-revision: 2026-12-12
 archivo: packages/ui/src/stores/social.js
 tags: [store, social, amigos, perfil, presencia, inbox]
 ---
@@ -63,8 +63,8 @@ Usado por [[BottomNav]] / [[Sidebar]] para el badge de notificaciones.
 | `loadProfile(userId)` | `profiles` table | Carga o **crea** perfil automáticamente |
 | `updateProfile(patch)` | `profiles` PATCH | Solo actualiza campos definidos |
 | `uploadAvatar(file)` | Storage `avatars` | Valida 2MB, sube, actualiza avatar_url |
-| `removeAvatar()` | Storage `avatars` | Intenta borrar las 3 extensiones |
-| `loadFriends(userId)` | `mutual_friends` VIEW | Dos queries: IDs + perfiles |
+| `removeAvatar()` | Storage `avatars` | Retira la referencia y borra la imagen y su miniatura |
+| `loadFriends(userId, force = false)` | RPC `friend_changes` | Lista local por cuenta y sincronización diferencial |
 | `loadRequests(userId)` | `friendships` table | incoming + outgoing simultáneo |
 | `sendFriendRequest(addresseeId)` | Edge [[send-friend-request]] | |
 | `respondFriendRequest(id, action)` | Edge [[respond-friend-request]] | Optimistic update |
@@ -148,46 +148,27 @@ async updateProfile(patch) {
 
 **Por qué comprobar `!== undefined` y no `if (patch.x)`**: permite pasar `{ avatarUrl: null }` para borrar el avatar. Si usáramos `if (patch.avatarUrl)`, `null` sería falsy y el borrado no se enviaría.
 
-### 4. `loadFriends`: dos queries porque `mutual_friends` es una VIEW
-`packages/ui/src/stores/social.js:232-263`
+### 4. `loadFriends`: sincronización diferencial
 
-```js
-// mutual_friends es una VIEW (no tabla) — PostgREST no puede hacer
-// embedded joins. Hacemos dos pasos: 1) IDs de amigos, 2) lookup de perfiles.
-const { data: friendRows } = await supabase.from('mutual_friends')
-  .select('friend_id').eq('user_id', userId);
-const ids = (friendRows ?? []).map((r) => r.friend_id);
-const { data: profiles } = await supabase.from('profiles')
-  .select('user_id, username, display_name, avatar_url')
-  .in('user_id', ids);
-```
+`ritmiq.friends.v1:<id>` guarda la lista con versiones de perfil. Al iniciar se restaura y se envía el mapa de versiones a `friend_changes`. Al navegar se reutiliza la lista. `force` comprueba cambios tras reconexión, cambios de amistad o reintento. `reset()` limpia la lista al cerrar sesión.
 
 **Por qué VIEW y no tabla**: `mutual_friends` es bidireccional. Para una `friendships` donde `requester=A` y `addressee=B`, ambos `A` y `B` deben verse mutuamente en su lista de amigos. Una tabla necesitaría duplicar las filas; una VIEW deriva la bidireccionalidad automáticamente.
 
-**Por qué dos queries**: PostgREST (la API de Supabase sobre Postgres) no puede hacer `join` sobre una VIEW que no tiene FK explícitas. Hacemos los dos requests manuales.
+### 5. `uploadAvatar`: rutas por versión
 
-### 5. `uploadAvatar`: cache buster en la URL
-`packages/ui/src/stores/social.js:206-213`
-
-```js
-const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
-const url = `${pub.publicUrl}?v=${Date.now()}`;
-```
-
-**Por qué cache buster**: los avatares usan el mismo path `<user_id>/avatar.<ext>`. Si el usuario cambia su avatar, la URL pública es idéntica pero el contenido cambió. Sin `?v=timestamp`, el navegador y los CDNs de Supabase Storage sirven el avatar antiguo del caché durante `cacheControl: 3600` (1 hora).
+El navegador recorta al centro y genera imágenes de hasta 512 y 96 px, WebP o PNG. Sube ambas antes de publicar `<uid>/avatar-<uuid>.webp`. `avatarThumbnail` deriva el sufijo `-sm` y conserva las URL antiguas.
 
 ## Casos de borde
 
 - **`removeFriend` borra la friendship en ambas direcciones**: el `.or()` en el DELETE maneja ambas dirección (`A→B` y `B→A`) en una sola query. Sin esto, habría que saber quién fue el requester original.
 - **`pendingCount` getter en Zustand**: Zustand no soporta getters de clase nativa. Este `get pendingCount()` es una sintaxis de JavaScript que Zustand no llama automáticamente. El componente debe calcularlo manualmente o usar `useSocialStore(s => s.incomingRequests.length + s.inbox.filter(i => !i.readAt).length)`.
-- **`removeAvatar` sin conocer extensión**: intenta borrar `.jpg`, `.png` y `.webp`. Si el archivo es `.jpg` pero el path en la DB dice `.webp`, el Storage borra `.jpg` pero la `avatar_url` apunta a `.webp` inexistente.
 - **`loadFriendsPresence` no filtra amigos**: devuelve toda la presencia del query `WHERE expires_at > now()`, no solo de amigos. El componente [[FriendsView]] debe filtrar contra `friends` array. Puede traer presencia de usuarios desconocidos si la tabla `presence` tiene entradas viejas no expiradas de users que ya no son amigos.
 
 ## Performance y costes
 
 | Operación | Queries Supabase |
 |---|---|
-| `loadFriends(userId)` | 2 queries (VIEW + profiles IN) |
+| `loadFriends(userId)` | Sin consulta al volver; una RPC por sincronización |
 | `loadRequests(userId)` | 2 paralelas (friendships incoming + outgoing) + 1 profiles IN |
 | `loadInbox(userId)` | 2 (shared_items + profiles IN) |
 | `loadProfile(userId)` | 1 SELECT + (creación: 1-2 INSERT) + bg timezone update |
@@ -219,11 +200,12 @@ bug que ya se había corregido para `loadProfile`. Commit `c0673b1`.
 | Cambio | Síntoma observable |
 |---|---|
 | `updateProfile` con `if (patch.x)` en lugar de `!== undefined` | `{ avatarUrl: null }` no limpia el avatar — queda la URL antigua. |
-| Quitar cache buster en `uploadAvatar` | Avatar nuevo no se ve hasta que el caché del CDN expira (1 hora). |
+| Reutilizar rutas en `uploadAvatar` | Se serviría la imagen anterior desde caché. |
 | `loadFriends` con join directo (cuando VIEW sea tabla) | Si `mutual_friends` se convierte en tabla con FKs, PostgREST puede joinar. Pero hoy no tiene FKs explícitas. |
 | `reset()` que no limpia `friendsPresence` | Presencia del usuario anterior visible para el siguiente que hace login. |
 
 ## Notas / Changelog
+- 2026-12-12: caché local, avatares versionados y actualización diferencial por [[use-social-realtime]].
 - 2026-12-11: `loadFriends` conserva la última lista de la cuenta durante la actualización, ignora respuestas anteriores y marca `friendsError` ante fallos o al superar 15 segundos.
 - 2026-08-11: `loadFriends` + `loadInbox` se cargan al login en `App.jsx` (antes solo al abrir FriendsView → compartir canción quedaba bloqueado sin abrir Amigos). Commit `c0673b1`.
 - 2026-05-22: nivel pleno.

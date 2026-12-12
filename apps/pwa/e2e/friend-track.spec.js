@@ -2,6 +2,38 @@ import { test, expect } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
+test.describe('caché de imágenes de la PWA', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('recupera avatar y portada oficial sin red tras la primera visita', async ({ page, context }) => {
+    const urls = [
+      'https://fixture.supabase.co/storage/v1/object/public/avatars/test/avatar-1234-sm.webp',
+      'https://is1-ssl.mzstatic.com/image/thumb/test/300x300bb.jpg',
+    ];
+    for (const url of urls) {
+      await context.route(url, route => route.fulfill({
+        contentType: 'image/svg+xml', headers: { 'Cache-Control': 'no-store' },
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>',
+      }));
+    }
+    await page.goto('/');
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.reload();
+    const load = () => page.evaluate(list => Promise.all(list.map(async url => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img.naturalWidth;
+    })), urls);
+    expect(await load()).toEqual([96, 96]);
+    await expect.poll(() => page.evaluate(async list => Promise.all(list.map(async url =>
+      !!await caches.match(url))), urls)).toEqual([true, true]);
+    await context.unrouteAll();
+    await context.setOffline(true);
+    await page.reload();
+    expect(await load()).toEqual([96, 96]);
+  });
+});
+
 const me = '20000000-0000-4000-8000-000000000001';
 const friend = '20000000-0000-4000-8000-000000000002';
 const profile = { user_id: friend, username: 'lua', display_name: 'Lua', show_activity: true };
@@ -20,9 +52,10 @@ async function openFriends(page, network = {}) {
       case '/auth/v1/user':
         json = { id: me, email: 'test@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' };
         break;
-      case '/rest/v1/mutual_friends':
+      case '/rest/v1/rpc/friend_changes':
+        (network.calls ??= []).push(request.postDataJSON().p_known);
         if (network.failed) return route.fulfill({ status: 400, json: { message: 'Error de prueba' } });
-        json = [{ friend_id: friend }];
+        json = { changed: [{ ...profile, version: '2026-12-12T01:00:00Z', avatar_url: network.avatar ?? null }], removed: [] };
         break;
       case '/rest/v1/profiles':
         json = url.searchParams.get('user_id')?.startsWith('in.') ? [profile]
@@ -69,10 +102,63 @@ test('Amigos vuelve a la lista y conserva los perfiles si falla la actualizació
   await expect(lua).toBeInViewport();
   await page.getByRole('button', { name: 'Inicio', exact: true }).first().click();
   await expect(lua).toHaveCount(0);
-  network.failed = true;
+  const count = network.calls.length;
   await friends.click();
-  await expect(page.getByText(/No se pudo actualizar la lista/)).toBeVisible();
   await expect(lua).toBeInViewport();
+  expect(network.calls).toHaveLength(count);
+  network.failed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByText(/No se pudo actualizar la lista/)).toBeVisible();
+  expect(network.calls.at(-1)).toEqual({ [friend]: '2026-12-12T01:00:00Z' });
+  await expect(lua).toBeInViewport();
+});
+
+test('la lista persiste al recargar sin red y usa la miniatura versionada', async ({ page }) => {
+  const network = { avatar: 'https://example.com/avatar-1234.webp' };
+  await openFriends(page, network);
+  await expect(page.getByText('@lua', { exact: true })).toBeVisible();
+  network.failed = true;
+  await page.route('**/avatar-1234-sm.webp', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>',
+  }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Amigos', exact: true }).first().click();
+  await expect(page.getByText(/No se pudo actualizar la lista/)).toBeVisible();
+  await expect(page.locator('img[src$="avatar-1234-sm.webp"]')).toBeInViewport();
+  await expect(page.getByText('@lua', { exact: true })).toBeVisible();
+});
+
+test('Realtime actualiza y quita la foto de un amigo sin recargar la lista', async ({ page }) => {
+  let publish;
+  await page.routeWebSocket(/\/realtime\/v1\/websocket/, socket => {
+    socket.onMessage(raw => {
+      const packet = JSON.parse(raw);
+      const [join, ref, topic, event, payload] = Array.isArray(packet) ? packet
+        : [packet.join_ref, packet.ref, packet.topic, packet.event, packet.payload];
+      if (event !== 'phx_join' || !topic.includes('rt-friend-profiles')) return;
+      const [filter] = payload.config.postgres_changes;
+      if (filter.table !== 'profiles' || filter.filter !== `user_id=in.(${friend})`) return;
+      const send = (event, payload, id = null) => socket.send(JSON.stringify(Array.isArray(packet)
+        ? [join, id, topic, event, payload] : { join_ref: join, ref: id, topic, event, payload }));
+      send('phx_reply', { status: 'ok', response: { postgres_changes: [{ ...filter, id: 1 }] } }, ref);
+      publish = row => send('postgres_changes', { ids: [1], data: {
+        type: 'UPDATE', schema: 'public', table: 'profiles', columns: [], record: { ...profile, ...row },
+      } });
+    });
+  });
+  const network = {};
+  await openFriends(page, network);
+  await expect.poll(() => !!publish).toBe(true);
+  await expect.poll(() => network.calls.length).toBe(2);
+  await page.route('**/avatar-5678-sm.webp', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"/>',
+  }));
+  publish({ updated_at: '2026-12-12T02:00:00Z', avatar_url: 'https://example.com/avatar-5678.webp' });
+  const photo = page.locator('img[src$="avatar-5678-sm.webp"]');
+  await expect(photo).toBeInViewport();
+  publish({ updated_at: '2026-12-12T03:00:00Z', avatar_url: null });
+  await expect(photo).toHaveCount(0);
+  expect(network.calls).toHaveLength(2);
 });
 
 test('móvil: guardar desde Amigos y marcar dos playlists usa una sola canción propia', async ({ page }) => {

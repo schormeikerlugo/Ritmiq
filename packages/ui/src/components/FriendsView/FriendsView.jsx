@@ -11,7 +11,8 @@
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { useSocialStore } from '../../stores/social.js';
+import { avatarThumbnail, useSocialStore } from '../../stores/social.js';
+import { smallCover } from '../../lib/track-art.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { useViewStore } from '../../stores/view.js';
 import { usePlayerStore } from '../../stores/player.js';
@@ -38,9 +39,8 @@ export function FriendsView() {
   // Cargar datos al montar
   useEffect(() => {
     if (!user) return;
-    const { loadProfile, loadFriends, loadRequests, loadInbox, loadFriendsPresence, loadJamInvites, loadNotifications } =
+    const { loadFriends, loadRequests, loadInbox, loadFriendsPresence, loadJamInvites, loadNotifications } =
       useSocialStore.getState();
-    loadProfile(user.id);
     loadFriends(user.id);
     loadRequests(user.id);
     loadInbox(user.id);
@@ -161,7 +161,7 @@ function FriendsTab() {
     }
   };
 
-  const retry = () => userId && useSocialStore.getState().loadFriends(userId);
+  const retry = () => userId && useSocialStore.getState().loadFriends(userId, true);
   if (friends.length === 0 && friendsLoading) return <TrackRowSkeleton count={5} />;
   if (friends.length === 0 && friendsError) {
     return <EmptyState icon="AlertCircle" title="No pudimos cargar tus amigos"
@@ -198,7 +198,7 @@ function FriendsTab() {
                   {p && (
                     <span className={styles.presenceRow}>
                       {p.coverUrl && (
-                        <img src={p.coverUrl} alt="" className={styles.presenceCover} loading="lazy" />
+                        <img src={smallCover(p.coverUrl)} alt="" className={styles.presenceCover} loading="lazy" decoding="async" />
                       )}
                       <span className={styles.presenceLabel}>
                         <Icon name="Headphones" size={12} />
@@ -714,8 +714,11 @@ function ActivityTab() {
 // ── Subcomponentes ────────────────────────────────────────────────────
 
 function Avatar({ user }) {
-  if (user?.avatarUrl) {
-    return <img src={user.avatarUrl} alt="" className={styles.avatar} loading="lazy" />;
+  const [failed, setFailed] = useState(null);
+  const src = avatarThumbnail(user?.avatarUrl);
+  if (src && failed !== user.avatarUrl) {
+    return <img src={failed === src ? user.avatarUrl : src} alt="" className={styles.avatar}
+      loading="lazy" decoding="async" onError={() => setFailed(failed === src ? user.avatarUrl : src)} />;
   }
   const initial = (user?.displayName ?? user?.username ?? '?').slice(0, 1).toUpperCase();
   return <span className={styles.avatarInitial}>{initial}</span>;

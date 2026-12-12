@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-12
 archivo: supabase/migrations/20260521000000_profiles.sql
 tags: [tabla, perfil, social, timezone]
 ---
@@ -53,4 +53,5 @@ Trigger `on_auth_user_created` que crea automáticamente un perfil al insertar e
 - `20260523000001_profiles_timezone.sql` — añade columna `timezone`.
 
 ## Notas / Changelog
+- 2026-12-12: Realtime y `friend_changes(p_known jsonb)` con permisos del invocador. Compara `updated_at` de amigos de `auth.uid()` y devuelve `changed` y `removed`.
 - 2026-05-22: nivel simple.

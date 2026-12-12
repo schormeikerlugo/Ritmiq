@@ -21,6 +21,57 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase.js';
 
+const friendKey = id => `ritmiq.friends.v1:${id}`;
+function cachedFriends(id) {
+  try {
+    const list = JSON.parse(localStorage.getItem(friendKey(id)));
+    if (Array.isArray(list) && list.every(f => typeof f?.userId === 'string' && f.id === f.userId)) return list;
+  } catch { /* almacenamiento no disponible */ }
+  return [];
+}
+
+function mergeFriends(list, changed, removed = []) {
+  const byId = new Map(list.map(f => [f.userId, f]));
+  for (const id of removed) byId.delete(id);
+  for (const row of changed) {
+    const id = row.user_id;
+    const version = row.version ?? row.updated_at;
+    if (Date.parse(byId.get(id)?.version) > Date.parse(version)) continue;
+    byId.set(id, { id, userId: id, username: row.username ?? 'Usuario',
+      displayName: row.display_name ?? null, avatarUrl: row.avatar_url ?? null, version });
+  }
+  return [...byId.values()];
+}
+
+const avatarPattern = /\/(avatar-[\da-f-]+)\.(webp|png)$/i;
+export function avatarThumbnail(url) {
+  return url?.replace(avatarPattern, '/$1-sm.$2');
+}
+
+async function avatarImages(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    return await Promise.all([512, 96].map(size => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = Math.min(size, side);
+      canvas.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2,
+        (img.naturalHeight - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+      return new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.86));
+    }));
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function discardAvatar(profile) {
+  const name = profile.avatarUrl?.split('?')[0].split('/').pop();
+  if (!name || !/^(?:avatar\.(?:jpg|png|webp)|avatar-[\da-f-]+\.(?:webp|png))$/i.test(name)) return;
+  const path = `${profile.userId}/${name}`;
+  await supabase.storage.from('avatars').remove([...new Set([path, avatarThumbnail(path)])]);
+}
+
 /** @typedef {{ userId:string, username:string, displayName:string|null, avatarUrl:string|null }} Profile */
 /** @typedef {{ id:string, userId:string, username:string, displayName:string|null, avatarUrl:string|null }} Friend */
 /** @typedef {{ id:string, requesterId:string, username:string, displayName:string|null, avatarUrl:string|null, createdAt:string }} FriendRequest */
@@ -193,13 +244,13 @@ export const useSocialStore = create((set, get) => ({
       console.warn('[social] updateProfile error', error);
       return error;
     }
-    if (data) set({ profile: mapProfile(data) });
+    if (data && get().profile?.userId === profile.userId) set({ profile: mapProfile(data) });
     return null;
   },
 
   /**
    * Sube un archivo de imagen al bucket 'avatars' (path
-   * <user_id>/avatar.<ext>), obtiene la public URL y actualiza
+   * <user_id>/avatar-<uuid>.<ext>), obtiene la public URL y actualiza
    * profile.avatar_url. Devuelve la URL nueva o null en error.
    *
    * @param {File} file - jpeg/png/webp, max 2MB.
@@ -215,77 +266,72 @@ export const useSocialStore = create((set, get) => ({
       throw new Error('Formato no soportado. Usa JPG, PNG o WebP.');
     }
 
-    const ext = file.type === 'image/png' ? 'png'
-              : file.type === 'image/webp' ? 'webp' : 'jpg';
-    const path = `${profile.userId}/avatar.${ext}`;
-
-    // Upload con upsert: sobrescribe la version anterior
-    const { error: upErr } = await supabase.storage
-      .from('avatars')
-      .upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
-    if (upErr) {
-      console.warn('[social] avatar upload error', upErr);
-      throw new Error(upErr.message ?? 'No se pudo subir la imagen.');
+    const [large, small] = await avatarImages(file);
+    const bucket = supabase.storage.from('avatars');
+    const base = `${profile.userId}/avatar-${crypto.randomUUID()}`;
+    const uploaded = [];
+    try {
+      // Safari puede devolver PNG cuando no admite codificación WebP.
+      const webp = large?.type === 'image/webp' && small?.type === 'image/webp';
+      const path = webp ? `${base}.webp` : `${base}.png`;
+      const images = [[avatarThumbnail(path), small], [path, large]];
+      for (const [key, blob] of images) {
+        if (!blob) throw new Error('No se pudo preparar la foto.');
+        const { error } = await bucket.upload(key, blob, { contentType: blob.type, cacheControl: '2592000' });
+        if (error) throw error;
+        uploaded.push(key);
+      }
+      const url = bucket.getPublicUrl(path).data.publicUrl;
+      if (get().profile?.userId !== profile.userId) throw new Error('La sesión cambió.');
+      const err = await get().updateProfile({ avatarUrl: url });
+      if (err) throw err;
+      void discardAvatar(profile).catch(() => {});
+      return url;
+    } catch (error) {
+      if (uploaded.length) await bucket.remove(uploaded);
+      throw error;
     }
-
-    // Public URL con cache buster para que los amigos vean el cambio inmediato
-    const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path);
-    const url = `${pub.publicUrl}?v=${Date.now()}`;
-
-    // Actualizar el campo avatar_url en el perfil
-    const err = await get().updateProfile({ avatarUrl: url });
-    if (err) throw err;
-    return url;
   },
 
   /** Elimina el avatar del bucket y limpia avatar_url del perfil. */
   async removeAvatar() {
     const { profile } = get();
     if (!profile) return;
-    // No sabemos la extension exacta; intentamos las 3.
-    await supabase.storage.from('avatars').remove([
-      `${profile.userId}/avatar.jpg`,
-      `${profile.userId}/avatar.png`,
-      `${profile.userId}/avatar.webp`,
-    ]);
-    await get().updateProfile({ avatarUrl: null });
+    const err = await get().updateProfile({ avatarUrl: null });
+    if (err) throw err;
+    await discardAvatar(profile);
   },
 
   // ── Amigos ─────────────────────────────────────────────────────────
 
-  async loadFriends(userId) {
+  applyFriendProfile(userId, row) {
+    const { friends, friendsOwner } = get();
+    if (friendsOwner !== userId || !friends.some(f => f.userId === row.user_id)) return;
+    set({ friends: mergeFriends(friends, [row]) });
+    if (row.show_activity === false) get().setFriendPresence(row.user_id, null);
+  },
+
+  async loadFriends(userId, force = false) {
     if (!userId) return;
+    if (!force && get().friendsOwner === userId) return;
     // Arranque, navegación y Realtime pueden solaparse. Solo la consulta
     // más reciente puede sustituir la lista de esta cuenta.
     const request = get().friendsRequest + 1;
     set({
       friendsRequest: request, friendsOwner: userId, friendsLoading: true, friendsError: false,
-      ...(get().friendsOwner !== userId ? { friends: [] } : {}),
+      ...(get().friendsOwner !== userId ? { friends: cachedFriends(userId) } : {}),
     });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
-      const { data: rows, error } = await supabase.from('mutual_friends')
-        .select('friend_id').eq('user_id', userId).abortSignal(controller.signal);
+      const known = Object.fromEntries(get().friends.map(f => [f.userId, f.version ?? null]));
+      const { data, error } = await supabase.rpc('friend_changes', { p_known: known })
+        .abortSignal(controller.signal);
       if (request !== get().friendsRequest) return;
-      if (error || !Array.isArray(rows)) throw error ?? new Error('Sin datos de amistad');
-      const ids = rows.map(r => r.friend_id);
-      let friends = [];
-      if (ids.length) {
-        const { data, error: profileError } = await supabase.from('profiles')
-          .select('user_id, username, display_name, avatar_url')
-          .in('user_id', ids).abortSignal(controller.signal);
-        if (profileError || !Array.isArray(data)) throw profileError ?? new Error('Sin perfiles');
-        const profiles = new Map(data.map(p => [p.user_id, p]));
-        friends = ids.map(id => {
-          const p = profiles.get(id);
-          return {
-            id, userId: id, username: p?.username ?? 'Usuario',
-            displayName: p?.display_name ?? null, avatarUrl: p?.avatar_url ?? null,
-          };
-        });
-      }
-      if (request === get().friendsRequest) set({ friends, friendsLoading: false });
+      if (error || !Array.isArray(data?.changed) || !Array.isArray(data?.removed)) throw error ?? new Error('Sin datos de amistad');
+      const friends = data.changed.length || data.removed.length
+        ? mergeFriends(get().friends, data.changed, data.removed) : get().friends;
+      set({ friends, friendsLoading: false });
     } catch {
       if (request === get().friendsRequest) set({ friendsError: true, friendsLoading: false });
     } finally {
@@ -382,7 +428,7 @@ export const useSocialStore = create((set, get) => ({
       if (req) {
         set((s) => ({
           incomingRequests: s.incomingRequests.filter((r) => r.id !== friendshipId),
-          friends: [...s.friends, {
+          friends: s.friends.some(f => f.userId === req.requesterId) ? s.friends : [...s.friends, {
             id:          req.requesterId,
             userId:      req.requesterId,
             username:    req.username,
@@ -666,6 +712,9 @@ export const useSocialStore = create((set, get) => ({
   // ── Reset (logout) ─────────────────────────────────────────────────
 
   reset() {
+    if (get().friendsOwner) {
+      try { localStorage.removeItem(friendKey(get().friendsOwner)); } catch {}
+    }
     set({
       profile: null,
       friends: [],
@@ -684,6 +733,11 @@ export const useSocialStore = create((set, get) => ({
     });
   },
 }));
+
+useSocialStore.subscribe((state, prev) => {
+  if (!state.friendsOwner || state.friends === prev.friends) return;
+  try { localStorage.setItem(friendKey(state.friendsOwner), JSON.stringify(state.friends)); } catch {}
+});
 
 // ── Helpers de mapeo ──────────────────────────────────────────────────
 

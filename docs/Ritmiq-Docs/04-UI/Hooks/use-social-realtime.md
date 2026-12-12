@@ -3,14 +3,14 @@ tipo: hook
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-12
 archivo: packages/ui/src/lib/use-social-realtime.js
 tags: [hook, realtime, social, supabase, presencia]
 ---
 
 # `useSocialRealtime(userId)`
 
-> Tres canales Realtime de Supabase para el sistema social: presencia de amigos, cambios de friendships y nuevos items compartidos. Sweep periódico de presencias expiradas.
+> Canales de Supabase para actividad social y perfiles. Se agrupan hasta cien IDs de amigos por filtro de perfiles.
 
 ## Ubicación
 `packages/ui/src/lib/use-social-realtime.js:1` (118 líneas)
@@ -57,12 +57,12 @@ const sweepTimer = setInterval(() => {
 ```js
 .on('postgres_changes', { event: '*', table: 'friendships' },
   () => {
-    loadFriends(userId);
+    loadFriends(userId, true);
     loadRequests(userId);
   })
 ```
 
-**Por qué reload completo y no delta**: calcular deltas de friendships es complejo (hay que cruzar incoming + outgoing + accepted). Un reload completo es 2 queries (~200ms) pero garantiza consistencia. La frecuencia de cambios en friendships es muy baja (no es Realtime de plays).
+Los eventos de perfiles actualizan la lista directamente. `friend_changes` concilia las versiones tras suscripción, cambio de amistad, reconexión o más de un minuto en segundo plano.
 
 ### Shared items: reload vs delta
 
@@ -96,6 +96,7 @@ Crítico: si no se remueven los canales al cambiar `userId` (logout), el canal d
 | `filter` en friendships | RLS ya filtra, pero un filter adicional podría excluir cambios válidos. |
 
 ## Notas / Changelog
+- 2026-12-12: cambios de perfil filtrados y recuperación de avisos perdidos.
 - 2026-05-22: nivel medio.
 - 2026-06-01 (**4º canal: jam_invites**, Bloque 3.6): `rt-social-jam-invites-<userId>`.
   - INSERT `receiver_id=eq.<me>` → `loadJamInvites` + **toast accionable** "Unirse" (persistente,

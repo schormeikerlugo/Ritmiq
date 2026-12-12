@@ -36,6 +36,53 @@ import { toast } from '../stores/toast.js';
 const STALE_SWEEP_MS = 30_000;
 
 export function useSocialRealtime(userId) {
+  // La cadena estable evita volver a suscribirse al cambiar una foto.
+  const ids = useSocialStore(s => s.friendsOwner === userId
+    ? s.friends.map(f => f.userId).sort().join(',') : '');
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    let timer;
+    const reconcile = () => {
+      if (!active) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const state = useSocialStore.getState();
+        if (state.friendsOwner === userId) state.loadFriends(userId, true);
+      }, 350);
+    };
+    let hiddenAt = 0;
+    const visibility = () => {
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 60000) reconcile();
+    };
+    window.addEventListener('online', reconcile);
+    document.addEventListener('visibilitychange', visibility);
+    const channels = [];
+    const keys = ids ? ids.split(',') : [];
+    // Postgres Changes admite como máximo 100 valores por filtro IN.
+    for (let i = 0; i < keys.length; i += 100) {
+      const filter = `user_id=in.(${keys.slice(i, i + 100).join(',')})`;
+      const ch = supabase.channel(`rt-friend-profiles-${userId}-${i}`)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter },
+          ({ new: row }) => {
+            if (active) useSocialStore.getState().applyFriendProfile(userId, row);
+          })
+        .subscribe(status => {
+          // Cierra la ventana entre la lectura inicial y la suscripción.
+          if (status === 'SUBSCRIBED') reconcile();
+        });
+      channels.push(ch);
+    }
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      window.removeEventListener('online', reconcile);
+      document.removeEventListener('visibilitychange', visibility);
+      for (const ch of channels) supabase.removeChannel(ch);
+    };
+  }, [userId, ids]);
+
   useEffect(() => {
     if (!userId) return;
 
@@ -84,16 +131,25 @@ export function useSocialRealtime(userId) {
     // ── Canal 2: friendships ──────────────────────────────────────
     // Cualquier cambio donde yo sea participante recarga los datos.
     // RLS ya filtra a las filas donde soy requester o addressee.
+    let joinedFriends = false;
     const friendshipsCh = supabase
       .channel(`rt-social-friendships-${userId}`)
       .on('postgres_changes',
         { event: '*', schema: 'public', table: 'friendships' },
         () => {
           const { loadFriends, loadRequests } = useSocialStore.getState();
-          loadFriends(userId);
+          loadFriends(userId, true);
           loadRequests(userId);
         })
-      .subscribe();
+      .subscribe(status => {
+        if (status !== 'SUBSCRIBED') return;
+        const state = useSocialStore.getState();
+        // Sin amigos no hay canal de perfiles que detecte la reconexión.
+        if (joinedFriends && state.friendsOwner === userId && !state.friends.length) {
+          state.loadFriends(userId, true);
+        }
+        joinedFriends = true;
+      });
 
     // ── Canal 3: shared_items ─────────────────────────────────────
     // Solo INSERT (nuevos shares recibidos). UPDATE local lo manejamos

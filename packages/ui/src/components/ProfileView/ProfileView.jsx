@@ -53,18 +53,21 @@ export function ProfileView({ userId }) {
     setLoading(true);
     supabase
       .from('profiles')
-      .select('user_id, username, display_name, avatar_url, bio, show_activity')
+      .select('user_id, username, display_name, avatar_url, bio, show_activity, updated_at')
       .eq('user_id', userId)
       .single()
       .then(({ data }) => {
+        if (data && currentUser?.id) useSocialStore.getState().applyFriendProfile(currentUser.id, data);
         setProfile(data ?? null);
         setLoading(false);
       });
-  }, [userId]);
+  }, [userId, currentUser?.id]);
 
   // Determinar estado de amistad
   const isSelf = currentUser?.id === userId;
-  const isFriend = friends.some((f) => f.userId === userId);
+  const friend = friends.find((f) => f.userId === userId);
+  const isFriend = !!friend;
+  const avatarUrl = friend ? friend.avatarUrl : profile?.avatar_url;
 
   // Cargar playlists visibles del perfil. Se re-ejecuta si cambia la amistad
   // (al hacerse amigos, aparecen las 'friends'). No aplica al perfil propio.
@@ -143,7 +146,7 @@ export function ProfileView({ userId }) {
     setActionBusy(true);
     try { await useSocialStore.getState().respondFriendRequest(pendingIn.id, 'accept'); } catch {}
     setActionBusy(false);
-    if (currentUser) useSocialStore.getState().loadFriends(currentUser.id);
+    if (currentUser) useSocialStore.getState().loadFriends(currentUser.id, true);
   }
 
   async function handleRemove() {
@@ -203,8 +206,8 @@ export function ProfileView({ userId }) {
       <div className={styles.body} data-scroll-reset="true">
         {/* Avatar */}
         <div className={styles.avatarWrap}>
-          {profile.avatar_url ? (
-            <img src={profile.avatar_url} alt="" className={styles.avatar} />
+          {avatarUrl ? (
+            <img src={avatarUrl} alt="" className={styles.avatar} />
           ) : (
             <span className={styles.avatarInitial}>
               {(profile.display_name ?? profile.username ?? '?').slice(0, 1).toUpperCase()}

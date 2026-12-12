@@ -3,7 +3,7 @@ tipo: helper
 capa: ui
 plataforma: todas
 estado: estable
-ultima-revision: 2026-11-05
+ultima-revision: 2026-12-12
 archivo: packages/ui/src/lib/track-art.js
 tags: [portadas, ui]
 ---
@@ -29,4 +29,5 @@ Barra, Inicio, listas de playlist, cola, búsqueda (también resultados de YouTu
 En **Editar título, artista o portada** (`EditTrackDialog`): candidatos de `/art/candidates`, se elige uno y se guarda como `coverUrl` (manual). "Usar la automática" vuelve a la miniatura de YouTube.
 
 ## Notas / Changelog
+- 2026-12-12: `smallCover(url)` usa variantes pequeñas conocidas de Apple y Deezer para listas.
 - 2026-11-05: creación.

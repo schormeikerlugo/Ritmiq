@@ -3,7 +3,7 @@ tipo: modulo
 capa: pwa
 plataforma: pwa
 estado: estable
-ultima-revision: 2026-05-28
+ultima-revision: 2026-12-12
 archivo: apps/pwa/vite.config.js
 tags: [pwa, manifest, service-worker, workbox, vite, runtime-cache]
 ---
@@ -115,6 +115,7 @@ Lee variables `.env*` desde la raíz del monorepo (`/home/.../Ritmiq/.env.produc
 - `@vitejs/plugin-react`.
 
 ## Notas / Changelog
+- 2026-12-12: `CacheFirst` para avatares públicos (300 entradas, 30 días) y portadas externas de Apple, Deezer, Spotify y Google (600, 14 días). Storage limitado a objetos públicos.
 - 2026-05-22: nivel medio.
 - 2026-05-28 (Fase 7.3): añadidas 2 reglas `runtimeCaching` para covers de YouTube y Last.fm:
   - `ritmiq-yt-covers` CacheFirst para `^https://i[0-9]*\\.ytimg\\.com/.*`, LRU 1000 / 30d.
