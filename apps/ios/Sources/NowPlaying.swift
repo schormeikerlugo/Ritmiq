@@ -128,10 +128,12 @@ struct NowPlaying: View {
     @State private var coverVisible = true
     @AppStorage("ritmiq.intensity") private var intensity: VisualIntensity = .balanced
     @AppStorage("ritmiq.visualizer") private var visualizer = false
+    @AppStorage("ritmiq.ambient") private var ambient = true
+    @AppStorage("ritmiq.pulse") private var pulse = true
     var body: some View {
         if let song = player.queue.current {
             let moving = player.playing && !player.buffering && motion.loops && !showQueue
-            let analyze = moving && !player.controllingTV && !showLyrics && coverVisible
+            let analyze = moving && !player.controllingTV && !showLyrics && coverVisible && (pulse || visualizer)
             GeometryReader { geo in
                 if showLyrics {
                     VStack(spacing: 0) {
@@ -147,7 +149,7 @@ struct NowPlaying: View {
                         VStack(spacing: 0) {
                             header(song)
                             let side = min(geo.size.width * 0.7, 380, geo.size.height * 0.4)
-                            PlayerCover(song: song, side: side, moving: moving && coverVisible, intensity: intensity)
+                            PlayerCover(song: song, side: side, moving: pulse && moving && coverVisible, intensity: intensity)
                                 .onGeometryChange(for: Bool.self) {
                                     $0.frame(in: .named("player.viewport")).maxY > 0
                                 } action: { coverVisible = $0 }
@@ -181,7 +183,7 @@ struct NowPlaying: View {
                     }.coordinateSpace(name: "player.viewport")
                 }
             }.foregroundStyle(RQ.text).buttonStyle(PressStyle())
-            .background(AmbientCover(url: song.cover_url, moving: moving && !showLyrics && coverVisible,
+            .background(AmbientCover(url: song.cover_url, moving: ambient && moving && !showLyrics && coverVisible,
                                      reading: showLyrics, intensity: intensity))
             .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
             .onChange(of: analyze, initial: true) { _, enabled in player.setAnalysis(enabled) }

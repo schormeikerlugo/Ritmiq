@@ -93,8 +93,119 @@ final class PlaybackProgress: ObservableObject {
 @MainActor
 final class Player: ObservableObject {
     let client = Client()
-    private let audio = AVPlayer()
-    private let pulse = AudioPulse()
+    private var audio = AVQueuePlayer()
+    private var pulse = AudioPulse()
+    private var outgoing: AVPlayer?
+    private var fadeTask: Task<Void, Never>?
+    private var upcoming: (item: AVPlayerItem, queue: PlaybackQueue, pulse: AudioPulse)?
+    private var sleepTask: Task<Void, Never>?
+    private var retried = false
+    @Published private(set) var sleepUntil: Date?
+    @Published var sound = SoundSettings.read() {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(sound), forKey: SoundSettings.key)
+            pulse.configure(sound)
+            upcoming?.pulse.configure(sound)
+            if sound.fade != oldValue.fade || sound.seamless != oldValue.seamless {
+                resetTransition()
+                if sound.fade != oldValue.fade { attachClock() }
+            }
+        }
+    }
+    private var currentURL: URL? { (audio.currentItem?.asset as? AVURLAsset)?.url }
+    var sourceLabel: String {
+        if controllingTV { return "TV" }
+        guard let url = currentURL else { return "Sin pista" }
+        if url.isFileURL { return "iPhone" }
+        if let local = client.routes.link?.url, local.host == url.host, local.port == url.port { return "Mi ordenador" }
+        return "Servidor 24/7"
+    }
+    func setSleepTimer(_ seconds: Int?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepUntil = nil
+        guard let seconds, seconds > 0, jam?.room == nil, !controllingTV else { return }
+        sleepUntil = Date().addingTimeInterval(Double(seconds))
+        sleepTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self else { return }
+            self.sleepUntil = nil
+            if self.jam?.room == nil && !self.controllingTV { self.pauseLocal() }
+        }
+    }
+    func enteringJam() {
+        resetTransition()
+        setSleepTimer(nil)
+    }
+    private func resetTransition() {
+        fadeTask?.cancel()
+        fadeTask = nil
+        outgoing?.pause()
+        outgoing = nil
+        audio.volume = 1
+        promoteIfNeeded()
+        if let upcoming { audio.remove(upcoming.item); self.upcoming = nil }
+        audio.actionAtItemEnd = .pause
+    }
+    private func promoteIfNeeded() {
+        guard let next = upcoming, audio.currentItem === next.item else { return }
+        upcoming = nil
+        audio.actionAtItemEnd = .pause
+        status = nil
+        queue = next.queue
+        pulse = next.pulse
+        setAnalysis(wantsAnalysis)
+        meter = ListeningMeter()
+        progress.seconds = 0
+        duration = queue.current?.duration_seconds ?? 0
+        updateArtwork(queue.current)
+        observeItem(next.item)
+        persist()
+        publish()
+        if next.item.status == .failed { fail() }
+    }
+    private func transition(remaining: Double) {
+        guard jam?.room == nil, personalQueue == nil, !controllingTV, upcoming == nil, outgoing == nil,
+              currentURL?.isFileURL == true, remaining > 0, remaining <= max(5, sound.fade),
+              sound.fade > 0 || sound.seamless,
+              !queue.shuffled || queue.songs.allSatisfy({ $0.demoFile != nil || Downloads.shared.contains($0) }) else { return }
+        let fade = min(sound.fade, duration / 2)
+        guard fade == 0 || remaining <= fade else { return }
+        var next = queue
+        guard next.advance(back: false), let song = next.current, let url = client.source(song), url.isFileURL else { return }
+        if fade > 0 {
+            queue = next
+            load()
+        } else {
+            let item = AVPlayerItem(url: url)
+            guard audio.canInsert(item, after: audio.currentItem) else { return }
+            let analysis = AudioPulse()
+            analysis.configure(sound)
+            analysis.replace(item)
+            upcoming = (item, next, analysis)
+            audio.insert(item, after: audio.currentItem)
+            audio.actionAtItemEnd = .advance
+        }
+    }
+    private func crossfade(seconds: Double) {
+        guard let outgoing else { return }
+        fadeTask = Task { [weak self] in
+            let start = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                guard let self, self.outgoing === outgoing else { return }
+                let fraction = min(1, (ProcessInfo.processInfo.systemUptime - start) / seconds)
+                self.audio.volume = Float(fraction)
+                outgoing.volume = Float(1 - fraction)
+                if fraction >= 1 {
+                    outgoing.pause()
+                    self.outgoing = nil
+                    self.fadeTask = nil
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+            }
+        }
+    }
     private var wantsAnalysis = false
     func setAnalysis(_ active: Bool) {
         wantsAnalysis = active
@@ -135,7 +246,14 @@ final class Player: ObservableObject {
     init() {
         observeAudio()
         installCommands()
-        clock = audio.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+        pulse.configure(sound)
+        attachClock()
+    }
+    private func attachClock() {
+        if let clock { audio.removeTimeObserver(clock) }
+        audio.actionAtItemEnd = .pause
+        let interval = sound.fade > 0 ? 0.2 : 0.5
+        clock = audio.addPeriodicTimeObserver(forInterval: CMTime(seconds: interval, preferredTimescale: 600),
                                                queue: .main) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -157,6 +275,7 @@ final class Player: ObservableObject {
     }
 
     func clear() {
+        setSleepTimer(nil)
         if controllingTV { endFollowing() }
         jam = nil
         personalQueue = nil
@@ -185,11 +304,13 @@ final class Player: ObservableObject {
             jam?.presented = true
             return
         }
+        resetTransition()
         queue.replace(songs, at: index)
         load()
     }
 
     func beginFollowing() {
+        enteringJam()
         pause()
         if personalQueue == nil { personalQueue = queue }
         status = nil
@@ -304,11 +425,12 @@ final class Player: ObservableObject {
         publish()
     }
 
-    func shuffle() { guard !controllingTV else { return }; objectWillChange.send(); queue.toggleShuffle(); persist() }
+    func shuffle() { guard !controllingTV else { return }; resetTransition(); objectWillChange.send(); queue.toggleShuffle(); persist() }
     func enqueue(_ song: Song, next: Bool) {
         if controllingTV { jam?.suggest(song); return }
         if queue.current == nil { start([song], at: 0); return }
         objectWillChange.send()
+        resetTransition()
         queue.enqueue(song, next: next)
         persist()
     }
@@ -317,13 +439,15 @@ final class Player: ObservableObject {
         if controllingTV { jam?.presented = true; return }
         if queue.current == nil { start(songs, at: 0); return }
         objectWillChange.send()
+        resetTransition()
         for song in songs { queue.enqueue(song, next: false) }
         persist()
     }
-    func repeatMode() { guard !controllingTV else { return }; objectWillChange.send(); queue.cycleRepeat(); persist() }
+    func repeatMode() { guard !controllingTV else { return }; resetTransition(); objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
         if jam?.following == true { pause(); return }
         if jam?.remote == true { jam?.control(back ? "prev" : "next"); return }
+        resetTransition()
         if queue.advance(back: back) { load() }
         else {
             pause()
@@ -369,30 +493,55 @@ final class Player: ObservableObject {
         }
     }
 
-    private func load(prepareOnly: Bool = false) {
+    private func load(prepareOnly: Bool = false, retry: Bool = false) {
+        retried = retry
+        resetTransition()
+        let url = queue.current.flatMap { client.source($0) }
+        let remaining = (audio.currentItem?.duration.seconds ?? 0) - lyricPosition
+        let fade = min(sound.fade, remaining, (queue.current?.duration_seconds ?? 16)/2)
+        let mix = playing && !prepareOnly && !retry && jam?.room == nil && personalQueue == nil &&
+            currentURL?.isFileURL == true && url?.isFileURL == true && remaining.isFinite && fade > 0.08
         meter = ListeningMeter()
         updateArtwork(queue.current)
         progress.seconds = queue.seconds
         status = nil
-        audio.pause()
+        if mix {
+            if let clock { audio.removeTimeObserver(clock) }
+            clock = nil
+            outgoing = audio
+            audio = AVQueuePlayer()
+            attachClock()
+            audio.volume = 0
+        } else { audio.pause() }
         playing = false
         buffering = false
         replaceAudio(nil)
         problem = nil
-        guard let song = queue.current, let url = client.source(song) else { fail(); return }
+        guard let song = queue.current, let url else { fail(); return }
         duration = song.duration_seconds ?? 0
         let item = AVPlayerItem(url: url)
-        status = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
-            Task { @MainActor in
-                guard let self, self.audio.currentItem === observed else { return }
-                if observed.status == .failed { self.fail() }
-                if observed.status == .readyToPlay { self.tick(); self.publish(); self.jam?.ready() }
-            }
-        }
+        observeItem(item)
         replaceAudio(item)
         if queue.seconds > 0 { audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600)) }
         persist()
         if !prepareOnly && jam?.coordinate(song) != true { play() }
+        if mix { crossfade(seconds: fade) }
+    }
+    private func observeItem(_ item: AVPlayerItem) {
+        status = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            Task { @MainActor in
+                guard let self, self.audio.currentItem === observed else { return }
+                if observed.status == .failed { self.streamFailed() }
+                if observed.status == .readyToPlay { self.tick(); self.publish(); self.jam?.ready() }
+            }
+        }
+    }
+    private func streamFailed() {
+        if !retried, playing, jam?.room == nil, let url = currentURL, !url.isFileURL,
+           client.routes.alternate != nil {
+            client.routes.failed(url)
+            load(retry: true)
+        } else { fail() }
     }
 
     func play(coordinated: Bool = false) {
@@ -420,6 +569,7 @@ final class Player: ObservableObject {
         jam?.didControl("pause")
     }
     private func pauseLocal() {
+        resetTransition()
         meter.resetPosition()
         resumeAfterInterruption = false
         audio.pause()
@@ -436,6 +586,7 @@ final class Player: ObservableObject {
             jam?.control("seek", seconds: max(0, duration > 0 ? min(seconds, duration) : seconds))
             return
         }
+        resetTransition()
         meter.resetPosition()
         queue.update(duration > 0 ? min(seconds, duration) : seconds)
         progress.seconds = queue.seconds
@@ -449,6 +600,7 @@ final class Player: ObservableObject {
         problem = "La pista no se pudo reproducir. Comprueba la conexión o el acceso al servidor."
     }
     private func tick() {
+        promoteIfNeeded()
         guard let item = audio.currentItem else { return }
         let length = item.duration.seconds
         if length.isFinite && length > 0 && duration != length { duration = length }
@@ -462,6 +614,7 @@ final class Player: ObservableObject {
             streaks?.record(song, heard: heard, duration: duration)
         }
         if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
+        if length.isFinite { transition(remaining: length - queue.seconds) }
     }
 
     var nowPlayingMetadata: [String: Any]? {
@@ -519,8 +672,12 @@ final class Player: ObservableObject {
             observations.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 guard let item = note.object as? AVPlayerItem else { return }
                 Task { @MainActor in
-                    guard let self, item === self.audio.currentItem else { return }
-                    if name == AVPlayerItem.didPlayToEndTimeNotification { self.step() } else { self.fail() }
+                    guard let self else { return }
+                    self.promoteIfNeeded()
+                    guard item === self.audio.currentItem else { return }
+                    if name == AVPlayerItem.didPlayToEndTimeNotification {
+                        if self.upcoming == nil { self.step() }
+                    } else { self.streamFailed() }
                 }
             })
         }

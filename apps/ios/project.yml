@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.10.0"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "1.11.0"
+    CURRENT_PROJECT_VERSION: "16"
 targets:
   Ritmiq:
     type: application
@@ -39,6 +39,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIBackgroundModes: [audio]
         NSSupportsLiveActivities: true
+        NSLocalNetworkUsageDescription: "Busca y conecta tu ordenador con Ritmiq para reproducir música en tu red local."
+        NSBonjourServices: ["_ritmiq._tcp"]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

@@ -11,4 +11,5 @@ typedef struct {
 
 MTAudioProcessingTapRef _Nullable rq_create_tap(void) CF_RETURNS_RETAINED;
 void rq_enable_tap(MTAudioProcessingTapRef _Nonnull tap, bool enabled);
+void rq_set_sound(MTAudioProcessingTapRef _Nonnull tap, const float * _Nonnull gains, bool normalize);
 RQSpectrum rq_spectrum(MTAudioProcessingTapRef _Nonnull tap, double seconds);

@@ -104,6 +104,6 @@ struct PlayerCover: View {
                 if let back = CoverSwipe.back(translation: value.translation, predicted: value.predictedEndTranslation, width: side),
                    player.swipeTrack(back: back) { committed.toggle() }
             })
-        .sensoryFeedback(.selection, trigger: committed)
+        .sensoryFeedback(.selection, trigger: committed) { _, _ in motion.haptics }
     }
 }

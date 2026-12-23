@@ -19,7 +19,9 @@ final class JamStore: ObservableObject {
     private var revision = 0
     private var rosterVersion = 0
     private var pendingReload = false
-    @Published private(set) var room: JamRoom?
+    @Published private(set) var room: JamRoom? {
+        didSet { if oldValue == nil, room != nil { player?.enteringJam() } }
+    }
     @Published private(set) var roster = JamRoster()
     @Published private(set) var hosting = false
     @Published private(set) var connected = false

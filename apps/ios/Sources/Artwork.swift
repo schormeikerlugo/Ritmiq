@@ -18,6 +18,12 @@ actor Artwork {
     }
     private let session: URLSession
     private var pending: [String: Task<UIImage?, Never>] = [:]
+    var diskUsage: Int64 { Int64(session.configuration.urlCache?.currentDiskUsage ?? 0) }
+    func clearCache() {
+        images.removeAllObjects()
+        colors.removeAllObjects()
+        session.configuration.urlCache?.removeAllCachedResponses()
+    }
 
     // Same 24x24 saturation-weighted sample as lib/dominant-color.js.
     func dominant(_ url: String?) async -> Color? {

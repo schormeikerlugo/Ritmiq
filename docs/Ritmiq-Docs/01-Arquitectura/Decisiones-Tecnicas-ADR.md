@@ -427,4 +427,10 @@ La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabas
 
 [[iPhone-nativo]] toma como referencia los colores de `tokens.css`, las cinco pestañas de `BottomNav` y la composición del reproductor móvil. SwiftUI dibuja la barra, los filtros y los controles, con recursos Lucide del mismo paquete de la PWA. `Design.swift` mantiene los colores de ambos temas y respeta el modo del sistema. La validación combina XCTest y capturas en simulador. Los cambios de estilo de la PWA requieren revisar los equivalentes nativos.
 
+## ADR-051 — Rutas y sonido en iPhone (2026-12-23)
+
+[[iPhone-nativo]] mantiene la resolución de medios en Ritmiq Desktop o el servidor 24/7. El proceso actual depende de `yt-dlp`, un entorno JavaScript y herramientas externas. Un traslado a Swift o Rust implicaría mantener otro extractor y revisar las condiciones de reproducción y distribución. El iPhone consulta el estado de la sesión del servidor y evita importar cookies. Cada destino utiliza su propia autorización. El usuario decide si confía en un ordenador de su red antes de iniciar el pareo.
+
+La cola Rust decide la pista siguiente. AVQueuePlayer prepara las transiciones locales y un segundo reproductor solo interviene durante el fundido. El procesamiento de muestras y el análisis de la carátula comparten un tap, con controles independientes. Los ajustes de sonido son locales; el perfil y la privacidad pertenecen a la cuenta.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

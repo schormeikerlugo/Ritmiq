@@ -119,7 +119,7 @@ struct Art: View {
         backdrop
             .overlay {
                 if let artwork, let vinyl {
-                    Vinyl(image: artwork, spinning: vinyl && motion.loops)
+                    Vinyl(image: artwork, spinning: vinyl && motion.loops && motion.vinyl)
                 } else if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
                 else {
                     if colorful { RQ.cover }

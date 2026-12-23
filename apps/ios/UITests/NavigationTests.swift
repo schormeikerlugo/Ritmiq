@@ -33,6 +33,33 @@ final class NavigationTests: XCTestCase {
         start.press(forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.44)))
     }
 
+    @MainActor func testNativePreferences() {
+        let app = launch()
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Settings"].tap()
+        XCTAssertTrue(app.buttons["Ecualizador"].waitForExistence(timeout: 4))
+        capture("Preferencias", app)
+        app.buttons["Ecualizador"].tap()
+        XCTAssertTrue(app.buttons["Restablecer a plano"].waitForExistence(timeout: 4))
+        capture("Ecualizador", app)
+        backFromEdge(app)
+        app.buttons["Reproducción y sonido"].tap()
+        XCTAssertTrue(app.sliders["Crossfade"].waitForExistence(timeout: 4))
+        capture("Sonido", app)
+        backFromEdge(app)
+        app.swipeUp()
+        app.buttons["Descargas y sincronización"].tap()
+        XCTAssertTrue(app.buttons["Limpiar caché de carátulas"].waitForExistence(timeout: 4))
+        capture("Espacio", app)
+        backFromEdge(app)
+        app.buttons["Diagnóstico"].tap()
+        XCTAssertTrue(app.buttons["Copiar informe de diagnóstico"].waitForExistence(timeout: 4))
+        backFromEdge(app)
+        app.buttons["Mi actividad"].tap()
+        app.buttons["Año"].tap()
+        XCTAssertTrue(app.buttons["Año"].isSelected)
+    }
+
     @MainActor func testPlaylistDragAndEdgeBack() {
         let app = launch(scroll: true)
         app.buttons["Probar con tres pistas locales"].tap()

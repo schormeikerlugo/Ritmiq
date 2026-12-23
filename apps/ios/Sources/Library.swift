@@ -111,6 +111,8 @@ enum ClientError: String, LocalizedError {
     case conflict = "La biblioteca cambió en otro dispositivo. Actualiza la lista."
     case social = "No se pudo confirmar el cambio. Actualiza Amigos antes de volver a intentarlo."
     case download = "No se pudo completar la descarga. Vuelve a intentarlo."
+    case password = "Comprueba tu contraseña actual y usa una contraseña nueva de al menos 8 caracteres."
+    case image = "No se pudo preparar o guardar la foto."
     var errorDescription: String? { rawValue }
 }
 
@@ -156,6 +158,7 @@ final class Client {
         let user: String
         let device: String
         var token: String?
+        var computer: MusicEndpoint?
     }
     private struct Pair: Decodable { let status: String; let deviceToken: String? }
     private let settings: [String: String]
@@ -166,6 +169,20 @@ final class Client {
     private var expiry = Date.distantPast
     private var generation = UUID()
     private let http: URLSession
+    lazy var routes = MusicRoutes(http: http)
+    private func configureRoutes() {
+        let server = base("VITE_SERVER_URL").flatMap { url in
+            credentials?.token.map { MusicEndpoint(url: url, token: $0) }
+        }
+        routes.configure(server: server, link: credentials?.computer)
+    }
+    func storeLink(_ computer: MusicEndpoint?, owner: String) throws {
+        guard var saved = credentials, saved.user == owner else { throw CancellationError() }
+        saved.computer = computer
+        try Keychain.save(JSONEncoder().encode(saved))
+        credentials = saved
+        configureRoutes()
+    }
     var owner: String? { credentials?.user }
     var configured: Bool {
         base("VITE_SUPABASE_URL") != nil && base("VITE_SERVER_URL") != nil &&
@@ -176,6 +193,7 @@ final class Client {
         let file = Bundle.main.url(forResource: "Client", withExtension: "json")
         settings = file.flatMap { try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) } ?? [:]
         credentials = Keychain.read().flatMap { try? JSONDecoder().decode(Credentials.self, from: $0) }
+        configureRoutes()
     }
     #if targetEnvironment(simulator)
     init(testSession: URLSession, owner: String) {
@@ -185,6 +203,7 @@ final class Client {
         credentials = Credentials(refresh: "", user: owner, device: "test", token: "device-test")
         active = Session(user: .init(id: owner, email: nil), access_token: "test", refresh_token: "", expires_in: nil)
         expiry = .distantFuture
+        configureRoutes()
     }
     #endif
     private func base(_ key: String) -> URL? {
@@ -218,10 +237,12 @@ final class Client {
         if path.hasPrefix("rest/v1/"), body != nil || rows != nil || method == "DELETE" {
             req.setValue(prefer, forHTTPHeaderField: "Prefer")
         }
-        let (data, response) = try await http.data(for: req)
+        let (data, response) = try await http.data(for: req, delegate: RejectRedirect())
         try Task.checkCancellation()
         guard generation == original else { throw CancellationError() }
         if (response as? HTTPURLResponse)?.statusCode == 409 { throw ClientError.conflict }
+        if path == "functions/v1/get-stream-url", (response as? HTTPURLResponse)?.statusCode == 404,
+           let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any], result["url"] is NSNull { return data }
         guard let status = (response as? HTTPURLResponse)?.statusCode, (200...299).contains(status) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw path == "auth/v1/token" && [400,401].contains(code) ? ClientError.login : ClientError.connection
@@ -265,7 +286,7 @@ final class Client {
             params: ["grant_type": email == nil ? "refresh_token" : "password"], body: body)
         let previous = session.user.id == owner ? credentials : nil
         var saved = Credentials(refresh: session.refresh_token, user: session.user.id,
-            device: previous?.device ?? UUID().uuidString.lowercased(), token: previous?.token)
+            device: previous?.device ?? UUID().uuidString.lowercased(), token: previous?.token, computer: previous?.computer)
         try Keychain.save(JSONEncoder().encode(saved))
         credentials = saved
         if saved.token == nil {
@@ -277,6 +298,8 @@ final class Client {
             try Keychain.save(JSONEncoder().encode(saved))
             credentials = saved
         }
+        configureRoutes()
+        routes.refreshIfNeeded()
         active = session
         expiry = Date().addingTimeInterval((session.expires_in ?? 3600) - 90)
         return session
@@ -304,7 +327,7 @@ final class Client {
     func profile() async throws -> Profile? {
         let session = try await authenticate()
         let rows: [Profile] = try await request("rest/v1/profiles", params: [
-            "select": "user_id,username,display_name,avatar_url,show_activity", "user_id": "eq.\(session.user.id)"
+            "select": "user_id,username,display_name,avatar_url,show_activity,bio", "user_id": "eq.\(session.user.id)"
         ], jwt: session.access_token)
         return rows.first
     }
@@ -318,6 +341,70 @@ final class Client {
         guard let updated = try JSONDecoder().decode([Profile].self, from: data).first else { throw ClientError.connection }
         return updated
     }
+    func saveAccount(_ draft: AccountDraft, original: Profile) async throws -> Profile {
+        let token = try await socialToken(original.id)
+        guard draft.valid, let base = base("VITE_SUPABASE_URL") else { throw ClientError.conflict }
+        var body: [String: Any] = ["display_name": draft.cleanName, "username": draft.handle, "bio": draft.bio]
+        let folder = base.appending(path: "storage/v1/object/public/avatars/\(original.id)")
+        let key = "avatar-\(UUID().uuidString.lowercased())"
+        var uploaded: [String] = []
+        func discard(_ names: [String]) async {
+            guard owner == original.id, !names.isEmpty else { return }
+            _ = try? await send("storage/v1/object/avatars", body: ["prefixes": names.map { "\(original.id)/\($0)" }],
+                                jwt: token, method: "DELETE")
+        }
+        if let photo = draft.photo {
+            do {
+                for (name, bytes) in [("\(key)-sm.png", photo.small), ("\(key).png", photo.large)] {
+                    guard owner == original.id else { throw CancellationError() }
+                    var upload = URLRequest(url: base.appending(path: "storage/v1/object/avatars/\(original.id)/\(name)"))
+                    upload.httpMethod = "POST"
+                    upload.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                    upload.setValue(settings["VITE_SUPABASE_ANON_KEY"], forHTTPHeaderField: "apikey")
+                    upload.setValue("image/png", forHTTPHeaderField: "Content-Type")
+                    let (_, response) = try await http.upload(for: upload, from: bytes, delegate: RejectRedirect())
+                    guard let code = (response as? HTTPURLResponse)?.statusCode, (200...299).contains(code) else { throw ClientError.image }
+                    uploaded.append(name)
+                }
+                body["avatar_url"] = folder.appending(component: "\(key).png").absoluteString
+            } catch { await discard(uploaded); throw error }
+        } else if draft.remove { body["avatar_url"] = NSNull() }
+        guard owner == original.id else { throw CancellationError() }
+        let data: Data
+        do {
+            data = try await send("rest/v1/profiles", params: ["user_id": "eq.\(original.id)"],
+                                  body: body, jwt: token, method: "PATCH")
+        } catch ClientError.conflict { await discard(uploaded); throw ClientError.username }
+        guard let updated = try JSONDecoder().decode([Profile].self, from: data).first, updated.id == original.id else {
+            throw ClientError.connection
+        }
+        if draft.remove || draft.photo != nil, let old = original.avatar_url.flatMap(URL.init(string:)),
+           old.host == folder.host, old.deletingLastPathComponent().path == folder.path,
+           old.lastPathComponent.range(of: #"^avatar(-[a-fA-F0-9-]+)?\.(png|webp|jpg)$"#, options: .regularExpression) != nil {
+            let thumb = old.deletingPathExtension().lastPathComponent + "-sm." + old.pathExtension
+            await discard([old.lastPathComponent, thumb])
+        }
+        return updated
+    }
+
+    func changePassword(current: String, new: String, owner: String) async throws {
+        guard self.owner == owner, let email, new.count >= 8, !current.isEmpty, new != current else { throw ClientError.password }
+        do {
+            let verified: Session = try await request("auth/v1/token", params: ["grant_type": "password"],
+                                                      body: ["email": email, "password": current])
+            guard verified.user.id == owner, self.owner == owner, var saved = credentials else { throw CancellationError() }
+            saved = Credentials(refresh: verified.refresh_token, user: owner, device: saved.device, token: saved.token, computer: saved.computer)
+            try Keychain.save(JSONEncoder().encode(saved))
+            credentials = saved
+            active = verified
+            expiry = Date().addingTimeInterval((verified.expires_in ?? 3600) - 90)
+            _ = try await send("auth/v1/user", body: ["password": new, "current_password": current],
+                               jwt: verified.access_token, method: "PUT")
+        } catch let error as URLError { throw error }
+        catch is CancellationError { throw CancellationError() }
+        catch { throw ClientError.password }
+    }
+
     func recordPlay(_ play: HistoryPlay, owner: String) async throws {
         let session = try await authenticate()
         guard session.user.id == owner, self.owner == owner, play.song.demoFile == nil else { throw CancellationError() }
@@ -374,12 +461,22 @@ final class Client {
         _ = try await send("rest/v1/rpc/repair_streak", body: [:], jwt: session.access_token)
     }
 
-    func history() async throws -> [ListeningEvent] {
+    func history(days: Int? = nil) async throws -> [ListeningEvent] {
         let session = try await authenticate()
-        return try await request("rest/v1/play_history", params: [
+        var params = [
             "select": "track_id,yt_id,title,artist,cover_url,duration_seconds,duration_played_seconds,played_at",
-            "user_id": "eq.\(session.user.id)", "order": "played_at.desc", "limit": "500"
-        ], jwt: session.access_token)
+            "user_id": "eq.\(session.user.id)", "order": "played_at.desc,id.desc", "limit": "500"
+        ]
+        if let days { params["played_at"] = "gte." + ISO8601DateFormatter().string(from: Date().addingTimeInterval(-Double(days) * 86400)) }
+        var events = [ListeningEvent]()
+        while true {
+            try Task.checkCancellation()
+            guard owner == session.user.id else { throw CancellationError() }
+            params["offset"] = String(events.count)
+            let page: [ListeningEvent] = try await request("rest/v1/play_history", params: params, jwt: session.access_token)
+            events.append(contentsOf: page)
+            if days == nil || page.count < 500 { return events }
+        }
     }
     func recommendations(kind: String, seed: String) async throws -> RecommendationResponse {
         let session = try await authenticate()
@@ -547,12 +644,50 @@ final class Client {
     }
     func spotify(_ source: SpotifySource, owner: String) async throws -> SpotifyPlaylist {
         guard self.owner == owner else { throw CancellationError() }
-        guard let token = credentials?.token else { throw ClientError.pending }
-        return try await request("spotify/playlist", params: ["url": source.link], jwt: token, server: true)
+        return try await musicRequest("spotify/playlist", param: .init(name: "url", value: source.link))
     }
     func search(_ query: String) async throws -> SearchResponse {
-        guard let token = credentials?.token else { throw ClientError.pending }
-        return try await request("yt/search", params: ["q": query], jwt: token, server: true)
+        try await musicRequest("yt/search", param: .init(name: "q", value: query))
+    }
+    private func musicRequest<T: Decodable>(_ path: String, param: URLQueryItem) async throws -> T {
+        let original = generation
+        routes.refreshIfNeeded()
+        guard let first = routes.current else { throw ClientError.pending }
+        for endpoint in [first, routes.alternate].compactMap({ $0 }) {
+            try Task.checkCancellation()
+            guard generation == original, endpoint == routes.current || endpoint == routes.alternate else { throw CancellationError() }
+            var url = endpoint.url.appending(path: path).appending(queryItems: [param])
+            if let fixed = URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B")) { url = fixed }
+            var req = URLRequest(url: url, timeoutInterval: 20)
+            req.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
+            do {
+                let (data, response) = try await http.data(for: req, delegate: RejectRedirect())
+                try Task.checkCancellation()
+                guard generation == original else { throw CancellationError() }
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ClientError.connection }
+                return try JSONDecoder().decode(T.self, from: data)
+            } catch {
+                guard generation == original, endpoint == first, routes.alternate != nil, !Task.isCancelled else { throw error }
+                routes.failed(endpoint.url)
+            }
+        }
+        throw ClientError.connection
+    }
+    func youtubeLinked() async throws -> Bool {
+        struct Response: Decodable {
+            struct Device: Decodable { let device_id: String; let has_cookies: Bool }
+            let devices: [Device]
+        }
+        let session = try await authenticate()
+        let result: Response = try await request("devices/mine", jwt: session.access_token, server: true)
+        guard let device = result.devices.first(where: { $0.device_id == credentials?.device }) else { throw ClientError.connection }
+        return device.has_cookies
+    }
+    func checkCache() async throws -> String {
+        let session = try await authenticate()
+        let bytes = try await send("functions/v1/get-stream-url", params: ["ytId": "dQw4w9WgXcQ"], jwt: session.access_token)
+        guard let result = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { throw ClientError.connection }
+        return result["url"] is String ? "Acierto" : "Sin entrada"
     }
     func lyrics(_ song: Song) async throws -> Lyrics {
         let session = try await authenticate()
@@ -654,21 +789,24 @@ final class Client {
         return updated
     }
     func downloadRequest(_ song: Song) throws -> URLRequest {
-        guard let token = credentials?.token, let server = base("VITE_SERVER_URL"),
+        routes.refreshIfNeeded()
+        guard let endpoint = routes.current,
               !song.temporary, let yt = song.yt_id else { throw ClientError.download }
-        let url = server.appending(path: "download").appending(component: song.id)
+        let url = endpoint.url.appending(path: "download").appending(component: song.id)
             .appending(queryItems: [.init(name: "yt", value: yt)])
         var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
+        request.allowsCellularAccess = !UserDefaults.standard.bool(forKey: "ritmiq.wifiOnly")
         return request
     }
     func source(_ song: Song) -> URL? {
         if let demo = song.demoFile { return Bundle.main.url(forResource: demo, withExtension: "wav") }
         if let owner, let file = LocalMusic.existing(song, owner: owner) { return file }
-        guard let token = credentials?.token, let server = base("VITE_SERVER_URL") else { return nil }
-        var query = [URLQueryItem(name: "token", value: token)]
+        routes.refreshIfNeeded()
+        guard let endpoint = routes.current else { return nil }
+        var query = [URLQueryItem(name: "token", value: endpoint.token)]
         if let yt = song.yt_id { query.append(.init(name: "yt", value: yt)) }
-        return server.appending(path: "stream").appending(component: song.id).appending(queryItems: query)
+        return endpoint.url.appending(path: "stream").appending(component: song.id).appending(queryItems: query)
     }
     func signOut() {
         generation = UUID()
@@ -676,6 +814,7 @@ final class Client {
         refreshing = nil
         active = nil
         credentials = nil
+        configureRoutes()
         Keychain.clear()
     }
 }

@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.10: interfaz SwiftUI basada en la PWA móvil, con orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.11: interfaz SwiftUI basada en la PWA móvil, con ajustes de cuenta, servidores, sonido, descargas y reproducción. Incluye orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 051).
 
 ## Compilación
 
@@ -40,8 +40,28 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
 - `Artwork.swift`: caché de respuestas HTTP (120 MB en disco) y de miniaturas decodificadas (32 MB en memoria). Comparte la carátula de 1080 px entre reproductor y controles del sistema.
 - `Downloads.swift`: `URLSession` de fondo, dos conexiones por host y reintento manual. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
-- `Player.swift`: una instancia de `AVPlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
+- `Player.swift`: `AVQueuePlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
+
+## Ajustes, cuenta y conexión
+
+`Preferences.swift` organiza los destinos de `MusicTabs`. `AccountPreferences.swift` permite cambiar nombre, usuario, biografía y foto. PhotosPicker entrega la imagen seleccionada; ImageIO recorta el centro, elimina metadatos y prepara PNG de hasta 512 y 96 px. Las fotos del bucket `avatars` son públicas. La contraseña se cambia después de verificar la actual en Supabase. Privacidad mantiene `show_activity` y muestra las capacidades de notificación de la compilación.
+
+**Mi actividad** consulta `play_history` por páginas de 500 para los últimos 7, 30, 90 o 365 días. Inicio conserva la carga inicial limitada. **Diagnóstico** prueba servidor, perfil, búsqueda y caché global bajo demanda. El informe usa una lista cerrada de estados, queda en el portapapeles local cinco minutos y excluye direcciones, títulos, credenciales e identificadores.
+
+`MusicRoutes.swift` admite un ordenador por cuenta activa, con descubrimiento Bonjour `_ritmiq._tcp` o dirección manual. HTTP se limita a IPv4 privada y nombres `.local` en redes de confianza; carece de cifrado. Para un túnel se requiere HTTPS. El primer acceso a la aplicación mantiene la autorización habitual en el servidor principal. El segundo destino debe permitir `/pair` por PIN sin JWT de Supabase. Tras comparar el PIN en el ordenador, pulsar **Comprobar autorización**. El identificador y el token del servidor principal se mantienen separados del pareo local. Olvidar el ordenador elimina su credencial de Keychain; el administrador puede revocarla en el ordenador.
+
+El modo automático prioriza el servidor 24/7. También se puede priorizar el ordenador o comparar tiempos de `/health`. Las canciones descargadas tienen prioridad. La búsqueda y el inicio de reproducción personal admiten un reintento por la otra ruta. **YouTube** consulta `has_cookies` del dispositivo en `/devices/mine` del servidor 24/7; la PWA tiene otra identidad. La resolución y las sesiones permanecen en el servidor.
+
+### Alcance del motor de YouTube
+
+`lan-server.js` coordina `yt-dlp`, el entorno JavaScript, las credenciales del dispositivo y la caché. `progressive-audio.js` entrega rangos de audio al reproductor. Las descargas locales, el manejo de la cola y el procesamiento PCM pueden funcionar sin ese servidor. Resolver una pista nueva requiere uno de los dos equipos. Ejecutar sin cambios el proceso externo del servidor no es viable en una aplicación normal de iOS. Integrar un intérprete o reescribir el extractor implicaría mantenerlo y distribuir sus cambios con la app.
+
+La API oficial permite evaluar catálogo y metadatos. Sus [políticas para desarrolladores](https://developers.google.com/youtube/terms/developer-policies) limitan, entre otras funciones, la separación de audio y la reproducción en segundo plano. Antes de distribuir hay que revisar la autorización de cada fuente y las [reglas de Apple](https://developer.apple.com/app-store/review/guidelines/) 2.5.2 y 5.2.3. El uso de un servidor externo no concede permisos de distribución.
+
+### Almacenamiento
+
+`StoragePreferences.swift` distingue la caché de carátulas de las canciones locales. El borrado masivo solo afecta a `.m4a` de la cuenta activa, con confirmación y sin descargas en curso. El permiso de datos móviles se fija al crear cada solicitud. `PrivacyInfo.xcprivacy` declara los motivos de consulta del espacio libre, el reloj del sistema y las preferencias locales.
 
 ## Animación y accesibilidad
 
@@ -60,6 +80,10 @@ Deslizar sobre la carátula hacia la izquierda avanza; hacia la derecha solicita
 **Ajustes → Apariencia → Intensidad visual** permite elegir Sutil, Equilibrada (predeterminada) o Expresiva. El fondo combina el color dominante con una región de la imagen de distinto color. Al leer la letra se estabiliza el fondo y se refuerza el contraste.
 
 `AudioPulse.swift` conecta `MTAudioProcessingTap` a la pista de AVPlayer. `Spectrum.c` usa Accelerate para calcular transformadas de 1024 muestras, detectar ataques de graves hasta 200 Hz y publicar 16 niveles con marcas de tiempo. Solo se leen muestras decodificadas de la reproducción actual, sin micrófono ni segunda descarga. Las vistas consultan los niveles correspondientes al tiempo de reproducción para compensar la decodificación anticipada. El análisis se desactiva al ocultar la carátula, pausar, abrir la cola o entrar en bajo consumo. En el mando de TV y en fuentes incompatibles con `AVAudioMix` (por ejemplo, HLS) queda el efecto ambiental.
+
+`SoundSettings.swift` guarda los seis niveles de la PWA, presets, normalización adaptativa, fundido y transición sin pausa en el dispositivo. `Spectrum.c` aplica filtros biquad y un ajuste gradual basado en energía RMS a PCM flotante mono o estéreo. El procesamiento de sonido continúa al apagar la visualización. No se mide sonoridad integrada en LUFS. Las fuentes HLS quedan fuera de `audioMix`.
+
+Entre archivos locales, el fundido de 0,5 a 8 segundos usa dos reproductores y se limita por el tiempo restante. Con fundido desactivado se puede precargar la pista siguiente con `AVQueuePlayer`. El formato y los silencios propios del archivo influyen en la continuidad. El streaming y Jam mantienen el cambio convencional. El temporizador solo pausa la reproducción personal y se cancela al entrar en una sala.
 
 ## Descargas
 
@@ -143,6 +167,10 @@ Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. E
 
 ## Verificación
 
+`PreferenceTests.swift` simula el pareo y el cambio de servidor, comprueba cabeceras y restricciones de red, edición del perfil, paginación de actividad y borrado por cuenta. `testNativePreferences` recorre los ajustes de la sesión local. Para validar con un ordenador real, buscarlo desde **Servidor de reproducción** en una red de confianza, cotejar el PIN, probar los tres modos y consultar el origen en **Diagnóstico**. La verificación física requiere autorización del dueño del ordenador.
+
+`testEqualizerChangesDecodedAudioWithoutVisibleArtwork` conecta el procesador antes de mostrar el visualizador y compara la señal de 2,4 kHz con la de referencia, deshaciendo la compresión logarítmica de las barras. `testQueueTransitionsAndSleep` comprueba el avance de la cola y la pausa por temporizador. La medición de continuidad a nivel de muestra y las pruebas de audio durante el bloqueo siguen pendientes en el dispositivo.
+
 `PlayerExperienceTests.swift` genera un M4A estéreo con graves, agudos y silencio. Prueba AVPlayer en el simulador con el archivo y con un servidor HTTP de bucle local que admite rangos. Las pruebas de interfaz usan carátulas, versos y estados de transferencia simulados para comprobar gestos, centrado en ambos temas, lectura manual, saltos, accesibilidad y cancelación. Queda por comprobar el consumo sostenido y el comportamiento con el servidor de producción en el iPhone.
 
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
@@ -168,6 +196,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.11.0, Ajustes nativos, perfil, servidores, almacenamiento, diagnóstico, períodos de actividad, ecualización, normalización y transiciones locales.
 - 2026-12-23: versión 1.10.0, orden manual sincronizado, cabeceras translúcidas y navegación desde el borde.
 - 2026-12-23: versión 1.9.0, gestos de carátula, karaoke sincronizado, fondo ambiental, pulso reactivo al audio y estados de descarga.
 - 2026-12-23: versión 1.8.0, transiciones nativas, vinilo, halo y barras de reproducción. Se incorporó el icono de flecha que faltaba en «Conectar a mi TV».

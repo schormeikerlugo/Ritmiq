@@ -203,6 +203,22 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         try? FileManager.default.removeItem(at: url)
         if !FileManager.default.fileExists(atPath: url.path) { files[key] = nil }
     }
+    func removeAll(for account: String) async throws {
+        guard owner == account, UUID(uuidString: account) != nil, transfers.isEmpty else { throw ClientError.download }
+        let folder = LocalMusic.folder(account)
+        let deleted = try await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            let urls = try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            var removed = [String]()
+            for url in urls where url.pathExtension == "m4a" {
+                if (try? fm.removeItem(at: url)) != nil { removed.append(url.deletingPathExtension().lastPathComponent) }
+            }
+            return removed
+        }.value
+        guard owner == account else { return }
+        for id in deleted { files[id] = nil }
+        if !files.isEmpty { throw ClientError.download }
+    }
     func cancel(_ song: Song) {
         tasks.removeValue(forKey: song.identity)?.cancel()
         transfers[song.identity] = nil

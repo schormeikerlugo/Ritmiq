@@ -14,6 +14,15 @@ typedef struct {
 } Slot;
 
 typedef struct {
+    double b0, b1, b2, a1, a2;
+    double z1[2], z2[2];
+} Filter;
+
+typedef struct {
+    _Atomic uint64_t sound;
+    uint64_t applied;
+    Filter eq[6];
+    double rms, gain, headroom;
     _Atomic bool enabled;
     _Atomic unsigned cursor;
     Slot slots[capacity];
@@ -39,6 +48,89 @@ static void prepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const Au
     m->rate = format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsFloat)
         && format->mBitsPerChannel == 32 ? format->mSampleRate : 0;
     m->filled = 0;
+    m->applied = 0;
+    m->gain = 1;
+    m->rms = 0.01;
+}
+
+// One atomic snapshot per buffer. Six signed half-dB values and a leveler flag.
+void rq_set_sound(MTAudioProcessingTapRef tap, const float *gains, bool normalize) {
+    Meter *m = MTAudioProcessingTapGetStorage(tap);
+    uint64_t value = (uint64_t)normalize << 48;
+    for (int i = 0; i < 6; ++i) {
+        int step = (int)roundf(fminf(12, fmaxf(-12, gains[i])) * 2);
+        value |= (uint64_t)(uint8_t)step << (8*i);
+    }
+    m->sound = value;
+}
+
+// Audio EQ Cookbook, Q = 1 for bell filters, S = 1 for the two shelves.
+static void configure(Meter *m, uint64_t sound) {
+    static const double hz[] = {60, 170, 400, 1000, 3500, 10000};
+    double boost = 0;
+    for (int i = 0; i < 6; ++i) {
+        Filter *f = &m->eq[i];
+        double db = (int8_t)(sound >> (8*i)) * 0.5;
+        if (db == 0 || hz[i] >= m->rate * 0.49) { *f = (Filter){.b0 = 1}; continue; }
+        boost = fmax(boost, db);
+        double A = pow(10, db/40), w = 2*M_PI*hz[i]/m->rate, c = cos(w), alpha = sin(w)/2;
+        double a0 = 1 + alpha/A, b0 = 1 + alpha*A, b1 = -2*c, b2 = 1 - alpha*A;
+        double a1 = b1, a2 = 1 - alpha/A;
+        if (i == 0 || i == 5) {
+            double s = i == 0 ? 1 : -1, p = A+1, q = A-1, beta = sqrt(2*A)*sin(w);
+            b0 = A*(p - s*q*c + beta); b1 = 2*A*(s*q - p*c); b2 = A*(p - s*q*c - beta);
+            a0 = p + s*q*c + beta; a1 = -2*(s*q + p*c); a2 = p + s*q*c - beta;
+        }
+        f->b0 = b0/a0; f->b1 = b1/a0; f->b2 = b2/a0; f->a1 = a1/a0; f->a2 = a2/a0;
+    }
+    m->headroom = pow(10, -boost/20);
+    m->applied = sound;
+}
+
+static void render(Meter *m, AudioBufferList *buffers, CMItemCount frames, bool reset) {
+    uint64_t sound = m->sound;
+    if (reset || !sound) {
+        if (m->applied) memset(m->eq, 0, sizeof(m->eq));
+        m->applied = 0;
+        m->gain = 1;
+        m->rms = 0.01;
+        if (!sound) return;
+    }
+    unsigned channels = 0;
+    for (unsigned b = 0; b < buffers->mNumberBuffers; ++b) {
+        AudioBuffer *buf = &buffers->mBuffers[b];
+        if (!buf->mData || !buf->mNumberChannels || frames * buf->mNumberChannels > buf->mDataByteSize / sizeof(float)) return;
+        channels += buf->mNumberChannels;
+    }
+    if (!channels || channels > 2) return;
+    if (sound != m->applied) configure(m, sound);
+    bool normalize = sound >> 48;
+    double energy = 0, target = normalize ? fmin(2, fmax(0.25, 0.12 / sqrt(m->rms))) : 1;
+    double slew = 1 / (m->rate * (target < m->gain ? 0.08 : 0.75));
+    for (CMItemCount i = 0; i < frames; ++i) {
+        unsigned ch = 0;
+        m->gain += (target - m->gain)*slew;
+        for (unsigned b = 0; b < buffers->mNumberBuffers; ++b) {
+            AudioBuffer *buf = &buffers->mBuffers[b];
+            float *sample = (float *)buf->mData + i*buf->mNumberChannels;
+            for (unsigned j = 0; j < buf->mNumberChannels; ++j, ++ch) {
+                double x = sample[j];
+                energy += x*x;
+                for (int k = 0; k < 6; ++k) {
+                    Filter *f = &m->eq[k];
+                    double y = f->b0*x + f->z1[ch];
+                    f->z1[ch] = f->b1*x - f->a1*y + f->z2[ch];
+                    f->z2[ch] = f->b2*x - f->a2*y;
+                    x = y;
+                }
+                x *= m->gain*m->headroom;
+                if (fabs(x) > 0.9) x = copysign(0.9 + 0.1*tanh((fabs(x)-0.9)*10), x);
+                sample[j] = (float)x;
+            }
+        }
+    }
+    energy /= frames*channels;
+    if (energy > 1e-6) m->rms += (energy-m->rms)*fmin(1, frames/(m->rate*0.6));
 }
 
 static void analyze(Meter *m, double center) {
@@ -86,7 +178,9 @@ static void process(MTAudioProcessingTapRef tap, CMItemCount requested, MTAudioP
     *output = 0;
     if (MTAudioProcessingTapGetSourceAudio(tap, requested, buffers, output, &range, frames) != noErr) return;
     Meter *m = MTAudioProcessingTapGetStorage(tap);
-    if (!m->enabled || m->rate <= 0 || *frames <= 0 || !buffers->mNumberBuffers) {
+    if (m->rate <= 0 || *frames <= 0 || !buffers->mNumberBuffers) return;
+    if (m->sound || m->applied) render(m, buffers, *frames, (flags | *output) & kMTAudioProcessingTapFlag_StartOfStream);
+    if (!m->enabled) {
         m->filled = 0;
         return;
     }

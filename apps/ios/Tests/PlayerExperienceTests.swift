@@ -42,6 +42,76 @@ final class PlayerExperienceTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    @MainActor func testEqualizerChangesDecodedAudioWithoutVisibleArtwork() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try makeTone(url)
+        let server = try AudioFixture(data: Data(contentsOf: url))
+        defer { server.listener.cancel() }
+        let ready = expectation(description: "progressive")
+        server.start { ready.fulfill() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(server.listener.port)
+        for source in [url, URL(string: "http://127.0.0.1:\(port.rawValue)/stream/test.m4a")!] {
+            let baseline = try await verifyLevels(source)
+            let item = AVPlayerItem(url: source)
+            let pulse = AudioPulse()
+            pulse.configure(SoundSettings(enabled: true, gains: [-12,-12,-12,-12,-12,-12]))
+            pulse.replace(item)
+            for _ in 0..<60 where item.audioMix == nil { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertNotNil(item.audioMix)
+            pulse.setEnabled(true)
+            let player = AVPlayer(playerItem: item)
+            defer { player.pause(); pulse.replace(nil) }
+            player.play()
+            var peak = 0.0
+            for _ in 0..<180 {
+                try await Task.sleep(for: .milliseconds(25))
+                let seconds = player.currentTime().seconds
+                if seconds > 3 { break }
+                if seconds > 2.2 { peak = max(peak, pulse.frame(at: seconds).band(11)) }
+            }
+            XCTAssertNil(item.error)
+            // Undo the logarithmic display compression before comparing amplitudes.
+            let attenuation = 20 * log10(expm1(peak / 0.28) / expm1(baseline / 0.28))
+            XCTAssertTrue((-14 ... -7).contains(attenuation), "Cambio de nivel: \(attenuation) dB")
+            pulse.setEnabled(false)
+            XCTAssertNotNil(item.audioMix)
+        }
+    }
+
+    @MainActor func testQueueTransitionsAndSleep() async throws {
+        let player = Player()
+        let original = player.sound
+        defer { player.clear(); player.sound = original }
+        let songs = Library.demo.songs
+        for fade in [0.0, 1.0] {
+            player.sound = SoundSettings(normalize: true, fade: fade)
+            player.start(songs, at: 0)
+            for _ in 0..<50 where player.lyricPosition < 0.1 { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertGreaterThan(player.duration, 2)
+            player.seek(player.duration - 1.8)
+            for _ in 0..<80 where player.queue.index == 0 { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(player.queue.index, 1)
+            XCTAssertTrue(player.playing)
+            try await Task.sleep(for: .milliseconds(1100))
+            XCTAssertGreaterThan(player.lyricPosition, 0.2)
+            XCTAssertEqual(player.queue.index, 1)
+            player.step()
+            XCTAssertEqual(player.queue.index, 2)
+            player.pause()
+            XCTAssertFalse(player.playing)
+        }
+        player.play()
+        player.setSleepTimer(1)
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertFalse(player.playing)
+        XCTAssertNil(player.sleepUntil)
+        player.setSleepTimer(60)
+        player.enteringJam()
+        XCTAssertNil(player.sleepUntil)
+    }
+
     @MainActor func testDecodedBassLocalAndProgressiveHTTP() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -71,7 +141,7 @@ final class PlayerExperienceTests: XCTestCase {
         try file.write(from: buffer)
     }
 
-    @MainActor private func verifyLevels(_ url: URL) async throws {
+    @discardableResult @MainActor private func verifyLevels(_ url: URL) async throws -> Double {
         let item = AVPlayerItem(url: url)
         let pulse = AudioPulse()
         pulse.replace(item)
@@ -105,6 +175,7 @@ final class PlayerExperienceTests: XCTestCase {
         XCTAssertLessThan(silence, 0.1, source)
         pulse.setEnabled(false)
         XCTAssertFalse(pulse.frame(at: player.currentTime().seconds).raw.valid)
+        return high
     }
     #endif
 }

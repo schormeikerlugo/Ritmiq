@@ -14,7 +14,9 @@ enum MusicTab: String, CaseIterable {
 }
 
 enum Destination: Hashable {
+    case preferences(PreferencePage)
     case stats
+    case downloads
     case playlist(String)
     case artist(String)
     case album(String, ArtistProfile.Album)
@@ -52,6 +54,7 @@ struct MusicTabs: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Destination.self) { target in
                 switch target {
+                case .preferences(let page): PreferenceDetail(page: page)
                 case .playlist(let id):
                     if let list = catalog.library.playlists.first(where: { $0.id == id }) {
                         PlaylistView(playlist: list, songs: list.songs(in: catalog.library.lookup))
@@ -59,6 +62,7 @@ struct MusicTabs: View {
                 case .artist(let artist): ArtistScreen(artist: artist)
                 case .album(let artist, let album): AlbumScreen(artist: artist, album: album)
                 case .stats: ActivityScreen(store: catalog.streaks)
+                case .downloads: DownloadScreen(query: "").musicBackground().navigationTitle("Descargados").musicNavigationBar()
                 }
             }
         }

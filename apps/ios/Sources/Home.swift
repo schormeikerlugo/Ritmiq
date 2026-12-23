@@ -49,9 +49,9 @@ struct ListeningSummary {
     var top = [Song]()
     var artists = [String]()
 
-    init(_ events: [ListeningEvent] = [], library: Library? = nil, now: Date = Date()) {
+    init(_ events: [ListeningEvent] = [], library: Library? = nil, now: Date = Date(), days: Int = 30) {
         guard let library else { return }
-        let cutoff = now.addingTimeInterval(-30 * 86400)
+        let cutoff = now.addingTimeInterval(-Double(days) * 86400)
         let iso = ISO8601DateFormatter()
         let precise = ISO8601DateFormatter()
         precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

@@ -6,6 +6,7 @@ struct Profile: Decodable, Identifiable {
     let display_name: String?
     let avatar_url: String?
     let show_activity: Bool?
+    var bio: String? = nil
     var id: String { user_id }
     var name: String {
         if let display_name, !display_name.isEmpty { return display_name }
@@ -286,15 +287,13 @@ struct SettingsScreen: View {
     @EnvironmentObject private var downloads: Downloads
     @AppStorage("ritmiq.theme") private var theme: Theme = .dark
     @AppStorage("ritmiq.intensity") private var intensity: VisualIntensity = .balanced
-    @State private var editing = false
-    @State private var name = ""
     let signOut: () -> Void
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 Text("Ajustes").font(.system(size: 32, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Cuenta").font(.headline).padding(.top, 8)
+                NavigationLink(value: Destination.preferences(.account)) {
                 HStack(spacing: 12) {
                     Avatar(name: catalog.name, url: catalog.profile?.avatar_url, size: 56)
                     VStack(alignment: .leading, spacing: 4) {
@@ -303,34 +302,11 @@ struct SettingsScreen: View {
                             .font(.subheadline).foregroundStyle(RQ.muted)
                     }
                     Spacer()
-                    if let profile = catalog.profile {
-                        Button("Editar", systemImage: "pencil") {
-                            name = profile.name
-                            editing = true
-                        }.font(.caption.bold()).foregroundStyle(RQ.accent).padding(10)
-                            .overlay(Capsule().strokeBorder(RQ.accent)).disabled(catalog.working)
-                    }
+                    Icon("ChevronRight", 18).foregroundStyle(RQ.muted)
                 }.padding(16).background(RQ.nav, in: .rect(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RQ.border))
-                if !catalog.demo {
-                    if let email = catalog.client.email {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Correo electrónico").font(.subheadline.bold())
-                            Text(email).font(.subheadline).foregroundStyle(RQ.muted)
-                        }
-                    }
-                    if let sharing = catalog.profile?.show_activity {
-                        Divider()
-                        Toggle(isOn: Binding(get: { sharing }, set: { catalog.saveProfile(sharing: $0) })) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Compartir actividad").font(.subheadline.bold())
-                                Text("Controla la visibilidad de tu actividad de escucha en Ritmiq.")
-                                    .font(.caption).foregroundStyle(RQ.muted)
-                            }
-                        }.disabled(catalog.working)
-                    }
-                }
-                Text("Apariencia").font(.headline).padding(.top, 8)
+                }.buttonStyle(PressStyle()).accessibilityLabel("Cuenta y seguridad")
+                PreferenceGroup("Apariencia") {
                 HStack {
                     Text("Tema").font(.subheadline.bold())
                     Spacer()
@@ -346,23 +322,25 @@ struct SettingsScreen: View {
                     Text("Ajusta el fondo y el pulso de la carátula. Se respeta Reducir movimiento.")
                         .font(.caption).foregroundStyle(RQ.muted)
                 }
-                Divider()
-                if !catalog.demo {
-                    PushSettings()
-                    LabeledContent("Descargas", value: ByteCountFormatter.string(fromByteCount: downloads.files.values.reduce(0, +), countStyle: .file))
-                    Button("Actualizar biblioteca", systemImage: "arrow.clockwise") {
-                        Task { await catalog.refresh() }
-                    }.disabled(catalog.working)
+                PreferenceLink(.effects)
+                }
+                PreferenceGroup("Experiencia") {
+                    PreferenceLink(.audio)
+                    PreferenceLink(.equalizer)
+                    if !catalog.demo { PreferenceLink(.privacy) }
+                }
+                PreferenceGroup("Biblioteca y conexión") {
+                    PreferenceLink(.storage, value: catalog.demo ? nil : ByteCountFormatter.string(fromByteCount: downloads.files.values.reduce(0, +), countStyle: .file))
+                    PreferenceLink(.network)
+                    PreferenceLink(.diagnostics)
+                }
+                PreferenceGroup("Información") {
+                    PreferenceLink(.activity)
+                    PreferenceLink(.about, value: AppVersion.name)
                 }
                 Button(catalog.demo ? "Salir de la prueba" : "Cerrar sesión", role: .destructive, action: signOut)
-                    .foregroundStyle(RQ.danger)
-            }.padding(.horizontal, 12).padding(.top, 28).padding(.bottom, 32)
+                    .foregroundStyle(RQ.danger).frame(maxWidth: .infinity, minHeight: 44)
+            }.padding(.horizontal, 16).padding(.top, 28).padding(.bottom, 32)
         }.musicBackground()
-        .alert("Editar nombre", isPresented: $editing) {
-            TextField("Nombre", text: $name)
-            Button("Cancelar", role: .cancel) {}
-            Button("Guardar") { catalog.saveProfile(name: name.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
     }
 }

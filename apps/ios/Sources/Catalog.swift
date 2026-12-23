@@ -161,6 +161,14 @@ final class Catalog: ObservableObject {
         guard !demo, owner == client.owner else { return }
         perform { self.profile = try await self.client.editProfile(name: name, sharing: sharing) }
     }
+    func saveAccount(_ draft: AccountDraft, original: Profile) async throws {
+        guard !working, !demo, original.id == owner else { throw ClientError.conflict }
+        working = true
+        defer { working = false }
+        let updated = try await client.saveAccount(draft, original: original)
+        guard owner == client.owner else { throw CancellationError() }
+        profile = updated
+    }
     func refreshPrivacy() async {
         guard !demo, socialAvailable, !working else { return }
         if let result = try? await client.profile(), result.id == owner, !working { profile = result }

@@ -5,6 +5,8 @@ struct Motion: Equatable {
     let reduced: Bool
     var active: Bool
     let lowPower: Bool
+    var haptics = true
+    var vinyl = true
 
     var effects: Bool { active && !reduced }
     var loops: Bool { effects && !lowPower }
@@ -155,6 +157,9 @@ extension EnvironmentValues {
 }
 
 struct MotionSettings: ViewModifier {
+    @AppStorage("ritmiq.reduce") private var reduce = false
+    @AppStorage("ritmiq.haptics") private var haptics = true
+    @AppStorage("ritmiq.vinyl") private var vinyl = true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var phase
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
@@ -165,7 +170,8 @@ struct MotionSettings: ViewModifier {
         #else
         let forceReduced = false
         #endif
-        content.environment(\.motion, Motion(reduced: reduced || forceReduced, active: phase == .active, lowPower: lowPower))
+        content.environment(\.motion, Motion(reduced: reduce || reduced || forceReduced, active: phase == .active,
+                                             lowPower: lowPower, haptics: haptics, vinyl: vinyl))
             .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
                 lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             }
@@ -195,7 +201,7 @@ struct FavoriteButton: View {
                 .frame(width: size, height: size).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(scale: 0.9)).disabled(catalog.working)
-        .sensoryFeedback(.impact(weight: .light), trigger: tapped)
+        .sensoryFeedback(.impact(weight: .light), trigger: tapped) { _, _ in motion.haptics }
         .accessibilityLabel(large ? "Favoritas" : (favorite ? "Quitar \(song.title) de Favoritas" : "Añadir \(song.title) a Favoritas"))
         .accessibilityValue(favorite ? "Sí" : "No")
     }
