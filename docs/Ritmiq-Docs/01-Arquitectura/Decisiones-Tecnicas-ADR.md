@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-22
+ultima-revision: 2026-12-23
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -422,5 +422,9 @@ La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabas
 ## ADR-049 — Acceso sin conexión en iPhone (2026-12-22)
 
 [[iPhone-nativo]] conserva el catálogo en Application Support por cuenta y prefiere las descargas verificadas a la reproducción remota. Las transferencias usan URLSession en segundo plano y el permiso del dispositivo. Guardar canciones o modificar playlists requiere comunicación con Supabase. La cola Rust se mantiene independiente del transporte.
+
+## ADR-050 — Referencia visual de la PWA móvil en SwiftUI (2026-12-23)
+
+[[iPhone-nativo]] toma como referencia los colores de `tokens.css`, las cinco pestañas de `BottomNav` y la composición del reproductor móvil. SwiftUI dibuja la barra, los filtros y los controles, con recursos Lucide del mismo paquete de la PWA. `Design.swift` mantiene los colores de ambos temas y respeta el modo del sistema. La validación combina XCTest y capturas en simulador. Los cambios de estilo de la PWA requieren revisar los equivalentes nativos.
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

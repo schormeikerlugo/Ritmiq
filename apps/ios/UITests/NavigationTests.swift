@@ -1,53 +1,88 @@
 import XCTest
 
 final class NavigationTests: XCTestCase {
-    @MainActor
-    func testDemoNavigation() {
+    @MainActor private func capture(_ name: String, _ app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor private func launch() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
         app.launch()
-        let start = app.buttons["Probar con tres pistas locales"]
-        XCTAssertTrue(start.waitForExistence(timeout: 8))
-        start.tap()
-        let tabs = app.tabBars.firstMatch
-        XCTAssertTrue(tabs.buttons["Inicio"].waitForExistence(timeout: 5))
-        let home = XCTAttachment(screenshot: app.screenshot())
-        home.name = "Inicio"
-        home.lifetime = .keepAlways
-        add(home)
-        tabs.buttons["Buscar"].tap()
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
+        return app
+    }
+
+    @MainActor func testAccessRoutesWithoutSubmitting() {
+        let app = launch()
+        guard app.buttons["Crear una"].exists else { return }
+        capture("Acceso", app)
+        app.buttons["Crear una"].tap()
+        XCTAssertTrue(app.staticTexts["Crea tu cuenta"].waitForExistence(timeout: 4))
+        app.buttons["Volver al inicio de sesión"].tap()
+        app.buttons["¿Olvidaste tu contraseña?"].tap()
+        XCTAssertTrue(app.buttons["Enviar enlace"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testDemoNavigation() {
+        let app = launch()
+        app.buttons["Probar con tres pistas locales"].tap()
+        XCTAssertTrue(app.buttons["tab.Home"].waitForExistence(timeout: 5))
+        capture("Inicio", app)
+        app.buttons["tab.Search"].tap()
+        XCTAssertTrue(app.buttons["Reggaetón"].waitForExistence(timeout: 4))
+        capture("Buscar", app)
+        let field = app.textFields.firstMatch
         field.tap()
         field.typeText("Prisma\n")
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Prisma'")).firstMatch.waitForExistence(timeout: 4))
-        if !tabs.buttons["Descargas"].isHittable {
-            let cancel = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Cancelar", "Cerrar", "Close"])).firstMatch
-            if cancel.exists { cancel.tap() }
-        }
-        tabs.buttons["Descargas"].tap()
+        app.buttons["tab.Library"].tap()
+        XCTAssertTrue(app.buttons["Primer pulso"].waitForExistence(timeout: 5))
+        capture("Biblioteca", app)
+        app.buttons["Primer pulso"].tap()
+        XCTAssertTrue(app.buttons["Reproducir playlist"].waitForExistence(timeout: 4))
+        capture("Playlist", app)
+        app.buttons["Volver"].tap()
+        app.buttons["Artistas"].tap()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Sesión local'")).firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Descargados"].tap()
         let play = app.buttons["Reproducir sin conexión"]
         XCTAssertTrue(play.waitForExistence(timeout: 4))
         play.tap()
         XCTAssertTrue(app.buttons["Pausar"].waitForExistence(timeout: 5))
-        app.buttons["Siguiente"].tap()
-        app.buttons["Pausar"].tap()
         app.buttons["mini.open"].tap()
-        XCTAssertTrue(app.buttons["Favoritas"].waitForExistence(timeout: 4))
-        app.buttons["Favoritas"].tap()
-        let player = XCTAttachment(screenshot: app.screenshot())
-        player.name = "Reproductor"
-        player.lifetime = .keepAlways
-        add(player)
-        app.buttons["Reproduciendo"].tap()
-        tabs.buttons["Biblioteca"].tap()
-        XCTAssertTrue(app.navigationBars["Mi biblioteca"].waitForExistence(timeout: 5))
-        app.buttons["Nueva playlist"].tap()
+        XCTAssertTrue(app.buttons["Siguiente"].waitForExistence(timeout: 4))
+        app.buttons["Siguiente"].tap()
+        app.buttons["player.transport"].tap()
+        XCTAssertTrue(app.staticTexts["Prisma"].firstMatch.exists)
+        app.buttons["Favoritas"].firstMatch.tap()
+        capture("Reproductor", app)
+        app.buttons["Cola"].tap()
+        XCTAssertTrue(app.buttons["Listo"].waitForExistence(timeout: 4))
+        app.buttons["Listo"].tap()
+        app.buttons["Cerrar"].tap()
+        app.buttons["Playlists"].tap()
+        app.buttons["Nueva playlist"].firstMatch.tap()
         let dialog = app.alerts.firstMatch
         XCTAssertTrue(dialog.waitForExistence(timeout: 5))
         dialog.textFields.firstMatch.typeText("Mi selección")
         dialog.buttons["Crear"].tap()
-        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Mi selección'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Mi selección"].waitForExistence(timeout: 5))
+        app.buttons["tab.Users"].tap()
+        XCTAssertTrue(app.buttons["Actividad"].waitForExistence(timeout: 4))
+        capture("Amigos", app)
+        app.buttons["tab.Settings"].tap()
+        XCTAssertTrue(app.buttons["Claro"].waitForExistence(timeout: 4))
+        app.buttons["Claro"].tap()
+        XCTAssertTrue(app.buttons["Claro"].isSelected)
+        capture("Claro", app)
+        app.buttons["Oscuro"].tap()
+        capture("Ajustes", app)
+        app.buttons["Salir de la prueba"].tap()
+        XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 5))
     }
 }

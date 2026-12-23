@@ -187,12 +187,13 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
 }
 
 struct DownloadScreen: View {
+    var query = ""
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var player: Player
     var body: some View {
         let songs = catalog.library.songs
-        let ready = catalog.demo ? songs : songs.filter { downloads.contains($0) }
+        let ready = songs.filter { (catalog.demo || downloads.contains($0)) && $0.matches(query) }
         let pending = songs.filter { downloads.pending($0) }
         List {
             if !pending.isEmpty {
@@ -220,7 +221,9 @@ struct DownloadScreen: View {
                     }
                 }
             }
-            if ready.isEmpty && pending.isEmpty {
+            if ready.isEmpty && !query.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else if ready.isEmpty && pending.isEmpty {
                 ContentUnavailableView("Tu música sin conexión", systemImage: "arrow.down.circle",
                     description: Text("Elige Descargar en el menú de una canción o abre una playlist para descargarla completa."))
             }
@@ -232,6 +235,6 @@ struct DownloadScreen: View {
                 }
             }
         }
-        .navigationTitle("Descargas").listStyle(.plain).scrollContentBackground(.hidden).background(ink)
+        .listStyle(.plain).scrollContentBackground(.hidden).background(RQ.base)
     }
 }

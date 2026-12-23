@@ -13,10 +13,28 @@ assets = root / "Generated/Assets.xcassets"
 icons = assets / "AppIcon.appiconset"
 icons.mkdir(parents=True, exist_ok=True)
 info = {"version": 1, "author": "xcode"}
+logo = assets / "RitmiqLogo.imageset"
+logo.mkdir(exist_ok=True)
+(logo / "logo.png").write_bytes((root.parent.parent / "packages/ui/src/assets/logotipo.png").read_bytes())
+(logo / "Contents.json").write_text(json.dumps({
+    "info": info, "images": [{"filename": "logo.png", "idiom": "universal", "scale": "1x"}],
+    "properties": {"template-rendering-intent": "original"}
+}))
 (assets / "Contents.json").write_text(json.dumps({"info": info}))
 (icons / "Contents.json").write_text(json.dumps({"info": info, "images": [
     {"filename": "Icon.png", "platform": "ios", "idiom": "universal", "size": "1024x1024"}
 ]}))
+
+lucide = json.loads((root / "lucide.json").read_text())
+(resources / "Lucide-LICENSE.txt").write_text(lucide["license"])
+for name, svg in lucide["svg"].items():
+    folder = assets / f"rq{name}.imageset"
+    folder.mkdir(exist_ok=True)
+    (folder / "icon.svg").write_text(svg)
+    (folder / "Contents.json").write_text(json.dumps({
+        "info": info, "images": [{"filename": "icon.svg", "idiom": "universal"}],
+        "properties": {"preserves-vector-representation": True, "template-rendering-intent": "template"}
+    }))
 
 settings = {}
 for path in [root.parent.parent / ".env.production", root / ".env"]:

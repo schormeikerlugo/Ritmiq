@@ -142,6 +142,12 @@ final class Player: ObservableObject {
         persist()
     }
     func select(_ index: Int) { start(queue.songs, at: index) }
+    func append(_ songs: [Song]) {
+        if queue.current == nil { start(songs, at: 0); return }
+        objectWillChange.send()
+        for song in songs { queue.enqueue(song, next: false) }
+        persist()
+    }
     func repeatMode() { objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
         if queue.advance(back: back) { load() }

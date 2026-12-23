@@ -17,6 +17,18 @@ final class Catalog: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var offline = false
     @Published var message: String?
+    @Published private(set) var profile: Profile?
+    @Published private(set) var summary = ListeningSummary()
+    @Published private(set) var mixes = [Mix]()
+    private var mixSeed: String?
+    @Published private(set) var friends = [Profile]()
+    @Published private(set) var incoming = [Profile]()
+    @Published private(set) var inbox = [SharedItem]()
+    @Published private(set) var activity = [Presence]()
+    @Published private(set) var socialError = false
+    @Published private(set) var loadingFriends = false
+    var badge: Int { incoming.count + inbox.filter { $0.read_at == nil }.count }
+    var name: String { profile?.name ?? (demo ? "Demo" : "Ritmiq") }
     let owner: String
     let client: Client
     var demo: Bool { owner == "demo" }
@@ -58,10 +70,63 @@ final class Catalog: ObservableObject {
             library = updated
             offline = false
             cache()
+            await loadPersonalization()
         } catch {
             offline = true
             if error as? ClientError == .login { message = "La sesión caducó. Vuelve a iniciar sesión para sincronizar." }
         }
+    }
+    func loadPersonalization() async {
+        guard !demo, owner == client.owner else { return }
+        if let result = try? await client.profile(), result.id == owner { profile = result }
+        if let events = try? await client.history() {
+            let snapshot = library
+            summary = await Task.detached(priority: .utility) { ListeningSummary(events, library: snapshot) }.value
+        }
+    }
+    func loadMixes() async {
+        guard !demo, owner == client.owner, let latest = summary.latest else { return }
+        if mixSeed != latest.identity {
+            mixSeed = latest.identity
+            mixes = []
+        }
+        var queries: [(kind: String, seed: String, title: String, subtitle: String)] = []
+        if let artist = latest.artist {
+            queries.append(("mix-by-track", "\(artist)::\(latest.title)", "Porque escuchaste \(latest.title)", "Canciones similares a \(artist)"))
+        }
+        if let artist = summary.artists.first {
+            queries.append(("similar-artist", artist, "Mix de \(artist)", "Artistas similares a los que más escuchas"))
+            queries.append(("auto-genre-mix", "", "Mix por género", "Basado en lo que más escuchas"))
+        }
+        if summary.artists.count >= 2 {
+            queries.append(("discover", "", "Para descubrir", "Artistas nuevos que podrían gustarte"))
+        }
+        for query in queries where !mixes.contains(where: { $0.id == query.kind }) {
+            guard !Task.isCancelled, owner == client.owner, latest.identity == mixSeed else { return }
+            guard let response = try? await client.recommendations(kind: query.kind, seed: query.seed),
+                  !Task.isCancelled, latest.identity == mixSeed else { continue }
+            let songs = response.songs(in: library)
+            if songs.isEmpty { continue }
+            let title = query.kind == "auto-genre-mix" ? response.seed.map { "Mix de \($0.capitalized)" } : nil
+            mixes.append(Mix(id: query.kind, title: title ?? query.title, subtitle: query.subtitle, songs: songs))
+        }
+    }
+    func saveProfile(name: String? = nil, sharing: Bool? = nil) {
+        guard !demo, owner == client.owner else { return }
+        perform { self.profile = try await self.client.editProfile(name: name, sharing: sharing) }
+    }
+    func loadSocial() async {
+        guard !demo, owner == client.owner, !loadingFriends else { return }
+        loadingFriends = true
+        defer { loadingFriends = false }
+        socialError = false
+        do {
+            friends = try await client.friends()
+            let ids = Set(friends.map(\.id))
+            activity = try await client.presence().filter { ids.contains($0.user_id) }
+            incoming = try await client.requests()
+            inbox = try await client.inbox()
+        } catch { if !Task.isCancelled { socialError = true } }
     }
     func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !working else { return }

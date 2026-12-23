@@ -2,6 +2,40 @@ import XCTest
 @testable import Ritmiq
 
 final class PlaybackTests: XCTestCase {
+    func testRecommendationUsesLibraryAndSkipsDuplicate() throws {
+        let data = Data(#"{"tracks":[{"ytId":"a","title":"One"},{"ytId":"a","title":"One"},{"ytId":"b","title":"Two","duration":120}]}"#.utf8)
+        let saved = Song(id: "saved", title: "One", artist: nil, cover_url: nil, yt_id: "a", duration_seconds: 90)
+        let response = try JSONDecoder().decode(RecommendationResponse.self, from: data)
+        XCTAssertEqual(response.songs(in: Library(songs: [saved], playlists: [])).map(\.id), ["saved", "yt:b"])
+    }
+    func testHomeGreetingBoundaries() {
+        XCTAssertEqual([5, 6, 11, 12, 19, 20].map(HomeScreen.greeting),
+                       ["Buenas noches", "Buenos días", "Buenos días", "Buenas tardes", "Buenas tardes", "Buenas noches"])
+    }
+
+    func testHistoryKeepsOnlyPartialTracksAndRanksRecentListens() {
+        let date = Date()
+        let iso = ISO8601DateFormatter()
+        func event(_ id: String, _ seconds: Double, days: Int = 0) -> ListeningEvent {
+            ListeningEvent(track_id: id, yt_id: nil, title: nil, artist: nil, cover_url: nil,
+                           duration_seconds: 100, duration_played_seconds: seconds,
+                           played_at: iso.string(from: date.addingTimeInterval(-Double(days) * 86400)))
+        }
+        let summary = ListeningSummary([event("demo0", 25), event("demo1", 30), event("demo1", 50),
+            event("demo2", 80, days: 31)], library: .demo, now: date)
+        XCTAssertEqual(summary.unfinished.map(\.id), ["demo1"])
+        XCTAssertEqual(summary.top.map(\.id), ["demo1", "demo0"])
+    }
+
+    func testLyricTimeAndMismatchedDuration() {
+        let song = Library.demo.songs[0]
+        let lines = Lyrics(synced: "[00:04.25]Inicio\n[00:10.50]Fin", plain: nil, duration: 16, instrumental: nil)
+        XCTAssertEqual(lines.lines(for: song).compactMap(\.seconds), [4.25, 10.5])
+        let other = Lyrics(synced: lines.synced, plain: "Otra versión", duration: 40, instrumental: nil)
+        XCTAssertNil(other.lines(for: song).first?.seconds)
+        XCTAssertEqual(other.lines(for: song).first?.text, "Otra versión")
+    }
+
     func testSearchPrefersOwnedTrackAndDeduplicatesByVideo() throws {
         let song = Song(id: "own", title: "Luz", artist: "Sol", cover_url: nil, yt_id: "abc", duration_seconds: 90)
         let library = Library(songs: [song], playlists: [])

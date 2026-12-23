@@ -1,5 +1,6 @@
 import ImageIO
 import UIKit
+import SwiftUI
 
 // Keep list thumbnails separate from the large player artwork. Share the
 // decoded cover with Control Center and coalesce concurrent requests.
@@ -8,6 +9,33 @@ actor Artwork {
     private let images = NSCache<NSString, UIImage>()
     private let session: URLSession
     private var pending: [String: Task<UIImage?, Never>] = [:]
+
+    // Same 24x24 saturation-weighted sample as lib/dominant-color.js.
+    func dominant(_ url: String?) async -> Color? {
+        guard let image = await image(url, pixels: 420)?.cgImage else { return nil }
+        var bytes = [UInt8](repeating: 0, count: 24 * 24 * 4)
+        let rendered = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let context = CGContext(data: raw.baseAddress, width: 24, height: 24, bitsPerComponent: 8,
+                bytesPerRow: 96, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 24, height: 24))
+            return true
+        }
+        guard rendered else { return nil }
+        var sum = SIMD3<Double>.zero
+        var total = 0.0
+        for i in stride(from: 0, to: bytes.count, by: 4) where bytes[i+3] >= 128 {
+            let rgb = SIMD3(Double(bytes[i]), Double(bytes[i+1]), Double(bytes[i+2])) / Double(bytes[i+3])
+            let lum = rgb.x * 0.299 + rgb.y * 0.587 + rgb.z * 0.114
+            guard (0.1...0.95).contains(lum) else { continue }
+            let weight = 0.3 + (rgb.max() - rgb.min()) / rgb.max()
+            sum += rgb * weight
+            total += weight
+        }
+        guard total > 0 else { return nil }
+        let value = sum * (0.7 / total)
+        return Color(red: value.x, green: value.y, blue: value.z)
+    }
 
     private init() {
         images.totalCostLimit = 32 * 1024 * 1024

@@ -10,6 +10,9 @@ struct Song: Codable, Identifiable, Hashable {
     var demoFile: String? = nil
     var temporary: Bool { id.hasPrefix("yt:") }
     var identity: String { yt_id.map { "yt:" + $0 } ?? id }
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || "\(title) \(artist ?? "")".localizedStandardContains(query)
+    }
 }
 
 struct SearchResponse: Decodable {
@@ -55,6 +58,8 @@ struct Library {
     let lookup: [String: Song]
     let byVideo: [String: Song]
     let favorites: Set<String>
+    let artists: [String: [Song]]
+    let artistOrder: [String: Int]
 
     func saved(_ song: Song) -> Song? {
         lookup[song.id] ?? song.yt_id.flatMap { byVideo[$0] }
@@ -71,6 +76,10 @@ struct Library {
         byVideo = Dictionary(songs.compactMap { song in song.yt_id.map { ($0, song) } },
                              uniquingKeysWith: { first, _ in first })
         favorites = Set(playlists.first(where: \.is_favorites)?.playlist_tracks.map(\.track_id) ?? [])
+        artists = Dictionary(grouping: songs.filter { $0.artist?.isEmpty == false }, by: { $0.artist ?? "" })
+        artistOrder = Dictionary(songs.enumerated().compactMap { index, song in
+            song.artist.map { ($0, index) }
+        }, uniquingKeysWith: min)
     }
 
     static var demo: Library {
@@ -86,6 +95,7 @@ struct Library {
 
 enum ClientError: String, LocalizedError {
     case setup = "Esta compilación solo incluye la sesión de prueba."
+    case username = "Ese nombre de usuario ya está en uso."
     case login = "No se pudo iniciar sesión. Revisa tu correo y contraseña."
     case pending = "Tu iPhone está pendiente de autorización en el servidor. Vuelve a intentarlo después de la aprobación."
     case storage = "No se pudo guardar la sesión en el llavero del iPhone."
@@ -126,7 +136,7 @@ private enum Keychain {
 @MainActor
 final class Client {
     private struct Session: Decodable {
-        struct User: Decodable { let id: String }
+        struct User: Decodable { let id: String; let email: String? }
         let user: User
         let access_token: String
         let refresh_token: String
@@ -142,6 +152,8 @@ final class Client {
     private let settings: [String: String]
     private var credentials: Credentials?
     private var active: Session?
+    private var refreshing: Task<Session, Error>?
+    var email: String? { active?.user.email }
     private var expiry = Date.distantPast
     private var generation = UUID()
     private let http = URLSession(configuration: .ephemeral)
@@ -206,6 +218,15 @@ final class Client {
     }
     private func authenticate(email: String? = nil, password: String = "") async throws -> Session {
         if email == nil, let active, expiry > Date() { return active }
+        if email == nil, let refreshing { return try await refreshing.value }
+        let task = Task { try await self.startSession(email: email, password: password) }
+        refreshing = task
+        let original = generation
+        defer { if generation == original { refreshing = nil } }
+        return try await task.value
+    }
+    private func startSession(email: String?, password: String) async throws -> Session {
+        try Task.checkCancellation()
         let body: [String: String]
         if let email { body = ["email": email, "password": password] }
         else if let saved = credentials { body = ["refresh_token": saved.refresh] }
@@ -239,9 +260,96 @@ final class Client {
             order: "is_favorites.desc,sort_key.desc,id", session: session)
         return Library(songs: songs, playlists: playlists)
     }
+    func register(_ email: String, password: String, username: String, name: String) async throws {
+        struct Taken: Decodable { let username: String }
+        let matches: [Taken] = try await request("rest/v1/profiles",
+            params: ["select": "username", "username": "eq.\(username)", "limit": "1"])
+        guard matches.isEmpty else { throw ClientError.username }
+        _ = try await send("auth/v1/signup", body: ["email": email, "password": password,
+            "data": ["username": username, "display_name": name.isEmpty ? username : name]])
+    }
+    func recover(_ email: String) async throws {
+        _ = try await send("auth/v1/recover", body: ["email": email])
+    }
+    func profile() async throws -> Profile? {
+        let session = try await authenticate()
+        let rows: [Profile] = try await request("rest/v1/profiles", params: [
+            "select": "user_id,username,display_name,avatar_url,show_activity", "user_id": "eq.\(session.user.id)"
+        ], jwt: session.access_token)
+        return rows.first
+    }
+    func editProfile(name: String? = nil, sharing: Bool? = nil) async throws -> Profile {
+        let session = try await authenticate()
+        var body: [String: Any] = [:]
+        body["display_name"] = name
+        body["show_activity"] = sharing
+        let data = try await send("rest/v1/profiles", params: ["user_id": "eq.\(session.user.id)"],
+                                  body: body, jwt: session.access_token, method: "PATCH")
+        guard let updated = try JSONDecoder().decode([Profile].self, from: data).first else { throw ClientError.connection }
+        return updated
+    }
+    func history() async throws -> [ListeningEvent] {
+        let session = try await authenticate()
+        return try await request("rest/v1/play_history", params: [
+            "select": "track_id,yt_id,title,artist,cover_url,duration_seconds,duration_played_seconds,played_at",
+            "user_id": "eq.\(session.user.id)", "order": "played_at.desc", "limit": "500"
+        ], jwt: session.access_token)
+    }
+    func recommendations(kind: String, seed: String) async throws -> RecommendationResponse {
+        let session = try await authenticate()
+        var params = ["kind": kind]
+        if !seed.isEmpty { params["seed"] = seed }
+        return try await request("functions/v1/recommendations", params: params, jwt: session.access_token)
+    }
+    func friends() async throws -> [Profile] {
+        struct Delta: Decodable { let changed: [Profile] }
+        let session = try await authenticate()
+        let response: Delta = try await request("rest/v1/rpc/friend_changes",
+            body: ["p_known": [String: String]()], jwt: session.access_token)
+        return response.changed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+    func requests() async throws -> [Profile] {
+        struct Invite: Decodable { let requester: UUID }
+        let session = try await authenticate()
+        let pending: [Invite] = try await request("rest/v1/friendships", params: [
+            "select": "requester", "addressee": "eq.\(session.user.id)", "status": "eq.pending", "limit": "50"
+        ], jwt: session.access_token)
+        guard !pending.isEmpty else { return [] }
+        let ids = pending.map { $0.requester.uuidString }.joined(separator: ",")
+        return try await request("rest/v1/profiles", params: [
+            "select": "user_id,username,display_name,avatar_url", "user_id": "in.(\(ids))"
+        ], jwt: session.access_token)
+    }
+    func presence() async throws -> [Presence] {
+        let session = try await authenticate()
+        return try await request("rest/v1/presence", params: [
+            "select": "user_id,title,artist,yt_id,cover_url,expires_at",
+            "expires_at": "gt.\(ISO8601DateFormatter().string(from: Date()))"
+        ], jwt: session.access_token)
+    }
+    func inbox() async throws -> [SharedItem] {
+        let session = try await authenticate()
+        return try await request("rest/v1/shared_items", params: [
+            "select": "id,title,artist,yt_id,cover_url,playlist_name,read_at", "receiver_id": "eq.\(session.user.id)",
+            "limit": "50", "order": "created_at.desc"
+        ], jwt: session.access_token)
+    }
     func search(_ query: String) async throws -> SearchResponse {
         guard let token = credentials?.token else { throw ClientError.pending }
         return try await request("yt/search", params: ["q": query], jwt: token, server: true)
+    }
+    func lyrics(_ song: Song) async throws -> Lyrics {
+        let session = try await authenticate()
+        if let yt = song.yt_id {
+            let rows: [Lyrics]? = try? await request("rest/v1/track_lyrics",
+                params: ["yt_id": "eq.\(yt)", "status": "eq.found", "select": "synced", "limit": "1"],
+                jwt: session.access_token)
+            if let result = rows?.first, result.synced?.isEmpty == false { return result }
+        }
+        try Task.checkCancellation()
+        var params = ["title": song.title, "artist": song.artist ?? ""]
+        if let duration = song.duration_seconds { params["duration"] = String(Int(duration.rounded())) }
+        return try await request("functions/v1/lyrics", params: params, jwt: session.access_token)
     }
     func save(_ song: Song) async throws -> Song {
         guard song.temporary, let yt = song.yt_id else { return song }
@@ -311,6 +419,8 @@ final class Client {
     }
     func signOut() {
         generation = UUID()
+        refreshing?.cancel()
+        refreshing = nil
         active = nil
         credentials = nil
         Keychain.clear()
