@@ -16,4 +16,4 @@ for platform in iphoneos iphonesimulator; do
 done
 python3 resources.py
 sips -z 1024 1024 ../pwa/public/icon-512-maskable.png --out Generated/Assets.xcassets/AppIcon.appiconset/Icon.png
-xcodegen generate
+RITMIQ_TEAM="${RITMIQ_TEAM:-}" xcodegen generate
