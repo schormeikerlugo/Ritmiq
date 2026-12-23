@@ -8,13 +8,51 @@ final class NavigationTests: XCTestCase {
         add(image)
     }
 
-    @MainActor private func launch() -> XCUIApplication {
+    @MainActor private func launch(streak: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
+        if streak { app.launchArguments += ["-ritmiq-streak-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testStreakWelcomeDailyAndReplay() {
+        let app = launch(streak: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        let welcome = app.staticTexts["¡8 días seguidos!"]
+        XCTAssertTrue(welcome.waitForExistence(timeout: 5))
+        capture("Bienvenida", app)
+        app.buttons["celebration.close"].tap()
+        let daily = app.staticTexts["¡Día 8 de racha!"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 4))
+        capture("RachaDiaria", app)
+        app.buttons["celebration.close"].tap()
+        XCTAssertTrue(app.buttons["stats.streak"].waitForExistence(timeout: 4))
+        capture("RachaInicio", app)
+        app.buttons["stats.streak"].tap()
+        XCTAssertTrue(app.buttons["award.days.7"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["award.days.14"].isEnabled)
+        capture("Trofeos", app)
+        app.buttons["award.days.7"].tap()
+        XCTAssertTrue(app.staticTexts["¡Primera semana!"].waitForExistence(timeout: 4))
+        app.buttons["celebration.close"].tap()
+        XCTAssertFalse(daily.exists)
+    }
+
+    @MainActor func testRealDemoPlaybackActivatesDayOnlyOnce() {
+        let app = launch()
+        app.buttons["Probar con tres pistas locales"].tap()
+        XCTAssertTrue(app.buttons["stats.streak"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["¡Primer día!"].exists)
+        app.buttons["Reproducir Descargados"].tap()
+        let daily = app.staticTexts["¡Primer día!"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 12))
+        app.buttons["celebration.close"].tap()
+        app.buttons["mini.transport"].tap()
+        XCTAssertTrue(app.buttons["stats.streak"].label.contains("Día cumplido"))
+        XCTAssertFalse(daily.exists)
     }
 
     @MainActor func testAccessRoutesWithoutSubmitting() {

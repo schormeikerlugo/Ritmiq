@@ -1,5 +1,26 @@
 import Foundation
 
+// Measure advancement of the audio, not the position reached by a seek.
+struct ListeningMeter {
+    private var last: (position: Double, uptime: Double)?
+    private var elapsed = 0.0
+    private var recorded = false
+
+    mutating func resetPosition() { last = nil }
+    mutating func observe(position: Double, duration: Double, uptime: Double) -> Double? {
+        guard !recorded, position.isFinite, position >= 0 else { return nil }
+        defer { last = (position, uptime) }
+        guard let last else { return nil }
+        let delta = position - last.position
+        let interval = uptime - last.uptime
+        guard delta > 0, interval > 0, delta <= interval + 0.3 else { return nil }
+        elapsed += delta
+        guard elapsed >= (duration > 0 ? min(30, duration * 0.3) : 30) else { return nil }
+        recorded = true
+        return elapsed
+    }
+}
+
 struct PlaybackQueue {
     private(set) var songs: [Song] = []
     private var state = RQQueue()
@@ -80,6 +101,8 @@ final class Player: ObservableObject {
     private var resumeAfterInterruption = false
     private var savedAt = 0
     private var storageKey: String?
+    private var meter = ListeningMeter()
+    weak var streaks: StreakStore?
     private var artworkTask: Task<Void, Never>?
     private var nowArtwork: MPMediaItemArtwork?
     // Only the two progress controls subscribe to the periodic clock.
@@ -115,6 +138,8 @@ final class Player: ObservableObject {
     }
 
     func clear() {
+        streaks?.stop()
+        streaks = nil
         artworkTask?.cancel()
         nowArtwork = nil
         pause()
@@ -161,6 +186,7 @@ final class Player: ObservableObject {
     }
 
     private func load() {
+        meter = ListeningMeter()
         artworkTask?.cancel()
         nowArtwork = nil
         progress.seconds = queue.seconds
@@ -203,6 +229,7 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        meter.resetPosition()
         resumeAfterInterruption = false
         audio.pause()
         playing = false
@@ -214,6 +241,7 @@ final class Player: ObservableObject {
 
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
+        meter.resetPosition()
         queue.update(duration > 0 ? min(seconds, duration) : seconds)
         progress.seconds = queue.seconds
         audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600))
@@ -230,9 +258,13 @@ final class Player: ObservableObject {
         if length.isFinite && length > 0 && duration != length { duration = length }
         let waiting = playing && audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
         if waiting != buffering { buffering = waiting; publish() }
-        guard playing, item.status == .readyToPlay, !waiting else { return }
+        guard playing, item.status == .readyToPlay, !waiting else { meter.resetPosition(); return }
         queue.update(item.currentTime().seconds)
         progress.seconds = queue.seconds
+        if let song = queue.current,
+           let heard = meter.observe(position: queue.seconds, duration: duration, uptime: ProcessInfo.processInfo.systemUptime) {
+            streaks?.record(song, heard: heard, duration: duration)
+        }
         if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
     }
 

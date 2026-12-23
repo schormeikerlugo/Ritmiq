@@ -67,5 +67,6 @@ private struct RootView: View {
         Downloads.shared.activate(owner)
         player.restore(library, owner: owner)
         catalog = Catalog(library, owner: owner, client: player.client)
+        player.streaks = catalog?.streaks
     }
 }

@@ -173,7 +173,8 @@ final class Client {
         return url
     }
     private func send(_ path: String, params: [String: String] = [:], body: [String: Any]? = nil,
-                      jwt: String? = nil, server: Bool = false, method: String? = nil) async throws -> Data {
+                      jwt: String? = nil, server: Bool = false, method: String? = nil,
+                      prefer: String = "return=representation") async throws -> Data {
         let original = generation
         guard let url = base(server ? "VITE_SERVER_URL" : "VITE_SUPABASE_URL") else { throw ClientError.setup }
         let items = params.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -187,7 +188,7 @@ final class Client {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if let method { req.httpMethod = method }
-        if path.hasPrefix("rest/v1/"), body != nil { req.setValue("return=representation", forHTTPHeaderField: "Prefer") }
+        if path.hasPrefix("rest/v1/"), body != nil { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
         let (data, response) = try await http.data(for: req)
         try Task.checkCancellation()
         guard generation == original else { throw CancellationError() }
@@ -288,6 +289,62 @@ final class Client {
         guard let updated = try JSONDecoder().decode([Profile].self, from: data).first else { throw ClientError.connection }
         return updated
     }
+    func recordPlay(_ play: HistoryPlay, owner: String) async throws {
+        let session = try await authenticate()
+        guard session.user.id == owner, self.owner == owner, play.song.demoFile == nil else { throw CancellationError() }
+        // A lost response must not create another history row when retried.
+        var row = play.row(owner: owner)
+        func insert(_ body: [String: Any]) async throws {
+            _ = try await send("rest/v1/play_history", params: ["on_conflict": "id"], body: body,
+                               jwt: session.access_token, prefer: "resolution=ignore-duplicates,return=minimal")
+        }
+        do { try await insert(row) }
+        catch ClientError.conflict where row["track_id"] != nil {
+            // A track may have been removed from the library on a second device.
+            row.removeValue(forKey: "track_id")
+            try await insert(row)
+        }
+    }
+
+    func streakData(owner: String) async throws -> StreakData {
+        struct Zone: Decodable { let timezone: String? }
+        struct Award: Decodable { let milestone: Int }
+        struct Hours: Decodable { let hours: Int }
+        let session = try await authenticate()
+        guard session.user.id == owner, self.owner == owner else { throw CancellationError() }
+        let user = "eq.\(owner)"
+        let token = session.access_token
+        async let snapshots: [StreakSnapshot] = request("rest/v1/user_streaks", params: [
+            "user_id": user, "select": "current_streak,longest_streak,last_played_date,last_daily_celebrated_date"
+        ], jwt: token)
+        async let awards: [Award] = request("rest/v1/streak_milestones",
+            params: ["user_id": user, "select": "milestone"], jwt: token)
+        async let hours: [Hours] = request("rest/v1/hour_milestones",
+            params: ["user_id": user, "select": "hours"], jwt: token)
+        async let zones: [Zone] = request("rest/v1/profiles",
+            params: ["user_id": user, "select": "timezone"], jwt: token)
+        async let offer: RepairOffer? = try? request("rest/v1/rpc/get_streak_repair_offer", body: [:], jwt: token)
+        var data = try await StreakData(snapshot: snapshots.first ?? StreakSnapshot(), zone: zones.first?.timezone ?? "UTC",
+                                        awards: awards.map(\.milestone).sorted(), hours: hours.map(\.hours).sorted(), offer: offer)
+        let now = Date()
+        let calendar = data.calendar
+        if data.snapshot.last_played_date == calendar.streakDay(now), data.snapshot.current_streak > 0 {
+            let start = ISO8601DateFormatter().string(from: calendar.startOfDay(for: now))
+            let plays: [[String: String]] = try await request("rest/v1/play_history",
+                params: ["user_id": user, "select": "id", "played_at": "gte.\(start)", "limit": "1"], jwt: token)
+            data.snapshot.verifyToday(playedToday: !plays.isEmpty, now: now, calendar: calendar)
+        }
+        return data
+    }
+
+    func repairStreak(owner: String, expected: RepairOffer) async throws {
+        let session = try await authenticate()
+        guard session.user.id == owner, self.owner == owner, expected.available else { throw CancellationError() }
+        let current: RepairOffer = try await request("rest/v1/rpc/get_streak_repair_offer", body: [:], jwt: session.access_token)
+        guard current == expected else { throw ClientError.conflict }
+        _ = try await send("rest/v1/rpc/repair_streak", body: [:], jwt: session.access_token)
+    }
+
     func history() async throws -> [ListeningEvent] {
         let session = try await authenticate()
         return try await request("rest/v1/play_history", params: [

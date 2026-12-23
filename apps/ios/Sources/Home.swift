@@ -43,6 +43,7 @@ struct ListeningEvent: Decodable {
 }
 
 struct ListeningSummary {
+    var playedSeconds = 0
     var latest: Song?
     var unfinished = [Song]()
     var top = [Song]()
@@ -57,13 +58,17 @@ struct ListeningSummary {
         var counts = [String: Int]()
         var artistCounts = [String: Int]()
         for event in events {
+            let date = precise.date(from: event.played_at) ?? iso.date(from: event.played_at)
+            if let date, date >= cutoff {
+                let heard = event.duration_played_seconds ?? 0
+                playedSeconds += max(0, Int(heard > 0 ? heard : (event.duration_seconds ?? 0)))
+            }
             guard let song = event.song(in: library) else { continue }
             if latest == nil { latest = song }
             if let played = event.duration_played_seconds, let duration = event.duration_seconds,
                played >= 30, played < duration * 0.8, unfinished.count < 8,
                !unfinished.contains(where: { $0.identity == song.identity }) { unfinished.append(song) }
-            guard let date = precise.date(from: event.played_at) ?? iso.date(from: event.played_at),
-                  date >= cutoff else { continue }
+            guard let date, date >= cutoff else { continue }
             if counts[song.identity] == nil { top.append(song) }
             counts[song.identity, default: 0] += 1
             if let artist = song.artist, library.artists[artist] != nil {
@@ -118,6 +123,7 @@ struct HomeScreen: View {
                         }
                     }
                 }.buttonStyle(PressStyle())
+                HomeStats(store: catalog.streaks)
                 let resume = catalog.summary.unfinished
                 let current = player.queue.current.map { [$0] } ?? []
                 Shelf(title: "Continúa escuchando", subtitle: "Retoma donde lo dejaste",

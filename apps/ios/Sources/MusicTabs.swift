@@ -14,12 +14,14 @@ enum MusicTab: String, CaseIterable {
 }
 
 enum Destination: Hashable {
+    case stats
     case playlist(String)
     case artist(String)
 }
 
 struct MusicTabs: View {
     @EnvironmentObject private var catalog: Catalog
+    @Environment(\.scenePhase) private var phase
     @State private var tab = MusicTab.home
     @State private var path: [Destination] = []
     @State private var expanded = false
@@ -50,6 +52,7 @@ struct MusicTabs: View {
                         PlaylistView(playlist: list, songs: list.songs(in: catalog.library.lookup))
                     } else { ContentUnavailableView("Playlist no disponible", systemImage: "music.note.list") }
                 case .artist(let artist): ArtistScreen(artist: artist)
+                case .stats: ActivityScreen(store: catalog.streaks)
                 }
             }
         }
@@ -90,9 +93,18 @@ struct MusicTabs: View {
                 .overlay(alignment: .top) { RQ.border.frame(height: 1) }
             }
         }
-        .fullScreenCover(isPresented: $expanded) { NowPlaying().catalogFeedback() }
+        .overlay {
+            if !expanded { CelebrationLayer(store: catalog.streaks) }
+        }
+        .fullScreenCover(isPresented: $expanded) {
+            NowPlaying().overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
+        }
         .catalogFeedback(enabled: !expanded)
         .task { if !catalog.working { await catalog.loadPersonalization() } }
+        .onChange(of: phase, initial: true) { _, value in catalog.streaks.setActive(value == .active) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            catalog.streaks.refresh()
+        }
     }
 }
 

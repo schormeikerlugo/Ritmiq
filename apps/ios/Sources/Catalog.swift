@@ -31,6 +31,7 @@ final class Catalog: ObservableObject {
     var name: String { profile?.name ?? (demo ? "Demo" : "Ritmiq") }
     let owner: String
     let client: Client
+    let streaks: StreakStore
     var demo: Bool { owner == "demo" }
     private let writer = DispatchQueue(label: "org.ritmiq.catalog", qos: .utility)
 
@@ -38,6 +39,8 @@ final class Catalog: ObservableObject {
         self.library = library
         self.owner = owner
         self.client = client
+        self.streaks = StreakStore(owner: owner, client: client)
+        streaks.historyChanged = { [weak self] in await self?.loadHistory() }
         cache()
     }
 
@@ -70,6 +73,7 @@ final class Catalog: ObservableObject {
             library = updated
             offline = false
             cache()
+            streaks.refresh()
             await loadPersonalization()
         } catch {
             offline = true
@@ -79,9 +83,19 @@ final class Catalog: ObservableObject {
     func loadPersonalization() async {
         guard !demo, owner == client.owner else { return }
         if let result = try? await client.profile(), result.id == owner { profile = result }
+        await loadHistory()
+    }
+    private var historyVersion = 0
+    private func loadHistory() async {
+        guard !demo, owner == client.owner else { return }
+        historyVersion += 1
+        let version = historyVersion
         if let events = try? await client.history() {
             let snapshot = library
-            summary = await Task.detached(priority: .utility) { ListeningSummary(events, library: snapshot) }.value
+            let result = await Task.detached(priority: .utility) { ListeningSummary(events, library: snapshot) }.value
+            guard version == historyVersion else { return }
+            summary = result
+            streaks.setPlayedSeconds(result.playedSeconds)
         }
     }
     func loadMixes() async {
