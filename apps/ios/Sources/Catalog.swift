@@ -1,0 +1,137 @@
+import SwiftUI
+
+struct LibrarySnapshot: Codable {
+    let owner: String
+    let songs: [Song]
+    let playlists: [Playlist]
+
+    func restore(for account: String) -> Library? {
+        guard owner == account else { return nil }
+        return Library(songs: songs, playlists: playlists)
+    }
+}
+
+@MainActor
+final class Catalog: ObservableObject {
+    @Published private(set) var library: Library
+    @Published private(set) var working = false
+    @Published private(set) var offline = false
+    @Published var message: String?
+    let owner: String
+    let client: Client
+    var demo: Bool { owner == "demo" }
+    private let writer = DispatchQueue(label: "org.ritmiq.catalog", qos: .utility)
+
+    init(_ library: Library, owner: String, client: Client) {
+        self.library = library
+        self.owner = owner
+        self.client = client
+        cache()
+    }
+
+    static func cached(for owner: String) async -> Library? {
+        await Task.detached(priority: .userInitiated) {
+            let url = LocalMusic.folder(owner).appending(component: "library.json")
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return (try? JSONDecoder().decode(LibrarySnapshot.self, from: data))?.restore(for: owner)
+        }.value
+    }
+    private func cache() {
+        guard !demo else { return }
+        let value = LibrarySnapshot(owner: owner, songs: library.songs, playlists: library.playlists)
+        writer.async {
+            do {
+                let url = try LocalMusic.prepare(value.owner).appending(component: "library.json")
+                try JSONEncoder().encode(value).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                Task { @MainActor in self.message = "No se pudo conservar la biblioteca en el iPhone." }
+            }
+        }
+    }
+    func refresh() async {
+        guard !demo, !working, owner == client.owner else { return }
+        working = true
+        defer { working = false }
+        do {
+            let updated = try await client.connect()
+            guard owner == client.owner else { return }
+            library = updated
+            offline = false
+            cache()
+        } catch {
+            offline = true
+            if error as? ClientError == .login { message = "La sesión caducó. Vuelve a iniciar sesión para sincronizar." }
+        }
+    }
+    func perform(_ action: @escaping @MainActor () async throws -> Void) {
+        guard !working else { return }
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                try await action()
+                offline = false
+            } catch is CancellationError {
+            } catch { message = (error as? ClientError ?? .connection).localizedDescription }
+        }
+    }
+    @discardableResult
+    func ensure(_ song: Song) async throws -> Song {
+        if let saved = library.saved(song) { return saved }
+        guard !demo, client.owner == owner else { throw ClientError.login }
+        let saved = try await client.save(song)
+        library = Library(songs: [saved] + library.songs, playlists: library.playlists)
+        cache()
+        return saved
+    }
+    func create(_ name: String, song: Song? = nil) {
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+        perform {
+            let list = try await self.newList(cleaned, favorites: false)
+            if let song { try await self.change(song, list) }
+        }
+    }
+    func toggleFavorite(_ song: Song) {
+        perform {
+            if let list = self.library.playlists.first(where: \.is_favorites) {
+                try await self.change(song, list)
+            } else {
+                let list = try await self.newList("Favoritas", favorites: true)
+                try await self.change(song, list)
+            }
+        }
+    }
+    func toggle(_ song: Song, in list: Playlist) {
+        perform { try await self.change(song, list) }
+    }
+    private func newList(_ name: String, favorites: Bool) async throws -> Playlist {
+        let list = demo ? Playlist(id: UUID().uuidString, name: name, cover_url: nil,
+                                   is_favorites: favorites, playlist_tracks: [])
+                        : try await client.createPlaylist(name, favorites: favorites)
+        update(list)
+        return list
+    }
+    private func change(_ song: Song, _ list: Playlist) async throws {
+        let saved = try await ensure(song)
+        var current = library.playlists.first { $0.id == list.id } ?? list
+        if demo {
+            if current.playlist_tracks.contains(where: { $0.track_id == saved.id }) {
+                current.playlist_tracks.removeAll { $0.track_id == saved.id }
+            } else {
+                let next = (current.playlist_tracks.last?.position ?? -1) + 1
+                current.playlist_tracks.append(.init(track_id: saved.id, position: next))
+            }
+        } else {
+            current = try await client.toggle(saved, in: current)
+        }
+        update(current)
+    }
+    private func update(_ playlist: Playlist) {
+        var lists = library.playlists
+        if let index = lists.firstIndex(where: { $0.id == playlist.id }) { lists[index] = playlist }
+        else { lists.insert(playlist, at: playlist.is_favorites ? 0 : lists.count) }
+        library = Library(songs: library.songs, playlists: lists)
+        cache()
+    }
+}

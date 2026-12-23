@@ -1,10 +1,11 @@
 import SwiftUI
 
-private let violet = Color(red: 0.62, green: 0.49, blue: 1)
-private let ink = Color(red: 0.055, green: 0.052, blue: 0.078)
+let violet = Color(red: 0.62, green: 0.49, blue: 1)
+let ink = Color(red: 0.055, green: 0.052, blue: 0.078)
 
 @main
 struct RitmiqApp: App {
+    @UIApplicationDelegateAdaptor(DownloadDelegate.self) private var appDelegate
     @StateObject private var player = Player()
     @Environment(\.scenePhase) private var phase
 
@@ -23,42 +24,23 @@ struct RitmiqApp: App {
 
 private struct RootView: View {
     @EnvironmentObject private var player: Player
-    @State private var library: Library?
-    @State private var demo = false
+    @State private var catalog: Catalog?
     @State private var busy = false
     @State private var email = ""
     @State private var password = ""
     @State private var failure: String?
-    @State private var expanded = false
     @State private var triedRestore = false
 
     var body: some View {
         Group {
-            if let library {
-                NavigationStack {
-                    LibraryView(library: library)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Menu {
-                                    Button(demo ? "Salir de la prueba" : "Cerrar sesión", role: .destructive) {
-                                        player.clear()
-                                        if !demo { player.client.signOut() }
-                                        demo = false
-                                        self.library = nil
-                                    }
-                                } label: { Image(systemName: "person.crop.circle").accessibilityLabel("Cuenta") }
-                            }
-                        }
-                        .navigationDestination(for: String.self) { id in
-                            if let playlist = library.playlists.first(where: { $0.id == id }) {
-                                PlaylistView(playlist: playlist, songs: playlist.songs(in: library.lookup))
-                            }
-                        }
+            if let catalog {
+                MusicTabs {
+                    player.clear()
+                    if !catalog.demo { player.client.signOut() }
+                    self.catalog = nil
                 }
-                .safeAreaInset(edge: .bottom) {
-                    MiniPlayer(expanded: $expanded)
-                }
-                .sheet(isPresented: $expanded) { NowPlaying().presentationDragIndicator(.visible) }
+                .environmentObject(catalog)
+                .environmentObject(Downloads.shared)
             } else {
                 signIn
             }
@@ -66,7 +48,18 @@ private struct RootView: View {
         .task {
             guard !triedRestore else { return }
             triedRestore = true
-            if player.client.owner != nil { await connect(restoring: true) }
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-ritmiq-demo-test") { return }
+            #endif
+            if let owner = player.client.owner {
+                busy = true
+                let cached = await Catalog.cached(for: owner)
+                busy = false
+                if let cached {
+                    open(cached, owner: owner)
+                    await catalog?.refresh()
+                } else { await connect(restoring: true) }
+            }
         }
     }
 
@@ -97,11 +90,9 @@ private struct RootView: View {
                 if let failure { Text(failure).foregroundStyle(.orange).font(.callout) }
                 Divider()
                 Button {
-                    demo = true
                     password = ""
                     failure = nil
-                    library = .demo
-                    player.restore(.demo, owner: "demo")
+                    open(.demo, owner: "demo")
                 } label: {
                     Label("Probar con tres pistas locales", systemImage: "play.circle.fill")
                 }
@@ -121,31 +112,42 @@ private struct RootView: View {
             let result = try await player.client.connect(
                 email: restoring ? nil : email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
             guard let owner = player.client.owner else { throw ClientError.login }
-            player.restore(result, owner: owner)
-            library = result
+            open(result, owner: owner)
         } catch { failure = (error as? ClientError ?? .connection).localizedDescription }
     }
-}
 
-private struct Art: View {
-    let url: String?
-    var icon = "waveform"
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [violet, .indigo, .blue.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: icon).resizable().scaledToFit().scaleEffect(0.48).foregroundStyle(.white.opacity(0.85))
-            if let url, let link = URL(string: url), link.scheme == "https" {
-                AsyncImage(url: link) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() }
-                }
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+    private func open(_ library: Library, owner: String) {
+        Downloads.shared.activate(owner)
+        player.restore(library, owner: owner)
+        catalog = Catalog(library, owner: owner, client: player.client)
     }
 }
 
-private struct LibraryView: View {
+struct Art: View {
+    let url: String?
+    var icon = "waveform"
+    var pixels = 180
+    @State private var artwork: UIImage?
+    var body: some View {
+        LinearGradient(colors: [violet, .indigo, .blue.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
+            Image(systemName: icon).resizable().scaledToFit().scaleEffect(0.48).foregroundStyle(.white.opacity(0.85))
+            if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
+        }
+        .clipShape(.rect(cornerRadius: 12, style: .continuous))
+        .accessibilityHidden(true)
+        .task(id: url) {
+            artwork = nil
+            let image = await Artwork.shared.image(url, pixels: pixels)
+            if !Task.isCancelled { artwork = image }
+        }
+    }
+}
+
+struct LibraryView: View {
+    @EnvironmentObject private var catalog: Catalog
+    @State private var creating = false
     let library: Library
     @State private var query = ""
     var body: some View {
@@ -174,24 +176,43 @@ private struct LibraryView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden).background(ink)
         .navigationTitle("Mi biblioteca")
+        .toolbar {
+            Button("Nueva playlist", systemImage: "plus") { creating = true }
+                .disabled(catalog.working)
+        }
+        .newPlaylist(isPresented: $creating)
+        .refreshable { await catalog.refresh() }
         .searchable(text: $query, prompt: "Canciones y artistas")
     }
 }
 
-private struct PlaylistView: View {
+struct PlaylistView: View {
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var downloads: Downloads
     let playlist: Playlist
     let songs: [Song]
     var body: some View {
         List {
             VStack(spacing: 19) {
-                Art(url: playlist.cover_url ?? songs.first?.cover_url, icon: playlist.is_favorites ? "heart.fill" : "waveform")
+                Art(url: playlist.cover_url ?? songs.first?.cover_url, icon: playlist.is_favorites ? "heart.fill" : "waveform", pixels: 720)
                     .frame(width: 208, height: 208).shadow(color: violet.opacity(0.23), radius: 24)
                 Text(playlist.name).font(.title.bold()).multilineTextAlignment(.center)
                 Button { player.start(songs, at: 0) } label: {
                     Label("Reproducir", systemImage: "play.fill").font(.headline).padding(.horizontal, 22)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(songs.isEmpty)
+                if !catalog.demo && songs.contains(where: { $0.yt_id != nil }) {
+                    let pending = songs.filter { $0.yt_id != nil && !downloads.contains($0) && !downloads.pending($0) }
+                    Button {
+                        downloads.start(pending, client: catalog.client)
+                    } label: {
+                        let label = pending.isEmpty ? (songs.contains { downloads.pending($0) } ? "Descargando…" : "Descargada") : "Descargar playlist"
+                        Label(label, systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(pending.isEmpty)
+                }
             }
             .frame(maxWidth: .infinity).padding(.vertical, 18)
             .listRowBackground(Color.clear)
@@ -202,7 +223,7 @@ private struct PlaylistView: View {
     }
 }
 
-private struct SongRows: View {
+struct SongRows: View {
     let songs: [Song]
     var body: some View {
         if songs.isEmpty {
@@ -216,28 +237,37 @@ private struct SongRows: View {
 
 private struct SongRow: View {
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var downloads: Downloads
     let songs: [Song]
     let offset: Int
     var body: some View {
         let song = songs[offset]
-        Button { player.start(songs, at: offset) } label: {
+        HStack(spacing: 4) {
+          Button { player.start(songs, at: offset) } label: {
             HStack(spacing: 12) {
                 Art(url: song.cover_url).frame(width: 50, height: 50)
                 Caption(song: song)
                 Spacer()
-                if player.queue.current?.id == song.id {
+                if downloads.contains(song) {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(.mint)
+                        .accessibilityLabel("Descargada")
+                }
+                if player.queue.current?.identity == song.identity {
                     Image(systemName: "waveform").foregroundStyle(violet)
                 } else if let value = song.duration_seconds {
                     Text(time(value)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
             }
             .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          SongMenu(song: song)
         }
-        .buttonStyle(.plain)
     }
 }
 
-private struct Caption: View {
+struct Caption: View {
     let song: Song
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -247,7 +277,7 @@ private struct Caption: View {
     }
 }
 
-private struct MiniPlayer: View {
+struct MiniPlayer: View {
     @EnvironmentObject private var player: Player
     @Binding var expanded: Bool
     var body: some View {
@@ -261,6 +291,7 @@ private struct MiniPlayer: View {
                             Spacer()
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    .accessibilityIdentifier("mini.open")
                     TransportButton()
                     Button { player.step() } label: { Image(systemName: "forward.end.fill").frame(width: 44, height: 44) }
                         .accessibilityLabel("Siguiente")
@@ -319,17 +350,23 @@ private struct Timeline: View {
     }
 }
 
-private struct NowPlaying: View {
+struct NowPlaying: View {
+    @EnvironmentObject private var catalog: Catalog
+    @State private var showQueue = false
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         if let song = player.queue.current {
             ScrollView {
                 VStack(spacing: 24) {
-                    Button { dismiss() } label: {
-                        Label("Reproduciendo", systemImage: "chevron.down").font(.subheadline.bold())
+                    HStack {
+                        Button { dismiss() } label: {
+                            Label("Reproduciendo", systemImage: "chevron.down").font(.subheadline.bold())
+                        }
+                        Spacer()
+                        SongMenu(song: song)
                     }
-                    Art(url: song.cover_url).frame(maxWidth: 350).shadow(color: violet.opacity(0.2), radius: 30)
+                    Art(url: song.cover_url, pixels: 1080).frame(maxWidth: 350).shadow(color: violet.opacity(0.2), radius: 30)
                     VStack(spacing: 6) {
                         Text(song.title).font(.title2.bold()).multilineTextAlignment(.center)
                         Text(song.artist ?? "Artista desconocido").foregroundStyle(.secondary)
@@ -337,11 +374,21 @@ private struct NowPlaying: View {
                     Timeline(progress: player.progress, compact: false).id(song.id)
                     controls
                     if let problem = player.problem { Text(problem).foregroundStyle(.orange) }
-                    Text("Pista \(player.queue.index + 1) de \(player.queue.songs.count)").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button { catalog.toggleFavorite(song) } label: {
+                            Image(systemName: catalog.library.isFavorite(song) ? "heart.fill" : "heart")
+                                .font(.title2).frame(width: 44, height: 44)
+                        }.accessibilityLabel("Favoritas").disabled(catalog.working)
+                        Spacer()
+                        Button { showQueue = true } label: {
+                            Label("Cola · \(player.queue.index + 1) de \(player.queue.songs.count)", systemImage: "list.bullet")
+                        }
+                    }
                 }
                 .padding(24)
             }
             .background(LinearGradient(colors: [violet.opacity(0.25), ink], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .sheet(isPresented: $showQueue) { QueueView() }
         }
     }
 

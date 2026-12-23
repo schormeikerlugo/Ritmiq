@@ -419,4 +419,8 @@ La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabas
 
 [[iPhone-nativo]] comparte los contratos de Supabase y del servidor con la PWA. SwiftUI presenta la biblioteca; Swift controla AVPlayer y el ciclo de vida de iOS. Rust calcula las transiciones de la cola. El puente C pasa valores de tamaño fijo sin compartir memoria ni requerir un generador de enlaces.
 
+## ADR-049 — Acceso sin conexión en iPhone (2026-12-22)
+
+[[iPhone-nativo]] conserva el catálogo en Application Support por cuenta y prefiere las descargas verificadas a la reproducción remota. Las transferencias usan URLSession en segundo plano y el permiso del dispositivo. Guardar canciones o modificar playlists requiere comunicación con Supabase. La cola Rust se mantiene independiente del transporte.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Primera integración: iniciar sesión con correo y contraseña de una cuenta existente, autorizar el dispositivo en el servidor, leer la biblioteca y reproducir. El modo de prueba genera tres pistas WAV independientes de las cuentas. Véase [[Decisiones-Tecnicas-ADR]] (048).
+Versión 1.1: iniciar sesión con una cuenta existente, buscar música, guardar pistas y organizar la biblioteca. Las descargas quedan en el iPhone. El modo de prueba usa tres pistas WAV y mantiene sus cambios en memoria. Véase [[Decisiones-Tecnicas-ADR]] (048 y 049).
 
 ## Compilación
 
@@ -27,8 +27,11 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 
 ## Componentes
 
-- `RitmiqApp.swift`: biblioteca, búsqueda, playlists, minirreproductor y pantalla de reproducción. La sesión de prueba no solicita acceso al servidor.
-- `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. La biblioteca se carga al conectar y es de solo lectura.
+- `RitmiqApp.swift` y `MusicTabs.swift`: Inicio, Buscar, Biblioteca y Descargas, minirreproductor, menú por canción y cola. Buscar filtra la biblioteca al escribir y envía al servidor solo al confirmar.
+- `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
+- `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
+- `Artwork.swift`: caché de respuestas HTTP (120 MB en disco) y de miniaturas decodificadas (32 MB en memoria). Comparte la carátula de 1080 px entre reproductor y controles del sistema.
+- `Downloads.swift`: `URLSession` de fondo, dos conexiones por host y reintento manual. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
 - `Player.swift`: una instancia de `AVPlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
 
@@ -36,7 +39,8 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
 
-En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. La sesión local no equivale a descargas de la biblioteca.
+En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. Descargar una playlist, activar modo avión, volver a iniciar y escuchar desde Descargas. Las descargas previas de la PWA permanecen en el navegador.
 
 ## Notas / Changelog
-- 2026-12-22: primera integración nativa. Pendientes las descargas persistentes, edición, registro, Amigos y Jam.
+- 2026-12-22: versión 1.1, navegación nativa, búsqueda remota, gestión de playlists y cola, persistencia y pruebas de interfaz en simulador.
+- 2026-12-22: primera integración nativa.

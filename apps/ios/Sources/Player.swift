@@ -45,6 +45,10 @@ struct PlaybackQueue {
         state.position_ms = UInt64(min(max(seconds, 0), 86_400_000) * 1000)
     }
     mutating func toggleShuffle() { state.shuffle ^= 1 }
+    mutating func enqueue(_ song: Song, next: Bool) {
+        songs.insert(song, at: next ? min(index + 1, songs.count) : songs.count)
+        state.count = UInt32(clamping: songs.count)
+    }
     mutating func cycleRepeat() { state.repeat_mode = (state.repeat_mode + 1) % 3 }
     mutating func advance(back: Bool) -> Bool {
         let next = back ? rq_previous(state) : rq_next(state, UInt32.random(in: .min ... .max))
@@ -76,6 +80,8 @@ final class Player: ObservableObject {
     private var resumeAfterInterruption = false
     private var savedAt = 0
     private var storageKey: String?
+    private var artworkTask: Task<Void, Never>?
+    private var nowArtwork: MPMediaItemArtwork?
     // Only the two progress controls subscribe to the periodic clock.
     let progress = PlaybackProgress()
     private(set) var queue = PlaybackQueue()
@@ -109,6 +115,8 @@ final class Player: ObservableObject {
     }
 
     func clear() {
+        artworkTask?.cancel()
+        nowArtwork = nil
         pause()
         status = nil
         audio.replaceCurrentItem(with: nil)
@@ -127,6 +135,13 @@ final class Player: ObservableObject {
     }
 
     func shuffle() { objectWillChange.send(); queue.toggleShuffle(); persist() }
+    func enqueue(_ song: Song, next: Bool) {
+        if queue.current == nil { start([song], at: 0); return }
+        objectWillChange.send()
+        queue.enqueue(song, next: next)
+        persist()
+    }
+    func select(_ index: Int) { start(queue.songs, at: index) }
     func repeatMode() { objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
         if queue.advance(back: back) { load() }
@@ -140,12 +155,20 @@ final class Player: ObservableObject {
     }
 
     private func load() {
+        artworkTask?.cancel()
+        nowArtwork = nil
         progress.seconds = queue.seconds
         status = nil
         audio.pause()
         audio.replaceCurrentItem(with: nil)
         problem = nil
         guard let song = queue.current, let url = client.source(song) else { fail(); return }
+        artworkTask = Task { [weak self] in
+            guard let image = await Artwork.shared.image(song.cover_url, pixels: 1080),
+                  !Task.isCancelled, let self, self.queue.current?.id == song.id else { return }
+            self.nowArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.publish()
+        }
         duration = song.duration_seconds ?? 0
         let item = AVPlayerItem(url: url)
         status = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
@@ -218,6 +241,7 @@ final class Player: ObservableObject {
             MPNowPlayingInfoPropertyPlaybackQueueCount: queue.songs.count
         ]
         if duration > 0 { metadata[MPMediaItemPropertyPlaybackDuration] = duration }
+        if let nowArtwork { metadata[MPMediaItemPropertyArtwork] = nowArtwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = metadata
     }
 

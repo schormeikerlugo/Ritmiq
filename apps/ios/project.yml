@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
   Ritmiq:
     type: application
@@ -29,6 +29,8 @@ targets:
     info:
       path: Generated/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
@@ -48,11 +50,25 @@ targets:
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: "${RITMIQ_TEAM}"
         GENERATE_INFOPLIST_FILE: YES
+  RitmiqUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Ritmiq
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.ritmiq.ios.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Ritmiq
+        DEVELOPMENT_TEAM: "${RITMIQ_TEAM}"
 schemes:
   Ritmiq:
     build:
       targets:
         Ritmiq: all
         RitmiqTests: [test]
+        RitmiqUITests: [test]
     test:
-      targets: [RitmiqTests]
+      targets: [RitmiqTests, RitmiqUITests]
