@@ -133,7 +133,7 @@ private struct Art: View {
     var body: some View {
         ZStack {
             LinearGradient(colors: [violet, .indigo, .blue.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: icon).resizable().scaledToFit().containerRelativeFrameFallback()
+            Image(systemName: icon).resizable().scaledToFit().scaleEffect(0.48).foregroundStyle(.white.opacity(0.85))
             if let url, let link = URL(string: url), link.scheme == "https" {
                 AsyncImage(url: link) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
@@ -142,12 +142,6 @@ private struct Art: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
-    }
-}
-
-private extension View {
-    func containerRelativeFrameFallback() -> some View {
-        self.scaleEffect(0.48).foregroundStyle(.white.opacity(0.85))
     }
 }
 
@@ -272,7 +266,7 @@ private struct MiniPlayer: View {
                         .accessibilityLabel("Siguiente")
                 }
                 if player.problem != nil { Text("Error de reproducción. Pulsa reproducir para reintentar.").font(.caption).foregroundStyle(.orange) }
-                ProgressView(value: min(player.queue.seconds, player.duration), total: max(1, player.duration))
+                Timeline(progress: player.progress, compact: true)
             }
             .padding(12).background(.ultraThinMaterial, in: .rect(cornerRadius: 18)).padding(.horizontal, 10)
         }
@@ -297,10 +291,37 @@ private func time(_ seconds: Double) -> String {
     return String(format: "%d:%02d", n / 60, n % 60)
 }
 
+private struct Timeline: View {
+    @EnvironmentObject private var player: Player
+    @ObservedObject var progress: PlaybackProgress
+    let compact: Bool
+    @State private var scrub: Double?
+    var body: some View {
+        let total = max(1, player.duration)
+        let value = min(progress.seconds, total)
+        if compact {
+            ProgressView(value: value, total: total)
+        } else {
+            VStack {
+                Slider(value: Binding(get: { scrub ?? value }, set: { scrub = $0 }),
+                       in: 0...total, onEditingChanged: { editing in
+                    if !editing, let value = scrub { player.seek(value); scrub = nil }
+                }).disabled(player.duration <= 0).accessibilityLabel("Posición")
+                HStack {
+                    Text(time(scrub ?? progress.seconds))
+                    Spacer()
+                    if player.buffering { ProgressView() }
+                    Spacer()
+                    Text(time(player.duration))
+                }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 private struct NowPlaying: View {
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
-    @State private var scrub: Double?
     var body: some View {
         if let song = player.queue.current {
             ScrollView {
@@ -313,19 +334,7 @@ private struct NowPlaying: View {
                         Text(song.title).font(.title2.bold()).multilineTextAlignment(.center)
                         Text(song.artist ?? "Artista desconocido").foregroundStyle(.secondary)
                     }
-                    VStack {
-                        Slider(value: Binding(get: { scrub ?? min(player.queue.seconds, player.duration) },
-                                              set: { scrub = $0 }), in: 0...max(1, player.duration)) { editing in
-                            if !editing, let value = scrub { player.seek(value); scrub = nil }
-                        }.disabled(player.duration <= 0).accessibilityLabel("Posición")
-                        HStack {
-                            Text(time(scrub ?? player.queue.seconds))
-                            Spacer()
-                            if player.buffering { ProgressView() }
-                            Spacer()
-                            Text(time(player.duration))
-                        }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    }
+                    Timeline(progress: player.progress, compact: false).id(song.id)
                     controls
                     if let problem = player.problem { Text(problem).foregroundStyle(.orange) }
                     Text("Pista \(player.queue.index + 1) de \(player.queue.songs.count)").font(.caption).foregroundStyle(.secondary)

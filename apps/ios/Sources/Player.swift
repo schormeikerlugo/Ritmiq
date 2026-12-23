@@ -58,6 +58,11 @@ struct PlaybackQueue {
 }
 
 @MainActor
+final class PlaybackProgress: ObservableObject {
+    @Published var seconds: Double = 0
+}
+
+@MainActor
 final class Player: ObservableObject {
     let client = Client()
     private let audio = AVPlayer()
@@ -68,7 +73,9 @@ final class Player: ObservableObject {
     private var resumeAfterInterruption = false
     private var savedAt = 0
     private var storageKey: String?
-    @Published private(set) var queue = PlaybackQueue()
+    // Only the two progress controls subscribe to the periodic clock.
+    let progress = PlaybackProgress()
+    private(set) var queue = PlaybackQueue()
     @Published private(set) var playing = false
     @Published private(set) var buffering = false
     @Published private(set) var duration: Double = 0
@@ -88,6 +95,7 @@ final class Player: ObservableObject {
         guard let key = storageKey, let data = UserDefaults.standard.data(forKey: key),
               let saved = try? JSONDecoder().decode(PlaybackQueue.Snapshot.self, from: data) else { return }
         queue.restore(saved, from: library)
+        progress.seconds = queue.seconds
         duration = queue.current?.duration_seconds ?? 0
     }
 
@@ -102,6 +110,7 @@ final class Player: ObservableObject {
         status = nil
         audio.replaceCurrentItem(with: nil)
         queue = PlaybackQueue()
+        progress.seconds = 0
         storageKey = nil
         problem = nil
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -114,8 +123,8 @@ final class Player: ObservableObject {
         load()
     }
 
-    func shuffle() { queue.toggleShuffle(); persist() }
-    func repeatMode() { queue.cycleRepeat(); persist() }
+    func shuffle() { objectWillChange.send(); queue.toggleShuffle(); persist() }
+    func repeatMode() { objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
         if queue.advance(back: back) { load() }
         else {
@@ -128,6 +137,7 @@ final class Player: ObservableObject {
     }
 
     private func load() {
+        progress.seconds = queue.seconds
         status = nil
         audio.pause()
         audio.replaceCurrentItem(with: nil)
@@ -173,6 +183,7 @@ final class Player: ObservableObject {
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
         queue.update(duration > 0 ? min(seconds, duration) : seconds)
+        progress.seconds = queue.seconds
         audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600))
         persist()
         publish()
@@ -183,11 +194,13 @@ final class Player: ObservableObject {
     }
     private func tick() {
         guard let item = audio.currentItem else { return }
-        if item.duration.seconds.isFinite { duration = item.duration.seconds }
+        let length = item.duration.seconds
+        if length.isFinite && length > 0 && duration != length { duration = length }
         let waiting = playing && audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
         if waiting != buffering { buffering = waiting; publish() }
         guard playing, item.status == .readyToPlay, !waiting else { return }
         queue.update(item.currentTime().seconds)
+        progress.seconds = queue.seconds
         if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
     }
 
