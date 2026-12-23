@@ -2,7 +2,7 @@
  * Edge Function: streak-reminder
  *
  * Disparada por pg_cron CADA HORA (`0 * * * *`). Para cada usuario
- * con push_subscriptions activas, calcula su hora local segun su
+ * con suscripciones web o de iOS activas, calcula su hora local segun su
  * profiles.timezone y SOLO envia reminder si su hora local es:
  *   - 12:00 \u2192 slot 'noon'    (mensaje motivacional)
  *   - 21:00 \u2192 slot 'evening' (mensaje urgente \u2014 quedan pocas horas)
@@ -15,7 +15,7 @@
  * (UNIQUE constraint en streak_reminder_log).
  *
  * Skip conditions:
- *   - Usuario sin push_subscriptions \u2192 no recibiria nada.
+ *   - Usuario sin suscripciones activas → no recibiría nada.
  *   - Usuario ya escucho hoy en su zona horaria \u2192 racha safe.
  *   - Usuario sin racha (streak < 1) \u2192 nada que perder.
  *   - Slot ya enviado hoy (dup check) \u2192 noop.
@@ -52,18 +52,21 @@ Deno.serve(async (req) => {
 
   const svc = createClient(SUPABASE_URL, SERVICE_KEY);
 
-  // 1. Candidatos: usuarios con al menos 1 push_subscription activa.
+  // 1. Candidatos: usuarios con al menos una suscripción web o de iOS.
   //    JOIN con profiles para traer timezone.
   const { data: subs, error: subsErr } = await svc
     .from('push_subscriptions')
     .select('user_id');
 
   if (subsErr) return json({ error: subsErr.message }, 500);
-  if (!subs || subs.length === 0) {
+  const ios = Deno.env.get('APNS_ENABLED') === 'true'
+    ? (await svc.from('ios_push_devices').select('user_id')).data ?? [] : [];
+  const candidates = [...(subs ?? []), ...ios];
+  if (candidates.length === 0) {
     return json({ processed: 0, sent: 0, skipped: { wrong_hour: 0, played: 0, no_streak: 0, dup: 0 } });
   }
 
-  const userIds = [...new Set(subs.map((s) => s.user_id))];
+  const userIds = [...new Set(candidates.map((s) => s.user_id))];
 
   // 2. Cargar timezones de todos los candidatos en batch.
   const { data: profiles } = await svc

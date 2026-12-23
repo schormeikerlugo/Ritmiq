@@ -1,7 +1,7 @@
 /**
  * Edge Function: send-push-notification (funcion base interna)
  *
- * Envia una Web Push notification a todos los dispositivos suscritos
+ * Envía Web Push y, si está activado, APNs a los dispositivos suscritos
  * de un usuario. Usada internamente por send-friend-request y send-share.
  *
  * Solo accesible con service role (no expuesta directamente al cliente).
@@ -15,6 +15,7 @@
 // remotos esm.sh ni deno.land/std bajo --no-remote). Deno.serve es
 // nativo, sin import necesario.
 import { createClient } from 'npm:@supabase/supabase-js@2.45.0';
+import { sendApple } from './apns.ts';
 
 const SUPABASE_URL  = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY   = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -34,6 +35,9 @@ const CORS = {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method Not Allowed' }, 405);
+  if (!SERVICE_KEY || req.headers.get('authorization') !== `Bearer ${SERVICE_KEY}`) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
 
   let body: PushPayload;
   try {
@@ -56,7 +60,11 @@ Deno.serve(async (req) => {
     .eq('user_id', userId);
 
   if (error) return json({ error: error.message }, 500);
-  if (!subs || subs.length === 0) return json({ sent: 0, skipped: 'no_subscriptions' });
+  const apple = sendApple(svc, userId, data?.type);
+  if (!subs || subs.length === 0) {
+    const native = await apple;
+    return json(native.total || native.errors ? native : { sent: 0, skipped: 'no_subscriptions' });
+  }
 
   // Payload en formato DECLARATIVO estándar (Declarative Web Push, iOS 18.4+),
   // que además es retrocompatible:
@@ -149,7 +157,8 @@ Deno.serve(async (req) => {
   }
 
   const sent = results.filter((r) => r.status === 'fulfilled' && !r.value.expired && !r.value.error).length;
-  return json({ sent, total: subs.length, errors: errorLogs.length });
+  const native = await apple;
+  return json({ sent: sent + native.sent, total: subs.length + native.total, errors: errorLogs.length + native.errors });
 });
 
 /**
