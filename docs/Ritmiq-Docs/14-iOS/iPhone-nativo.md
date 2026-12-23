@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.4: interfaz SwiftUI basada en la PWA móvil, con historial de escuchas, rachas, celebraciones y música compartida entre amigos. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.5: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, avisos dentro de la aplicación y Jam. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -33,7 +33,7 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `AccessView.swift`: acceso, registro y solicitud de recuperación usando Supabase. Los enlaces del correo siguen el retorno web configurado. No se modifican las reglas de autorización del servidor.
 - `Home.swift`: saludo, accesos, cola actual, historial de hasta 500 eventos, canciones incompletas, clasificación de 30 días, mezclas de la función `recommendations`, artistas presentes en la biblioteca y descargas. La selección aún no combina los resultados con `yt-recs`.
 - `SearchScreen.swift`, `CollectionViews.swift` y `SongViews.swift`: 14 categorías, búsqueda de canciones en el servidor al confirmar y filtros de artistas y playlists locales. Portadas, búsqueda dentro de una playlist, descarga y cola. Se mantiene la creación de playlist con el botón +; falta la importación de Spotify en iOS.
-- `Community.swift`, `Social.swift` y `Sharing.swift`: amigos, actividad de escucha, búsqueda de personas, solicitudes, envíos y bandeja. El perfil permite editar nombre y visibilidad. Jam abre la web externa. Pendientes la presencia en tiempo real, las notificaciones de actividad, push y el motor de Jam nativo.
+- `Community.swift`, `Social.swift` y `Sharing.swift`: amigos, actividad de escucha, búsqueda de personas, solicitudes, envíos y bandeja. El perfil permite editar nombre y visibilidad.
 - `NowPlaying.swift` y `Lyrics.swift`: minirreproductor de 64 puntos, controles a pantalla completa, fondo por saturación de la portada, cola y visualizador decorativo. Se consultan `track_lyrics` y la función `lyrics`; las marcas LRC permiten saltar a una línea. No se fuerza la generación de letras en el servidor.
 - `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
 - `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
@@ -58,6 +58,16 @@ El contador se consulta al volver a primer plano. Al abrir o refrescar Amigos, s
 
 Desde **… → Compartir con amigos**, elegir uno o varios destinatarios y, si se desea, escribir un mensaje de hasta 280 unidades UTF-16. `send-share` valida cada amistad. Las playlists incluyen una copia de las pistas con identificador de YouTube. Se informa cuántas se pueden enviar. Los destinatarios confirmados quedan deshabilitados durante ese envío. Las operaciones sociales requieren conexión.
 
+## Actividad en vivo y Jam
+
+`LiveChannel.swift` usa `URLSessionWebSocketTask` con el protocolo JSON de Phoenix v1, renovación del token, latidos y reconexión. `LiveSocial.swift` escucha cambios de presencia, perfil propio, amistades, envíos, invitaciones y notificaciones. Al volver al primer plano actualiza los datos por REST. **Amigos → Actividad** muestra las últimas 50 notificaciones y permite marcar las visibles como leídas. Las invitaciones a Jam aparecen en **Solicitudes**. El perfil de desarrollo de la compilación 7 carece de `aps-environment`; los avisos se muestran dentro de Ritmiq. Para recibir push con la app cerrada se necesita habilitar APNs, registrar el dispositivo y conectar el servicio de envío.
+
+La presencia solo se publica con el perfil cargado, `show_activity` activo y una pista en reproducción en primer plano. Se actualiza cada 30 segundos y caduca a los dos minutos si se pierde la conexión. La eliminación filtra por cuenta y vencimiento para conservar actualizaciones más recientes de otros dispositivos.
+
+En **Amigos → Jam** se puede crear una sesión sincronizada o de altavoz, o unirse con seis caracteres o con un enlace de `ritmiq.app/jam/`. El anfitrión comparte el enlace, invita amigos y puede reproducir o retirar sugerencias. El menú de las canciones permite sugerir una pista. El canal `jam:<id>` intercambia `prepare`, `ready`, `start`, `control` y `speaker-state` con la PWA. El invitado en modo sincronizado conserva su cola personal en pausa hasta salir. En modo altavoz solo reproduce el anfitrión. Si el mando y la TV usan la misma cuenta, el mando conserva la fila de anfitrión de la TV.
+
+Las sesiones usan el canal público de la PWA. El código facilita la entrada y no garantiza privacidad. Los mensajes de control por broadcast no autentican individualmente al emisor. En modo altavoz, otros clientes del canal pueden controlar el audio. Usar con participantes de confianza y finalizar la sala al terminar. La visibilidad de la actividad entre amigos es independiente de la música compartida en una Jam. Quedan pendientes los controles de transferencia de anfitrión, expulsión y reordenación de sugerencias en iOS.
+
 ## Verificación
 
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
@@ -68,9 +78,12 @@ Desde **… → Compartir con amigos**, elegir uno o varios destinatarios y, si 
 
 `SocialTests.swift` comprueba las peticiones mediante un transporte local de `URLSession`, sin credenciales de producción. En simulador `-ritmiq-demo-test -ritmiq-social-test` habilita amigos ficticios en la sesión de prueba. `testSocialDemoOnly` recorre solicitudes, búsqueda, copia de playlist y selección de destinatarios. Falta validar el intercambio entre dos cuentas autorizadas.
 
+`LiveTests.swift` usa un WebSocket de bucle local para verificar la apertura del canal, un cambio de datos y el intercambio de mensajes de coordinación. También prueba privacidad, códigos, mensajes atrasados, REST simulado y el mando con la cuenta del anfitrión. `testJamAndNotificationsDemoOnly` recorre los avisos y la sala local. Sigue pendiente medir desfase y reconexión con audio real entre iPhone y PWA o TV, y comprobar el comportamiento al bloquear la pantalla.
+
 En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. Descargar una playlist, activar modo avión, volver a iniciar y escuchar desde Biblioteca → Descargados. Las descargas previas de la PWA permanecen en el navegador.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.5, actividad en vivo, avisos internos, Jam sincronizada y modo altavoz.
 - 2026-12-23: versión 1.4, búsqueda de personas, solicitudes de amistad, envío y recepción de canciones y playlists.
 - 2026-12-23: versión 1.3.1, bordes y resplandor de las tarjetas de escucha y día cumplido.
 - 2026-12-23: versión 1.3, registro de escuchas, cola de sincronización, racha, recuperación manual y avisos animados de bienvenida, días y horas.

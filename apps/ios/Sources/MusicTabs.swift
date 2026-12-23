@@ -21,6 +21,7 @@ enum Destination: Hashable {
 
 struct MusicTabs: View {
     @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var player: Player
     @Environment(\.scenePhase) private var phase
     @State private var tab = MusicTab.home
     @State private var path: [Destination] = []
@@ -30,6 +31,8 @@ struct MusicTabs: View {
     let signOut: () -> Void
 
     var body: some View {
+        let activity = PresenceUpdate(allowed: phase == .active ? catalog.profile?.show_activity : false,
+            playing: player.playing, buffering: player.buffering, song: player.queue.current)
         NavigationStack(path: $path) {
             Group {
                 switch tab {
@@ -93,16 +96,33 @@ struct MusicTabs: View {
                 .overlay(alignment: .top) { RQ.border.frame(height: 1) }
             }
         }
+        .overlay(alignment: .top) { if !expanded { SocialBanner() } }
         .overlay {
             if !expanded { CelebrationLayer(store: catalog.streaks) }
         }
+        .modifier(JamPresenter(store: catalog.jam, enabled: !expanded))
         .fullScreenCover(isPresented: $expanded) {
-            NowPlaying().overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
+            NowPlaying().overlay(alignment: .top) { SocialBanner() }
+                .modifier(JamPresenter(store: catalog.jam, enabled: true))
+                .overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
         }
         .catalogFeedback(enabled: !expanded)
         .task { if !catalog.working { await catalog.loadPersonalization() } }
-        .task(id: phase) { if phase == .active && tab != .friends { await catalog.refreshBadge() } }
-        .onChange(of: phase, initial: true) { _, value in catalog.streaks.setActive(value == .active) }
+        .onChange(of: phase, initial: true) { _, value in
+            catalog.streaks.setActive(value == .active)
+            if value == .active {
+                catalog.live.activate(catalog)
+                catalog.jam.attach(player)
+            } else if value == .background { catalog.live.stop() }
+        }
+        .task(id: activity) {
+            guard !catalog.demo else { return }
+            repeat {
+                catalog.live.publish(activity.song, position: player.progress.seconds)
+                guard activity.song != nil else { return }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            } while !Task.isCancelled
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             catalog.streaks.refresh()
         }

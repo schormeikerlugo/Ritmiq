@@ -88,6 +88,7 @@ struct SongMenu: View {
             Button("Añadir a la cola", systemImage: "text.append") { player.enqueue(saved ?? song, next: false) }
             if catalog.socialAvailable && (catalog.demo || song.yt_id?.isEmpty == false) {
                 Button("Compartir con amigos", systemImage: "paperplane") { sharing = MusicShare(playlist: nil, songs: [song]) }
+                JamMenu(store: catalog.jam, song: song)
             }
             if !catalog.demo && song.yt_id != nil {
                 Divider()

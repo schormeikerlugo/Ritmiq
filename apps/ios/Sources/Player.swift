@@ -103,6 +103,8 @@ final class Player: ObservableObject {
     private var storageKey: String?
     private var meter = ListeningMeter()
     weak var streaks: StreakStore?
+    weak var jam: JamStore?
+    private var personalQueue: PlaybackQueue?
     private var artworkTask: Task<Void, Never>?
     private var nowArtwork: MPMediaItemArtwork?
     // Only the two progress controls subscribe to the periodic clock.
@@ -132,12 +134,14 @@ final class Player: ObservableObject {
     }
 
     func persist() {
-        guard let key = storageKey, queue.current != nil else { return }
+        guard personalQueue == nil, let key = storageKey, queue.current != nil else { return }
         UserDefaults.standard.set(try? JSONEncoder().encode(queue.snapshot), forKey: key)
         savedAt = Int(queue.seconds)
     }
 
     func clear() {
+        jam = nil
+        personalQueue = nil
         streaks?.stop()
         streaks = nil
         artworkTask?.cancel()
@@ -155,8 +159,49 @@ final class Player: ObservableObject {
 
     func start(_ songs: [Song], at index: Int) {
         guard songs.indices.contains(index) else { return }
+        if jam?.remote == true {
+            jam?.control("play-now", song: songs[index])
+            return
+        }
+        if jam?.following == true {
+            jam?.presented = true
+            return
+        }
         queue.replace(songs, at: index)
         load()
+    }
+
+    func beginFollowing() {
+        guard personalQueue == nil else { return }
+        pause()
+        personalQueue = queue
+        status = nil
+        audio.replaceCurrentItem(with: nil)
+        queue = PlaybackQueue()
+        progress.seconds = 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    func prepareGuest(_ song: Song, position: Double) {
+        guard personalQueue != nil else { return }
+        queue.replace([song], at: 0)
+        queue.update(position)
+        load(prepareOnly: true)
+    }
+
+    func endFollowing() {
+        guard let personalQueue else { return }
+        pause()
+        artworkTask?.cancel()
+        nowArtwork = nil
+        status = nil
+        audio.replaceCurrentItem(with: nil)
+        queue = personalQueue
+        self.personalQueue = nil
+        progress.seconds = queue.seconds
+        duration = queue.current?.duration_seconds ?? 0
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        publish()
     }
 
     func shuffle() { objectWillChange.send(); queue.toggleShuffle(); persist() }
@@ -175,6 +220,8 @@ final class Player: ObservableObject {
     }
     func repeatMode() { objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
+        if jam?.following == true { pause(); return }
+        if jam?.remote == true { jam?.control(back ? "prev" : "next"); return }
         if queue.advance(back: back) { load() }
         else {
             pause()
@@ -185,13 +232,15 @@ final class Player: ObservableObject {
         }
     }
 
-    private func load() {
+    private func load(prepareOnly: Bool = false) {
         meter = ListeningMeter()
         artworkTask?.cancel()
         nowArtwork = nil
         progress.seconds = queue.seconds
         status = nil
         audio.pause()
+        playing = false
+        buffering = false
         audio.replaceCurrentItem(with: nil)
         problem = nil
         guard let song = queue.current, let url = client.source(song) else { fail(); return }
@@ -207,24 +256,31 @@ final class Player: ObservableObject {
             Task { @MainActor in
                 guard let self, self.audio.currentItem === observed else { return }
                 if observed.status == .failed { self.fail() }
-                if observed.status == .readyToPlay { self.tick(); self.publish() }
+                if observed.status == .readyToPlay { self.tick(); self.publish(); self.jam?.ready() }
             }
         }
         audio.replaceCurrentItem(with: item)
-        if queue.seconds > 0 { seek(queue.seconds) }
+        if queue.seconds > 0 { audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600)) }
         persist()
-        play()
+        if !prepareOnly && jam?.coordinate(song) != true { play() }
     }
 
-    func play() {
+    func play(coordinated: Bool = false) {
+        if jam?.remote == true { jam?.control("play"); return }
+        if !coordinated, jam?.hosting == true, jam?.round != nil { jam?.startIfReady(force: true); return }
         guard queue.current != nil else { return }
         if audio.currentItem == nil || problem != nil { load(); return }
+        if !coordinated, let current = queue.current, jam?.prepareResume(current, position: queue.seconds) == true {
+            if audio.currentItem?.status == .readyToPlay { jam?.ready() }
+            return
+        }
         do {
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
             playing = true
             audio.play()
             publish()
+            if !coordinated { jam?.didControl("play") }
         } catch { fail() }
     }
 
@@ -236,6 +292,7 @@ final class Player: ObservableObject {
         buffering = false
         persist()
         publish()
+        jam?.didControl("pause")
     }
     func toggle() { if playing { pause() } else { play() } }
 
@@ -247,6 +304,7 @@ final class Player: ObservableObject {
         audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600))
         persist()
         publish()
+        jam?.didControl("seek", seconds: queue.seconds)
     }
     private func fail() {
         pause()

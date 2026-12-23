@@ -19,6 +19,34 @@ final class NavigationTests: XCTestCase {
         return app
     }
 
+    @MainActor func testJamAndNotificationsDemoOnly() {
+        let app = launch(social: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Users"].tap()
+        app.buttons["friends.Actividad"].tap()
+        XCTAssertTrue(app.buttons["Marcar como leídas"].waitForExistence(timeout: 5))
+        capture("Avisos", app)
+        app.buttons["Marcar como leídas"].tap()
+        XCTAssertFalse(app.buttons["Marcar como leídas"].exists)
+        app.buttons["Abrir Jam"].tap()
+        XCTAssertTrue(app.buttons["Iniciar Jam"].waitForExistence(timeout: 5))
+        capture("CrearJam", app)
+        app.buttons["Unirme"].tap()
+        XCTAssertFalse(app.buttons["Unirme a la Jam"].isEnabled)
+        app.textFields.firstMatch.tap()
+        app.textFields.firstMatch.typeText("MUSIC2")
+        XCTAssertTrue(app.buttons["Unirme a la Jam"].isEnabled)
+        app.buttons["Crear"].tap()
+        app.buttons["Iniciar Jam"].tap()
+        XCTAssertTrue(app.buttons["Copiar código MUSIC2"].waitForExistence(timeout: 5))
+        capture("SalaJam", app)
+        app.buttons["Invitar"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Alex"].waitForExistence(timeout: 5))
+        app.buttons["Finalizar Jam"].tap()
+        app.buttons["Finalizar"].tap()
+        XCTAssertTrue(app.buttons["Iniciar Jam"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testSocialDemoOnly() {
         let app = launch(social: true)
         app.buttons["Probar con tres pistas locales"].tap()

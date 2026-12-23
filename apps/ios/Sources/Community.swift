@@ -38,20 +38,15 @@ struct FriendsScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                Text("Amigos").font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
-                HStack(spacing: 12) {
-                    Icon("Radio", 22).foregroundStyle(RQ.hover).frame(width: 40, height: 40)
-                        .background(RQ.accent.opacity(0.25), in: Circle())
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Escuchen juntos").font(.subheadline.bold())
-                        Text("Jam disponible en la PWA").font(.caption).foregroundStyle(RQ.muted)
+                HStack {
+                    Text("Amigos").font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if !catalog.demo {
+                        Circle().fill(catalog.liveConnected ? RQ.success : RQ.subtle).frame(width: 7, height: 7)
+                        Text(catalog.liveConnected ? "En vivo" : "Reconectando…").font(.caption).foregroundStyle(RQ.muted)
                     }
-                    Spacer(minLength: 0)
-                    Link("Abrir web", destination: URL(string: "https://ritmiq.app")!)
-                        .font(.subheadline.bold()).padding(.horizontal, 12).frame(height: 36)
-                        .foregroundStyle(.white).background(RQ.accent, in: Capsule())
-                }.padding(12).background(RQ.accent.opacity(0.12), in: .rect(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RQ.accent.opacity(0.25)))
+                }
+                JamCard(store: catalog.jam)
                 FilterChips(labels: ["Amigos", "Actividad", "Solicitudes", "Buscar", "Compartido"], selected: $section, social: true)
                 Divider()
                 if !catalog.socialAvailable {
@@ -66,11 +61,11 @@ struct FriendsScreen: View {
                     content
                 }
             }.padding(.horizontal, 24).padding(.top, 44).padding(.bottom)
-        }.musicBackground().task { await catalog.loadSocial() }
+        }.musicBackground().task { await catalog.loadSocial(); await catalog.loadFeed() }
             .onChange(of: phase) { _, value in
                 if value == .active { Task { await catalog.loadSocial() } }
             }
-            .refreshable { await catalog.loadSocial() }
+            .refreshable { await catalog.loadSocial(); await catalog.loadFeed() }
             .sheet(item: $selected) { person in
                 VStack(spacing: 12) {
                     Avatar(name: person.name, url: person.avatar_url, size: 80)
@@ -95,6 +90,37 @@ struct FriendsScreen: View {
     @ViewBuilder private var content: some View {
         switch section {
         case "Actividad":
+            if catalog.feedError {
+                Button("Reintentar avisos") { Task { await catalog.loadFeed() } }
+            }
+            if !catalog.feed.notices.isEmpty {
+                HStack {
+                    Text("Notificaciones").font(.headline)
+                    Spacer()
+                    if catalog.feed.notices.contains(where: { $0.read_at == nil }) {
+                        Button("Marcar como leídas") { Task { await catalog.markNoticesRead() } }
+                            .font(.caption.bold()).foregroundStyle(RQ.hover)
+                    }
+                }
+                ForEach(catalog.feed.notices) { notice in
+                    let person = notice.actor_id.flatMap { catalog.feed.people[$0] }
+                    HStack(spacing: 12) {
+                        Avatar(name: person?.name ?? "Ritmiq", url: person?.avatar_url, size: 40)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("\(person?.name ?? "Alguien") \(notice.title)").font(.subheadline)
+                            Text(String(notice.created_at.prefix(10))).font(.caption).foregroundStyle(RQ.muted)
+                        }
+                        Spacer()
+                        if notice.read_at == nil { Circle().fill(RQ.accent).frame(width: 8, height: 8).accessibilityLabel("Sin leer") }
+                        if let id = notice.data?.playlistId, catalog.library.playlists.contains(where: { $0.id == id }) {
+                            NavigationLink(value: Destination.playlist(id)) {
+                                Image(systemName: "chevron.right").frame(width: 32, height: 44)
+                            }.accessibilityLabel("Ver playlist")
+                        }
+                    }
+                }
+                Text("Escuchando ahora").font(.headline)
+            }
             ForEach(social.activity) { presence in
                 if let friend = social.friends.first(where: { $0.id == presence.user_id }) {
                     Text(friend.name).font(.subheadline.bold())
@@ -102,16 +128,21 @@ struct FriendsScreen: View {
                     else { Text(presence.title ?? "Escuchando música").foregroundStyle(RQ.muted) }
                 }
             }
-            if social.activity.isEmpty { empty("Sin actividad reciente") }
+            if social.activity.isEmpty { empty("Ningún amigo está escuchando música ahora.") }
         case "Compartido":
             ForEach(social.inbox) { item in InboxCard(item: item, sender: social.person(item.sender_id)) }
             if social.inbox.isEmpty { empty("No tienes música compartida") }
         case "Solicitudes":
+            ForEach(catalog.feed.invitations) { invite in
+                JamInvitationRow(store: catalog.jam, invitation: invite)
+            }
             if !social.incoming.isEmpty { Text("Recibidas").font(.headline) }
             ForEach(social.incoming) { row in InvitationRow(row: row, incoming: true) }
             if !social.outgoing.isEmpty { Text("Enviadas").font(.headline) }
             ForEach(social.outgoing) { row in InvitationRow(row: row, incoming: false) }
-            if social.incoming.isEmpty && social.outgoing.isEmpty { empty("No tienes solicitudes pendientes") }
+            if social.incoming.isEmpty && social.outgoing.isEmpty && catalog.feed.invitations.isEmpty {
+                empty("No tienes solicitudes pendientes")
+            }
         case "Buscar":
             PeopleSearch(section: $section)
         default:

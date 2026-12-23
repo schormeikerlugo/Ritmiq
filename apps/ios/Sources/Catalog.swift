@@ -28,7 +28,15 @@ final class Catalog: ObservableObject {
     @Published private(set) var socialError = false
     @Published private(set) var loadingFriends = false
     @Published private var unreadCount: Int?
-    var badge: Int { unreadCount ?? social.badge }
+    let live = LiveSocial()
+    let jam: JamStore
+    @Published var liveConnected = false
+    @Published var liveBanner: String?
+    @Published private(set) var feed = SocialFeed()
+    @Published private(set) var feedError = false
+    private var feedRevision = 0
+    private(set) var socialLoaded = false
+    var badge: Int { (unreadCount ?? social.badge) + feed.unread }
     var socialAvailable: Bool {
         #if targetEnvironment(simulator)
         if demo { return ProcessInfo.processInfo.arguments.contains("-ritmiq-social-test") }
@@ -47,9 +55,17 @@ final class Catalog: ObservableObject {
         self.owner = owner
         self.client = client
         self.streaks = StreakStore(owner: owner, client: client)
+        jam = JamStore(owner: owner, client: client)
         streaks.historyChanged = { [weak self] in await self?.loadHistory() }
         #if targetEnvironment(simulator)
-        if demo && socialAvailable { social = .fixture }
+        if demo && socialAvailable {
+            social = .fixture
+            feed = SocialFeed(notices: [
+                ActivityNotice(id: "notice", actor_id: "alex", type: "playlist_pulled",
+                    data: .init(playlistId: "local", playlistName: "Primer pulso"),
+                    created_at: "2026-12-23T12:00:00Z", read_at: nil)
+            ], people: social.profiles)
+        }
         #endif
         cache()
     }
@@ -139,6 +155,42 @@ final class Catalog: ObservableObject {
         guard !demo, owner == client.owner else { return }
         perform { self.profile = try await self.client.editProfile(name: name, sharing: sharing) }
     }
+    func refreshPrivacy() async {
+        guard !demo, socialAvailable, !working else { return }
+        if let result = try? await client.profile(), result.id == owner, !working { profile = result }
+    }
+    func refreshActivity() async {
+        guard !demo, socialAvailable, !social.friends.isEmpty else { return }
+        let revision = socialRevision
+        let rows = try? await client.presence()
+        guard socialAvailable, revision == socialRevision, !Task.isCancelled else { return }
+        let ids = Set(social.friends.map(\.id))
+        social.activity = (rows ?? []).filter { ids.contains($0.id) }
+    }
+    func loadFeed() async {
+        guard !demo, socialAvailable else { return }
+        feedRevision += 1
+        let revision = feedRevision
+        do {
+            let result = try await client.socialFeed(owner: owner)
+            guard revision == feedRevision, socialAvailable else { return }
+            feed = result
+            feedError = false
+        } catch { if !Task.isCancelled && revision == feedRevision { feedError = true } }
+    }
+    func markNoticesRead() async {
+        let ids = feed.notices.filter { $0.read_at == nil }.map(\.id)
+        guard socialAvailable, !ids.isEmpty else { return }
+        do {
+            let now = ISO8601DateFormatter().string(from: Date())
+            if !demo {
+                try await client.live("notifications", owner: owner, params: [
+                    "user_id": "eq.\(owner)", "id": "in.(\(ids.joined(separator: ",")))", "read_at": "is.null"
+                ], body: ["read_at": now], method: "PATCH", prefer: "return=minimal")
+            }
+            for i in feed.notices.indices where ids.contains(feed.notices[i].id) { feed.notices[i].read_at = now }
+        } catch { message = ClientError.social.localizedDescription }
+    }
     func refreshBadge() async {
         guard !demo, socialAvailable, !loadingFriends, !socialBusy else { return }
         let revision = socialRevision
@@ -158,6 +210,7 @@ final class Catalog: ObservableObject {
             socialRevision += 1
             unreadCount = nil
             social = result
+            socialLoaded = true
         } catch { if !Task.isCancelled { socialError = true } }
     }
     func searchPeople(_ term: String) async throws -> [PersonResult] {

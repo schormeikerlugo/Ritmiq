@@ -24,16 +24,43 @@ private struct RootView: View {
     @EnvironmentObject private var player: Player
     @State private var catalog: Catalog?
     @State private var restoring = true
+    @State private var signingOut = false
     @State private var failure: String?
 
     var body: some View {
         Group {
             if let catalog {
                 MusicTabs {
+                    guard !signingOut else { return }
+                    signingOut = true
+                    let room = catalog.jam.room
+                    let hosting = catalog.jam.hosting
+                    catalog.live.stop()
+                    catalog.jam.stop()
                     player.clear()
-                    if !catalog.demo { player.client.signOut() }
-                    self.catalog = nil
+                    Task {
+                        if !catalog.demo {
+                            let cleanup = Task {
+                                if let room {
+                                    try? await catalog.client.exitJam(room, hosting: hosting, owner: catalog.owner)
+                                }
+                                await catalog.live.finishPresence()
+                            }
+                            let timeout = Task {
+                                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                                cleanup.cancel()
+                                catalog.live.cancelPresence()
+                            }
+                            await cleanup.value
+                            timeout.cancel()
+                            player.client.signOut()
+                        }
+                        self.catalog = nil
+                        signingOut = false
+                    }
                 }
+                .disabled(signingOut)
+                .overlay { if signingOut { ProgressView("Cerrando sesión…") } }
                 .environmentObject(catalog)
                 .environmentObject(Downloads.shared)
             } else if restoring {

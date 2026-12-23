@@ -391,6 +391,30 @@ final class Client {
         guard session.user.id == owner, self.owner == owner else { throw CancellationError() }
         return session.access_token
     }
+    func realtimeCredentials(owner: String) async throws -> (URL, String) {
+        let token = try await socialToken(owner)
+        guard let base = base("VITE_SUPABASE_URL"), let key = settings["VITE_SUPABASE_ANON_KEY"],
+              var parts = URLComponents(url: base.appending(path: "realtime/v1/websocket"), resolvingAgainstBaseURL: false)
+        else { throw ClientError.setup }
+        parts.scheme = "wss"
+        parts.queryItems = [.init(name: "apikey", value: key), .init(name: "vsn", value: "1.0.0")]
+        guard let url = parts.url else { throw ClientError.setup }
+        return (url, token)
+    }
+
+    @discardableResult
+    func live(_ path: String, owner: String, params: [String: String] = [:], body: [String: Any]? = nil,
+              method: String? = nil, prefer: String = "return=representation") async throws -> Data {
+        let token = try await socialToken(owner)
+        let route = path.hasPrefix("functions/v1/") ? path : "rest/v1/" + path
+        return try await send(route, params: params, body: body, jwt: token, method: method, prefer: prefer)
+    }
+
+    func liveRows<T: Decodable>(_ path: String, owner: String, params: [String: String] = [:],
+                                body: [String: Any]? = nil, method: String? = nil) async throws -> T {
+        let bytes = try await live(path, owner: owner, params: params, body: body, method: method)
+        return try JSONDecoder().decode(T.self, from: bytes)
+    }
     func unreadCount(owner: String) async throws -> Int {
         let token = try await socialToken(owner)
         async let pending: [[String: String]] = request("rest/v1/friendships", params: [
