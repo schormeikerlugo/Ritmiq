@@ -43,6 +43,29 @@ struct SpotifyPlaylist: Decodable {
     }
 }
 
+struct SpotifyReview {
+    let rows: [Song?]
+    let duplicates: Set<Int>
+    let songs: [Song]
+    let missing: Int
+
+    init(_ list: SpotifyPlaylist, matches: [SpotifyPlaylist.Track: Song]) {
+        var seen = Set<String>()
+        var repeated = Set<Int>()
+        let rows = list.tracks.enumerated().map { index, track -> Song? in
+            guard let song = matches[track] else { return nil }
+            guard seen.insert(song.identity).inserted else { repeated.insert(index); return nil }
+            return song
+        }
+        self.rows = rows
+        duplicates = repeated
+        songs = rows.compactMap { $0 }
+        missing = rows.count - songs.count - repeated.count
+    }
+
+    func chosen(excluding ids: Set<String>) -> [Song] { songs.filter { !ids.contains($0.identity) } }
+}
+
 @MainActor
 struct SpotifyImportView: View {
     @EnvironmentObject private var catalog: Catalog
@@ -50,6 +73,7 @@ struct SpotifyImportView: View {
     @State private var input = ""
     @State private var preview: SpotifyPlaylist?
     @State private var matches: [SpotifyPlaylist.Track: Song] = [:]
+    @State private var excluded = Set<String>()
     @State private var completed = 0
     @State private var warning: String?
     @State private var operation: Task<Void, Never>?
@@ -58,71 +82,123 @@ struct SpotifyImportView: View {
     private var source: SpotifySource? { SpotifySource(input) }
 
     var body: some View {
+        let review = preview.map { SpotifyReview($0, matches: matches) }
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    if let preview { review(preview) }
-                    else {
-                        Text("Pega el enlace de una playlist pública. Spotify muestra hasta 100 canciones. Buscaremos las versiones de YouTube antes de guardar.")
-                            .foregroundStyle(RQ.muted)
-                        TextField("Enlace de Spotify", text: $input)
-                            .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .focused($focused).padding().background(RQ.nav, in: .rect(cornerRadius: 12))
-                            .disabled(operation != nil)
-                        if !input.isEmpty && source == nil { Text("Usa un enlace de open.spotify.com/playlist/…").font(.footnote) }
-                        Button("Ver playlist") { load() }.buttonStyle(.borderedProminent).tint(RQ.accent)
-                            .disabled(source == nil || operation != nil)
-                    }
-                    if let warning { Text(warning).font(.subheadline).foregroundStyle(RQ.warning) }
-                    if operation != nil && (preview == nil || saving) { ProgressView(saving ? "Guardando en tu biblioteca…" : "Abriendo playlist…") }
-                    if let preview {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if let preview, let review {
+                        header(preview, review).padding(.bottom, 8)
                         ForEach(preview.tracks.indices, id: \.self) { i in
-                            let track = preview.tracks[i]
-                            HStack {
-                                Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(RQ.muted)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(track.title).font(.body.weight(.medium))
-                                    Text(track.artist).font(.footnote).foregroundStyle(RQ.muted)
-                                }.lineLimit(1)
-                                Spacer()
-                                if matches[track] != nil {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(RQ.hover).accessibilityLabel("Encontrada")
-                                } else if operation == nil || saving {
-                                    Text("Sin coincidencia").font(.caption).foregroundStyle(RQ.muted)
-                                }
-                            }
+                            trackRow(preview.tracks[i], index: i, review: review)
                         }
-                    }
-                }.padding(20)
-            }.musicBackground().navigationTitle("Importar de Spotify").navigationBarTitleDisplayMode(.inline)
+                    } else { linkForm }
+                }.padding(16)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let preview, let review {
+                    footer(preview, review)
+                }
+            }
+            .musicBackground().navigationTitle("Importar de Spotify").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Cancelar") { operation?.cancel(); dismiss() }.disabled(saving) }
         }.interactiveDismissDisabled(saving).onDisappear { operation?.cancel() }
     }
 
-    @ViewBuilder private func review(_ list: SpotifyPlaylist) -> some View {
-        let songs = uniqueSongs(list)
-        HStack(spacing: 14) {
-            Art(url: list.coverUrl, icon: "Music").frame(width: 72, height: 72)
-            VStack(alignment: .leading) {
-                Text(list.name).font(.title2.bold())
-                Text("\(list.tracks.count) canciones · Hasta 100").font(.footnote).foregroundStyle(RQ.muted)
+    private var linkForm: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                SpotifyLogo(size: 36)
+                Text("Playlist pública").font(.title2.bold())
             }
-        }
-        if operation != nil && !saving {
-            ProgressView("Buscando en YouTube · \(completed)/\(list.tracks.count)", value: Double(completed), total: Double(list.tracks.count))
-        } else if !saving {
-            Text("Se guardarán \(songs.count) canciones sin repetir, en el orden original.").font(.subheadline).foregroundStyle(RQ.muted)
-            if list.tracks.contains(where: { matches[$0] == nil }) {
-                Button("Reintentar búsquedas pendientes") { find(list) }
+            Text("Pega el enlace de Spotify para buscar hasta 100 canciones en YouTube. Podrás elegir cuáles guardar.")
+                .font(.subheadline).foregroundStyle(RQ.muted)
+            TextField("Enlace de Spotify", text: $input)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($focused).padding().background(RQ.card, in: .rect(cornerRadius: 8))
+                .submitLabel(.search).onSubmit { if source != nil && operation == nil { load() } }
+                .disabled(operation != nil)
+            if !input.isEmpty && source == nil { Text("Usa un enlace de open.spotify.com/playlist/…").font(.footnote) }
+            if let warning { Text(warning).font(.subheadline).foregroundStyle(RQ.warning) }
+            if operation != nil { ProgressView("Abriendo playlist…") }
+            else {
+                Button { load() } label: { Text("Ver playlist").frame(maxWidth: .infinity, minHeight: 34) }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).disabled(source == nil)
             }
-            Button("Guardar playlist") { save(list, songs) }.buttonStyle(.borderedProminent).tint(RQ.accent)
-                .disabled(songs.isEmpty || catalog.working)
         }
     }
 
-    private func uniqueSongs(_ list: SpotifyPlaylist) -> [Song] {
-        var seen = Set<String>()
-        return list.tracks.compactMap { matches[$0] }.filter { seen.insert($0.identity).inserted }
+    private func header(_ list: SpotifyPlaylist, _ review: SpotifyReview) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 14) {
+                Art(url: list.coverUrl, icon: "Music", pixels: 240, radius: 8, colorful: true).frame(width: 76, height: 76)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        SpotifyLogo(size: 16)
+                        Text("Playlist de Spotify").font(.caption.weight(.medium)).foregroundStyle(RQ.muted)
+                    }
+                    Text(list.name).font(.title2.bold()).lineLimit(2)
+                    Text(list.tracks.count == 1 ? "1 canción" : "\(list.tracks.count) canciones")
+                        .font(.subheadline).foregroundStyle(RQ.muted)
+                }
+            }
+            if operation == nil && !review.songs.isEmpty {
+                HStack {
+                    Text("Canciones").font(.headline)
+                    Spacer()
+                    Button(excluded.isEmpty ? "Deseleccionar todas" : "Seleccionar todas") {
+                        excluded = excluded.isEmpty ? Set(review.songs.map(\.identity)) : []
+                    }.font(.subheadline.weight(.medium)).foregroundStyle(RQ.trackAccent).frame(minHeight: 44)
+                }
+            }
+            Divider()
+        }
+    }
+
+    private func trackRow(_ track: SpotifyPlaylist.Track, index: Int, review: SpotifyReview) -> some View {
+        let song = review.rows[index]
+        let selected = song.map { !excluded.contains($0.identity) } ?? false
+        let state = review.duplicates.contains(index) ? "Repetida" : operation != nil && !saving ? "Buscando…" : "Sin coincidencia"
+        return Button {
+            guard let song else { return }
+            if selected { excluded.insert(song.identity) } else { excluded.remove(song.identity) }
+        } label: {
+            HStack(spacing: 12) {
+                Art(url: song?.cover_url).frame(width: 44, height: 44)
+                    .overlay {
+                        if song?.cover_url == nil {
+                            Text("\(index + 1)").font(.subheadline.monospacedDigit()).foregroundStyle(RQ.muted)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(RQ.card, in: .rect(cornerRadius: 4))
+                        }
+                    }
+                SongDetails(title: track.title, artist: track.artist, duration: track.durationMs.map { $0 / 1000 })
+                if song != nil { SelectionMark(selected: selected) }
+                else { Text(state).font(.caption).foregroundStyle(RQ.muted).fixedSize() }
+            }.padding(.horizontal, 6).padding(.vertical, 8).contentShape(Rectangle())
+        }.buttonStyle(PressStyle()).disabled(song == nil || operation != nil)
+            .accessibilityLabel(track.title).accessibilityValue(song == nil ? state : track.artist)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func footer(_ list: SpotifyPlaylist, _ review: SpotifyReview) -> some View {
+        let songs = review.chosen(excluding: excluded)
+        return VStack(spacing: 8) {
+            if let warning { Text(warning).font(.subheadline).foregroundStyle(RQ.warning) }
+            if saving { ProgressView("Guardando en tu biblioteca…") }
+            else if operation != nil {
+                ProgressView("Buscando en YouTube · \(completed)/\(list.tracks.count)", value: Double(completed), total: Double(list.tracks.count))
+            } else {
+                if review.missing > 0 {
+                    Button("Reintentar búsquedas pendientes (\(review.missing))") { find(list) }
+                        .font(.subheadline).foregroundStyle(RQ.trackAccent)
+                }
+                Button { save(list, songs) } label: {
+                    Text("Guardar playlist · \(songs.count)").font(.headline).frame(maxWidth: .infinity, minHeight: 34)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    .disabled(songs.isEmpty || catalog.working)
+                    .accessibilityLabel("Guardar playlist").accessibilityValue("\(songs.count) canciones")
+            }
+        }.padding(16).frame(maxWidth: .infinity).background(RQ.nav)
+            .overlay(alignment: .top) { RQ.border.frame(height: 1) }
     }
 
     private func load() {

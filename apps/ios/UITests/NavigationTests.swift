@@ -9,7 +9,7 @@ final class NavigationTests: XCTestCase {
     }
 
     @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false,
-                                   music: Bool = false) -> XCUIApplication {
+                                   music: Bool = false, scroll: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
@@ -18,9 +18,79 @@ final class NavigationTests: XCTestCase {
         if tv { app.launchArguments += ["-ritmiq-tv-test"] }
         if host { app.launchArguments += ["-ritmiq-host-test"] }
         if music { app.launchArguments += ["-ritmiq-music-test"] }
+        if scroll { app.launchArguments += ["-ritmiq-scroll-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testLongPlaylistAndBottomClearance() {
+        let app = launch(music: true, scroll: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        let spotify = app.buttons["Importar de Spotify"]
+        XCTAssertGreaterThan(spotify.frame.midX, app.buttons["Buscar en biblioteca"].frame.midX)
+        XCTAssertGreaterThanOrEqual(spotify.frame.height, 44)
+        capture("BibliotecaSpotify", app)
+        app.buttons["Recorrido"].tap()
+        let scroll = app.scrollViews.firstMatch
+        XCTAssertTrue(app.buttons["Seleccionar canciones"].waitForExistence(timeout: 5))
+        capture("ListaInicial", app)
+        app.buttons["Seleccionar canciones"].tap()
+        app.buttons["Seleccionar Pista 1"].tap()
+        app.buttons["Seleccionar Pista 3"].tap()
+        capture("Seleccion", app)
+        app.buttons["Salir de selección"].tap()
+        for _ in 0..<3 { scroll.swipeUp() }
+        let menu = app.buttons["Opciones de Pista 24"]
+        XCTAssertTrue(menu.isHittable)
+        XCTAssertFalse(app.buttons["mini.open"].exists)
+        XCTAssertLessThanOrEqual(menu.frame.maxY + 20, app.buttons["tab.Library"].frame.minY)
+        capture("FinSinMini", app)
+        app.buttons["Reproducir Pista 24"].tap()
+        XCTAssertTrue(app.buttons["mini.open"].waitForExistence(timeout: 4))
+        capture("AlAparecerMini", app)
+        XCTAssertTrue(menu.isHittable)
+        XCTAssertLessThanOrEqual(menu.frame.maxY + 20, app.buttons["mini.open"].frame.minY)
+        app.buttons["Pausar Pista 24"].tap()
+        XCTAssertEqual(app.buttons["mini.transport"].label, "Reproducir")
+        app.buttons["Añadir Pista 24 a Favoritas"].tap()
+        XCTAssertTrue(app.buttons["Quitar Pista 24 de Favoritas"].waitForExistence(timeout: 4))
+        capture("FinConMini", app)
+        app.buttons["Reanudar Pista 24"].tap()
+        XCTAssertEqual(app.buttons["mini.transport"].label, "Pausar")
+        menu.tap()
+        XCTAssertTrue(app.buttons["Añadir a la cola"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testSelectionKeepsOriginalOrderAndLastRowAccessible() {
+        let app = launch(scroll: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Settings"].tap()
+        app.buttons["Claro"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Recorrido"].tap()
+        app.buttons["Reproducir Pista 1"].tap()
+        app.buttons["Pausar Pista 1"].tap()
+        app.buttons["Seleccionar canciones"].tap()
+        app.buttons["Seleccionar Pista 3"].tap()
+        app.buttons["Seleccionar Pista 1"].tap()
+        for _ in 0..<3 { app.scrollViews.firstMatch.swipeUp() }
+        let last = app.buttons["Seleccionar Pista 24"]
+        XCTAssertTrue(last.isHittable)
+        XCTAssertLessThanOrEqual(last.frame.maxY + 12, app.buttons["Reproducir selección"].frame.minY)
+        last.tap()
+        capture("SeleccionFinal", app)
+        app.buttons["Reproducir selección"].tap()
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("Pista 1"))
+        app.buttons["mini.open"].tap()
+        app.buttons["Siguiente"].tap()
+        XCTAssertTrue(app.staticTexts["Pista 3"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Siguiente"].tap()
+        XCTAssertTrue(app.staticTexts["Pista 24"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Cerrar"].tap()
+        app.buttons["tab.Settings"].tap()
+        app.buttons["Oscuro"].tap()
     }
 
     @MainActor func testMusicImportAndArtistDemoOnly() {
@@ -28,14 +98,24 @@ final class NavigationTests: XCTestCase {
         app.buttons["Probar con tres pistas locales"].tap()
         app.buttons["tab.Library"].tap()
         app.buttons["Importar de Spotify"].tap()
+        capture("EnlaceSpotify", app)
         let field = app.textFields["Enlace de Spotify"]
         field.tap()
         field.typeText("spotify:playlist:0123456789abcdefghijAB")
         app.buttons["Ver playlist"].tap()
         XCTAssertTrue(app.buttons["Guardar playlist"].waitForExistence(timeout: 5))
+        app.buttons["Deseleccionar todas"].tap()
+        XCTAssertFalse(app.buttons["Guardar playlist"].isEnabled)
+        app.buttons["Seleccionar todas"].tap()
+        app.buttons["Prisma"].tap()
+        XCTAssertEqual(app.buttons["Guardar playlist"].value as? String, "2 canciones")
         capture("Spotify", app)
         app.buttons["Guardar playlist"].tap()
         XCTAssertTrue(app.buttons["Pulso verde"].waitForExistence(timeout: 5))
+        app.buttons["Pulso verde"].tap()
+        XCTAssertTrue(app.buttons["Opciones de Órbita"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Opciones de Prisma"].exists)
+        app.buttons["Volver"].tap()
         app.buttons["Artistas"].tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sesión local' AND label CONTAINS 'Artista'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Guardar discografía"].waitForExistence(timeout: 5))
@@ -301,7 +381,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Primer pulso"].waitForExistence(timeout: 5))
         capture("Biblioteca", app)
         app.buttons["Primer pulso"].tap()
-        XCTAssertTrue(app.buttons["Reproducir playlist"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["playlist.transport"].waitForExistence(timeout: 4))
         capture("Playlist", app)
         app.buttons["Volver"].tap()
         app.buttons["Artistas"].tap()

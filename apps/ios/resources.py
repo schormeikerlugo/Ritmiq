@@ -25,6 +25,14 @@ logo.mkdir(exist_ok=True)
     {"filename": "Icon.png", "platform": "ios", "idiom": "universal", "size": "1024x1024"}
 ]}))
 
+spotify = assets / "SpotifyLogo.imageset"
+spotify.mkdir(exist_ok=True)
+(spotify / "spotify.svg").write_bytes((root / "Spotify.svg").read_bytes())
+(spotify / "Contents.json").write_text(json.dumps({
+    "info": info, "images": [{"filename": "spotify.svg", "idiom": "universal"}],
+    "properties": {"preserves-vector-representation": True, "template-rendering-intent": "original"}
+}))
+
 lucide = json.loads((root / "lucide.json").read_text())
 (resources / "Lucide-LICENSE.txt").write_text(lucide["license"])
 for name, svg in lucide["svg"].items():

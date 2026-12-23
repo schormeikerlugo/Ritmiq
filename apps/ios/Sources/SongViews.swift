@@ -16,40 +16,122 @@ struct Caption: View {
     }
 }
 
+struct SongDetails: View {
+    let title: String
+    let artist: String?
+    let duration: Double?
+    var active = false
+    var downloaded = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 13
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: titleSize, weight: .medium))
+                .foregroundStyle(active ? RQ.trackAccent : RQ.text)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 5) {
+                if downloaded { Icon("CircleCheck", 14).foregroundStyle(RQ.success) }
+                Text(artist ?? "Artista desconocido").lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                if let duration, duration > 0, !typeSize.isAccessibilitySize {
+                    Text("· \(time(duration))").monospacedDigit().fixedSize()
+                }
+            }.font(.system(size: subtitleSize)).foregroundStyle(RQ.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct SelectionMark: View {
+    let selected: Bool
+    var body: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 22)).foregroundStyle(selected ? RQ.trackAccent : RQ.muted)
+            .frame(width: 32, height: 44).accessibilityHidden(true)
+    }
+}
+
 struct SongRows: View {
     let songs: [Song]
-    @EnvironmentObject private var player: Player
-    @EnvironmentObject private var downloads: Downloads
+    var selection: Binding<Set<String>>? = nil
     var body: some View {
         if songs.isEmpty {
             Text("Sin canciones").font(.subheadline).foregroundStyle(RQ.muted).padding(.vertical, 16)
         }
         ForEach(songs.indices, id: \.self) { offset in
-            let song = songs[offset]
-            let active = player.queue.current?.identity == song.identity
-            HStack(spacing: 0) {
-                Button { player.start(songs, at: offset) } label: {
-                    HStack(spacing: 12) {
-                        Art(url: song.cover_url).frame(width: 44, height: 44)
-                        Caption(song: song).foregroundStyle(active ? RQ.accent : RQ.text)
-                        Spacer(minLength: 0)
-                        if downloads.contains(song) {
-                            Icon("CircleCheck", 16).foregroundStyle(RQ.success).accessibilityHidden(false)
-                                .accessibilityLabel("Descargada")
+            SongRow(song: songs[offset], selection: selection, songs: songs, offset: offset)
+                .id(songs[offset].identity)
+                .listRowBackground(RQ.base).listRowSeparator(.hidden)
+                .listRowInsets(.init(top: 2, leading: 12, bottom: 2, trailing: 12))
+        }
+    }
+}
+
+private struct SongRow: View {
+    @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var downloads: Downloads
+    let song: Song
+    let selection: Binding<Set<String>>?
+    let songs: [Song]
+    let offset: Int
+    private var active: Bool { player.queue.current?.identity == song.identity }
+    private var selected: Bool { selection?.wrappedValue.contains(song.identity) == true }
+    private var action: String {
+        if selection != nil { return selected ? "Deseleccionar" : "Seleccionar" }
+        if player.jam?.following == true { return "Ver Jam" }
+        if active { return player.playing ? "Pausar" : "Reanudar" }
+        return "Reproducir"
+    }
+
+    private func tap() {
+        if let selection {
+            if selected { selection.wrappedValue.remove(song.identity) }
+            else { selection.wrappedValue.insert(song.identity) }
+        } else if active && player.jam?.following != true {
+            player.toggle()
+        } else {
+            player.start(songs, at: offset)
+        }
+    }
+
+    var body: some View {
+        let favorite = catalog.library.isFavorite(song)
+        let offline = downloads.contains(song)
+        HStack(spacing: 0) {
+            Button(action: tap) {
+                HStack(spacing: 12) {
+                    Art(url: song.cover_url).frame(width: 44, height: 44)
+                        .overlay {
+                            if active && selection == nil {
+                                RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.54))
+                                if player.buffering { ProgressView().tint(.white) }
+                                else {
+                                    Icon(player.playing ? "Pause" : "Play", 18, filled: true).foregroundStyle(.white)
+                                }
+                            }
                         }
-                        if active {
-                            Image(systemName: "waveform").foregroundStyle(RQ.accent)
-                        } else if let value = song.duration_seconds {
-                            Text(time(value)).font(.caption.monospacedDigit()).foregroundStyle(RQ.muted)
-                        }
-                    }.contentShape(Rectangle())
-                }.buttonStyle(PressStyle())
+                    SongDetails(title: song.title, artist: song.artist, duration: song.duration_seconds,
+                                active: selection == nil && active, downloaded: offline)
+                    if selection != nil { SelectionMark(selected: selected) }
+                }.padding(.vertical, 8).frame(minHeight: 60).contentShape(Rectangle())
+            }.buttonStyle(PressStyle())
+                .accessibilityLabel("\(action) \(song.title)")
+                .accessibilityValue([song.artist, song.duration_seconds.map(time), offline ? "Descargada" : nil]
+                    .compactMap { $0 }.joined(separator: ", "))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            if selection == nil {
+                Button { catalog.toggleFavorite(song) } label: {
+                    Icon("Heart", 19, filled: favorite).foregroundStyle(favorite ? RQ.trackAccent : RQ.muted)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.disabled(catalog.working).buttonStyle(PressStyle())
+                    .accessibilityLabel(favorite ? "Quitar \(song.title) de Favoritas" : "Añadir \(song.title) a Favoritas")
                 SongMenu(song: song)
             }
-            .padding(.leading, 4).frame(minHeight: 62)
-            .background(active ? RQ.accent.opacity(0.15) : Color.clear, in: .rect(cornerRadius: 8))
-            .listRowBackground(RQ.base).listRowSeparator(.hidden)
         }
+        .padding(.leading, 8).padding(.trailing, selection == nil ? 0 : 6)
+        .background((selection == nil ? active : selected) ? RQ.accent.opacity(0.15) : Color.clear,
+                    in: .rect(cornerRadius: 8))
     }
 }
 
@@ -106,7 +188,7 @@ struct SongMenu: View {
                 }
             }
         } label: {
-            Icon("MoreHorizontal", 22).frame(width: 44, height: 44).contentShape(Rectangle())
+            Icon("MoreHorizontal", 20).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Opciones de \(song.title)").menuStyle(.borderlessButton)
         .newPlaylist(isPresented: $creating, song: song)

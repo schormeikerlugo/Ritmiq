@@ -31,9 +31,7 @@ struct MusicTabs: View {
     @State private var search = ""
     let signOut: () -> Void
 
-    var body: some View {
-        let activity = PresenceUpdate(allowed: phase == .active ? catalog.profile?.show_activity : false,
-            playing: player.playing && !player.controllingTV, buffering: player.buffering, song: player.queue.current)
+    private var screens: some View {
         NavigationStack(path: $path) {
             Group {
                 switch tab {
@@ -61,7 +59,15 @@ struct MusicTabs: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+    }
+
+    var body: some View {
+        let activity = PresenceUpdate(allowed: phase == .active ? catalog.profile?.show_activity : false,
+            playing: player.playing && !player.controllingTV, buffering: player.buffering, song: player.queue.current)
+        // Give every destination its own viewport. The bar takes its actual
+        // height (tabs alone, or tabs + player), including after a queue change.
+        VStack(spacing: 0) {
+            screens.frame(maxWidth: .infinity, maxHeight: .infinity)
             VStack(spacing: 6) {
                 MiniPlayer(expanded: $expanded)
                 HStack(spacing: 0) {
@@ -96,7 +102,7 @@ struct MusicTabs: View {
                 .padding(.horizontal, 8)
                 .background(RQ.nav.ignoresSafeArea(edges: .bottom))
                 .overlay(alignment: .top) { RQ.border.frame(height: 1) }
-            }
+            }.padding(.top, 12).fixedSize(horizontal: false, vertical: true)
         }
         .overlay(alignment: .top) { if !expanded { SocialBanner() } }
         .overlay {

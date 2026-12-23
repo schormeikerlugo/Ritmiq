@@ -23,6 +23,7 @@ enum RQ {
     static let subtle = Color(rgb: 0x6e6e7a, light: 0x8a8a92)
     static let accent = Color(rgb: 0x7c5cff)
     static let hover = Color(rgb: 0x9277ff)
+    static let trackAccent = Color(rgb: 0xa18aff, light: 0x5634cf)
     static let danger = Color(rgb: 0xff5d6c)
     static let success = Color(rgb: 0x3ddc97)
     static let warning = Color(rgb: 0xffb547)

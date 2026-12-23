@@ -95,6 +95,18 @@ private struct RootView: View {
     private func open(_ library: Library, _ owner: String) {
         failure = nil
         Downloads.shared.activate(owner)
+        #if targetEnvironment(simulator)
+        if owner == "demo", ProcessInfo.processInfo.arguments.contains("-ritmiq-scroll-test") {
+            let tracks = (1...24).map { i in
+                Song(id: "local\(i)", title: i == 2 ? "La canción con un nombre largo para comprobar el espacio disponible" : "Pista \(i)",
+                     artist: "Ritmiq", cover_url: nil, yt_id: nil, duration_seconds: 16, demoFile: "demo\(i % 3)")
+            }
+            let list = Playlist(id: "test", name: "Recorrido", cover_url: nil, is_favorites: false,
+                playlist_tracks: tracks.enumerated().map { .init(track_id: $0.element.id, position: $0.offset) })
+            catalog = Catalog(Library(songs: tracks, playlists: [list]), owner: owner, client: player.client)
+            return
+        }
+        #endif
         player.restore(library, owner: owner)
         catalog = Catalog(library, owner: owner, client: player.client)
         if let catalog { PushRegistration.shared.restore(catalog) }

@@ -40,7 +40,7 @@ struct ArtistScreen: View {
                     if let result { Text(result).font(.footnote).foregroundStyle(RQ.muted) }
                     if !top.isEmpty {
                         SectionTitle(title: "Populares")
-                        SongRows(songs: top)
+                        LazyVStack(spacing: 4) { SongRows(songs: top) }
                     }
                     if let profile, !profile.albums.isEmpty { albums(profile) }
                     if let bio = profile?.bio, !bio.isEmpty {
@@ -50,7 +50,7 @@ struct ArtistScreen: View {
                     }
                     if !local.isEmpty {
                         SectionTitle(title: "En tu biblioteca")
-                        SongRows(songs: local)
+                        LazyVStack(spacing: 4) { SongRows(songs: local) }
                     } else if top.isEmpty && profile?.albums.isEmpty == true {
                         Text("No hay canciones disponibles para este artista.").foregroundStyle(RQ.muted)
                     }
@@ -163,11 +163,11 @@ struct AlbumScreen: View {
                         }.disabled(catalog.working || saved)
                     }.disabled(songs.isEmpty)
                     if saveFailed { Text("No se pudo guardar el álbum. Inténtalo otra vez.").foregroundStyle(RQ.warning) }
-                    SongRows(songs: songs)
+                    LazyVStack(spacing: 4) { SongRows(songs: songs) }
                 } else if failed {
                     Button("Reintentar carga del álbum", systemImage: "arrow.clockwise") { retry += 1 }
                 } else { ProgressView("Buscando canciones…") }
-            }.padding(16)
+            }.padding(16).padding(.bottom, 8)
         }.musicBackground().navigationBarTitleDisplayMode(.inline)
             .task(id: retry) {
                 failed = false

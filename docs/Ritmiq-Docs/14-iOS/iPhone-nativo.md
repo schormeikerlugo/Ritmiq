@@ -23,7 +23,7 @@ open Ritmiq.xcodeproj
 
 El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila para simulador y dispositivo. Repetir tras editar Rust, `project.yml` o configuración. Elegir el equipo de firma en Xcode o definir `RITMIQ_TEAM` antes de generar el proyecto. La aplicación `org.ritmiq.ios` y la extensión WidgetKit `org.ritmiq.ios.jam` requieren perfiles de desarrollo independientes del mismo equipo.
 
-`resources.py` usa `packages/ui/src/assets/logotipo.png` y `lucide.json` para generar los recursos de Xcode y la licencia de Lucide. Para renovar los iconos ejecutar `node export-icons.mjs` desde `apps/ios` con las dependencias de `packages/ui` instaladas, guardar el JSON en Git y repetir la preparación. El binario usa imágenes vectoriales, sin dependencias de JavaScript en ejecución.
+`resources.py` usa `packages/ui/src/assets/logotipo.png`, `Spotify.svg` y `lucide.json` para generar los recursos de Xcode y la licencia de Lucide. Para renovar los iconos ejecutar `node export-icons.mjs` desde `apps/ios` con las dependencias de `packages/ui` instaladas, guardar el JSON y el SVG en Git y repetir la preparación. El SVG de Spotify conserva el trazado y color originales de `SpotifyIcon.jsx`. El binario usa imágenes vectoriales, sin dependencias de JavaScript en ejecución.
 
 `resources.py` usa `.env.production` de la raíz, `apps/ios/.env` o variables de entorno, en ese orden de prioridad creciente. Solo empaqueta `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` y `VITE_SERVER_URL`. Usar endpoints HTTPS y únicamente la clave pública. Sin configuración, queda disponible la sesión local. `Generated/` y el proyecto Xcode están excluidos de Git.
 
@@ -43,11 +43,19 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `Player.swift`: una instancia de `AVPlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
 
+## Biblioteca y listas de canciones
+
+En Biblioteca, la lupa y el icono verde de Spotify permanecen en la cabecera. El botón **+** de la fila de ordenación crea una playlist. En cada canción, el corazón permite cambiar Favoritas y **…** abre el resto de acciones. Tocar la pista activa pausa o reanuda sin reconstruir la cola; en una Jam sincronizada el invitado conserva el acceso a la sala.
+
+En una playlist, el icono de lista con marcas permite seleccionar varias canciones. La barra inferior ofrece reproducción y cola locales, y descarga de pistas pendientes. El orden de reproducción sigue el de la playlist filtrada. Al desplazarse, la cabecera compacta mantiene el título y el acceso a selección. `MusicTabs` reserva la altura efectiva de las pestañas y el minirreproductor, con 12 puntos de separación adicionales y margen al final de las listas.
+
+`testLongPlaylistAndBottomClearance` y `testSelectionKeepsOriginalOrderAndLastRowAccessible` comprueban con 24 pistas locales la posición y el acceso a la última fila sin reproductor, cuando aparece y durante la selección múltiple en tema claro.
+
 ## Spotify y álbumes
 
-En **Biblioteca → Playlists → Importar de Spotify**, pegar un enlace público de `open.spotify.com/playlist/…` o una URI `spotify:playlist:…`. El iPhone envía al servidor el enlace sin parámetros de seguimiento. El servicio `/spotify/playlist` lee la vista pública (hasta 100 canciones). Las playlists privadas requieren una futura integración OAuth.
+En **Biblioteca → icono de Spotify**, pegar un enlace público de `open.spotify.com/playlist/…` o una URI `spotify:playlist:…`. El iPhone envía al servidor el enlace sin parámetros de seguimiento. El servicio `/spotify/playlist` lee la vista pública (hasta 100 canciones). Las playlists privadas requieren una futura integración OAuth.
 
-La vista previa busca hasta dos canciones simultáneamente mediante `/yt/search`. Se priorizan canales Topic y se conservan los nombres de Spotify para pistas nuevas. Las coincidencias son aproximadas. Es posible cancelar la búsqueda, reintentar las pendientes o guardar las encontradas sin duplicar vídeos. Solo **Guardar playlist** inicia las escrituras. Si se interrumpen, pueden quedar canciones guardadas; al reintentar en ese iPhone se reutiliza el identificador de la copia pendiente.
+La vista previa busca hasta dos canciones simultáneamente mediante `/yt/search`. Se priorizan canales Topic y se conservan los nombres de Spotify para pistas nuevas. Las coincidencias son aproximadas. Se puede cancelar la búsqueda, reintentar las pendientes y desmarcar canciones antes de guardar. La barra fija cuenta las pistas elegidas sin repetir vídeos. Solo **Guardar playlist** inicia las escrituras. Si se interrumpen, pueden quedar canciones guardadas; al reintentar en ese iPhone se reutiliza el identificador de la copia pendiente.
 
 En **Artistas**, abrir un álbum para escucharlo o guardarlo como playlist. **Guardar discografía** pide confirmación y procesa en serie los álbumes disponibles. Se omiten playlists con el mismo nombre «Artista – Álbum». Salir del perfil cancela la operación pendiente y conserva los álbumes guardados.
 
@@ -128,6 +136,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.7.1, icono de Spotify de la PWA, selección de canciones, Favoritas en cada fila y espacio reservado para los controles inferiores.
 - 2026-12-23: versión 1.7.0, importación pública de Spotify, artistas y discografía, recomendaciones híbridas, mejoras de rendimiento y preparación de APNs.
 - 2026-12-23: versión 1.6.0, transferencia de control, expulsión, cambio de código y orden de la cola compartida.
 - 2026-12-23: versión 1.5.2, mando interactivo de Jam en la pantalla bloqueada mediante ActivityKit, WidgetKit y App Intents.

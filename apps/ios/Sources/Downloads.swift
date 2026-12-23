@@ -253,5 +253,6 @@ struct DownloadScreen: View {
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden).background(RQ.base)
+        .contentMargins(.bottom, 24, for: .scrollContent)
     }
 }

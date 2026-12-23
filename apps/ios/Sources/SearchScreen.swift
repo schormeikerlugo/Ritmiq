@@ -99,11 +99,11 @@ struct SearchScreen: View {
             if searching { ProgressView("Buscando…") }
             if tracks && !local.isEmpty {
                 SectionTitle(title: "En tu biblioteca")
-                SongRows(songs: local)
+                LazyVStack(spacing: 4) { SongRows(songs: local) }
             }
             if tracks && !remote.isEmpty {
                 SectionTitle(title: "Canciones")
-                SongRows(songs: remote)
+                LazyVStack(spacing: 4) { SongRows(songs: remote) }
             }
             if people && !artists.isEmpty {
                 SectionTitle(title: "Artistas")

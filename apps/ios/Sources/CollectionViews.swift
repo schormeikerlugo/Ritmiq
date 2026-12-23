@@ -9,6 +9,13 @@ struct LibraryView: View {
     @State private var searching = false
     @State private var query = ""
     @State private var alphabetical = false
+    @FocusState private var searchFocused: Bool
+    private var canImport: Bool {
+        #if targetEnvironment(simulator)
+        if catalog.demo { return ProcessInfo.processInfo.arguments.contains("-ritmiq-music-test") }
+        #endif
+        return !catalog.demo
+    }
     var body: some View {
         let library = catalog.library
         let playlists = library.playlists.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
@@ -19,17 +26,25 @@ struct LibraryView: View {
                     Button(action: account) {
                         Avatar(name: catalog.name, url: catalog.profile?.avatar_url, size: 36)
                     }.accessibilityLabel("Cuenta")
-                    Text("Tu biblioteca").font(.system(size: 18, weight: .bold)).lineLimit(1)
+                    Text("Tu biblioteca").font(.system(size: 18, weight: .bold)).lineLimit(1).minimumScaleFactor(0.85)
                     Spacer(minLength: 0)
-                    Button {
-                        searching.toggle()
-                        if !searching { query = "" }
-                    } label: { Icon(searching ? "X" : "Search").frame(width: 36, height: 44) }
-                        .accessibilityLabel("Buscar en biblioteca")
-                    Button { creating = true } label: { Icon("Plus", 24).frame(width: 36, height: 44) }
-                        .accessibilityLabel("Nueva playlist").disabled(catalog.working)
+                    HStack(spacing: 0) {
+                        Button {
+                            searching.toggle()
+                            if !searching { query = "" }
+                        } label: { Icon(searching ? "X" : "Search").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                            .accessibilityLabel(searching ? "Cerrar búsqueda" : "Buscar en biblioteca")
+                        if canImport {
+                            Button { spotify = true } label: {
+                                SpotifyLogo(size: 22).frame(width: 44, height: 44).contentShape(Rectangle())
+                            }.accessibilityLabel("Importar de Spotify")
+                        }
+                    }
                 }
-                if searching { SearchBox(text: $query, prompt: "Buscar en tu biblioteca") }
+                if searching {
+                    SearchBox(text: $query, prompt: "Buscar en tu biblioteca").focused($searchFocused)
+                        .onAppear { searchFocused = true }
+                }
                 FilterChips(labels: ["Playlists", "Artistas", "Descargados"], selected: $filter)
             }.padding(.horizontal, 12).padding(.top, 28).padding(.bottom, 8)
             if filter == "Descargados" {
@@ -38,14 +53,22 @@ struct LibraryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         HStack {
-                            Button { alphabetical.toggle() } label: {
-                                Label(alphabetical ? "Orden alfabético" : "Recientes", systemImage: "arrow.up.arrow.down")
-                                    .foregroundStyle(RQ.muted)
-                            }
+                            Menu {
+                                Picker("Ordenar por", selection: $alphabetical) {
+                                    Text("Recientes").tag(false)
+                                    Text("Orden alfabético").tag(true)
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Icon("ChevronDown", 14)
+                                    Text(alphabetical ? "Orden alfabético" : "Recientes")
+                                }.foregroundStyle(RQ.muted).frame(minHeight: 44).contentShape(Rectangle())
+                            }.accessibilityLabel("Ordenar por").accessibilityValue(alphabetical ? "Orden alfabético" : "Recientes")
                             Spacer()
-                            if filter == "Playlists" && (!catalog.demo || ProcessInfo.processInfo.arguments.contains("-ritmiq-music-test")) {
-                                Button("Importar de Spotify", systemImage: "arrow.down.circle") { spotify = true }
-                                    .foregroundStyle(RQ.hover)
+                            if filter == "Playlists" {
+                                Button { creating = true } label: {
+                                    Icon("Plus", 22).frame(width: 44, height: 44).contentShape(Rectangle())
+                                }.accessibilityLabel("Nueva playlist").disabled(catalog.working)
                             }
                         }.font(.system(size: 13)).frame(minHeight: 48)
                         Divider()
@@ -53,8 +76,14 @@ struct LibraryView: View {
                             ForEach(alphabetical ? playlists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : playlists) {
                                 PlaylistRow(list: $0)
                             }
-                            if playlists.isEmpty && query.isEmpty {
-                                Button("Nueva playlist", systemImage: "plus") { creating = true }.padding(.vertical, 16)
+                            if playlists.isEmpty && query.isEmpty && canImport {
+                                VStack(spacing: 12) {
+                                    SpotifyLogo(size: 64)
+                                    Text("Empieza tu biblioteca").font(.title2.bold())
+                                    Text("Importa una playlist pública de Spotify o crea una con el botón +.")
+                                        .foregroundStyle(RQ.muted).multilineTextAlignment(.center)
+                                    Button("Importar playlist") { spotify = true }.buttonStyle(.borderedProminent)
+                                }.frame(maxWidth: .infinity).padding(24).background(RQ.nav, in: .rect(cornerRadius: 12)).padding(.top)
                             }
                             if !query.isEmpty { SongRows(songs: library.songs.filter { $0.matches(query) }) }
                         } else {
@@ -65,11 +94,19 @@ struct LibraryView: View {
                             ForEach(sorted, id: \.self) { ArtistRow(artist: $0) }
                             if sorted.isEmpty { Text("Sin artistas").foregroundStyle(RQ.muted).padding(.vertical) }
                         }
-                    }.padding(.horizontal, 16).padding(.bottom)
-                }.refreshable { await catalog.refresh() }
+                    }.padding(.horizontal, 16).padding(.bottom, 24)
+                }.scrollDismissesKeyboard(.interactively).refreshable { await catalog.refresh() }
             }
         }.buttonStyle(PressStyle()).musicBackground().newPlaylist(isPresented: $creating)
             .sheet(isPresented: $spotify) { SpotifyImportView() }
+    }
+}
+
+struct SpotifyLogo: View {
+    let size: CGFloat
+    var body: some View {
+        Image("SpotifyLogo").renderingMode(.original).resizable().scaledToFit()
+            .frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 
@@ -119,6 +156,9 @@ struct PlaylistView: View {
     @State private var query = ""
     @State private var color: Color?
     @State private var sharing = false
+    @State private var selecting = false
+    @State private var selection = Set<String>()
+    @State private var compactHeader = false
     let playlist: Playlist
     let songs: [Song]
 
@@ -127,12 +167,30 @@ struct PlaylistView: View {
         let cover = playlist.cover_url ?? songs.first?.cover_url
         let downloadable = songs.filter { $0.yt_id != nil }
         let pending = downloadable.filter { !downloads.contains($0) && !downloads.pending($0) }
+        let currentList = player.queue.current != nil && player.queue.songs.elementsEqual(visible, by: { $0.identity == $1.identity })
+            && player.jam?.following != true && !player.controllingTV
+        ScrollViewReader { reader in
+            playlistScroll(visible, downloadable: downloadable, pending: pending, currentList: currentList, cover: cover)
+                .onChange(of: player.queue.current?.identity) { previous, current in
+                    // The first play adds the mini player and shortens the viewport.
+                    if previous == nil, let current, current == visible.last?.identity {
+                        reader.scrollTo("playlist.end", anchor: .bottom)
+                    }
+                }
+        }
+    }
+
+    private func playlistScroll(_ visible: [Song], downloadable: [Song], pending: [Song],
+                                currentList: Bool, cover: String?) -> some View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 Art(url: cover, icon: playlist.is_favorites ? "Heart" : "Music", pixels: 720, radius: 8, colorful: !playlist.is_favorites)
                     .frame(width: 180, height: 180).shadow(color: .black.opacity(0.35), radius: 16, y: 8).padding(.top, 32)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        geometry.frame(in: .named("playlist.viewport")).maxY < 64
+                    } action: { compactHeader = $0 }
                 Text(playlist.name).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center)
-                Text("\(songs.count) canciones · \(time(songs.reduce(0) { $0 + ($1.duration_seconds ?? 0) }))")
+                Text("\(songs.count) \(songs.count == 1 ? "canción" : "canciones") · \(time(songs.reduce(0) { $0 + ($1.duration_seconds ?? 0) }))")
                     .font(.subheadline).foregroundStyle(RQ.muted)
                 HStack(spacing: 4) {
                     if !catalog.demo && !downloadable.isEmpty {
@@ -144,6 +202,13 @@ struct PlaylistView: View {
                     Button { player.shuffle() } label: {
                         Icon("Shuffle", 22).foregroundStyle(player.queue.shuffled ? RQ.accent : RQ.text).frame(width: 44, height: 44)
                     }.accessibilityLabel("Aleatorio")
+                    Button {
+                        selection.removeAll()
+                        selecting = true
+                    } label: {
+                        Icon("ListChecks", 22).foregroundStyle(selecting ? RQ.trackAccent : RQ.text)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Seleccionar canciones").disabled(visible.isEmpty)
                     Menu {
                         if catalog.socialAvailable && (!downloadable.isEmpty || catalog.demo && !songs.isEmpty) {
                             Button("Compartir con amigos", systemImage: "paperplane") { sharing = true }
@@ -154,23 +219,95 @@ struct PlaylistView: View {
                         }.disabled(!visible.contains { catalog.demo || downloads.contains($0) })
                     } label: { Icon("MoreHorizontal", 22).frame(width: 44, height: 44) }.accessibilityLabel("Opciones de playlist")
                     Spacer()
-                    Button { player.start(visible, at: player.queue.shuffled ? visible.indices.randomElement() ?? 0 : 0) } label: {
-                        Icon("Play", 24, filled: true).foregroundStyle(.white).frame(width: 56, height: 56).background(RQ.accent, in: Circle())
-                    }.disabled(visible.isEmpty).accessibilityLabel("Reproducir playlist")
-                }.buttonStyle(PressStyle())
-                SearchBox(text: $query, prompt: "Buscar en esta playlist")
-                SongRows(songs: visible)
-            }.padding(.horizontal, 16).padding(.bottom, 24)
+                    Button {
+                        if currentList { player.toggle() }
+                        else { player.start(visible, at: player.queue.shuffled ? visible.indices.randomElement() ?? 0 : 0) }
+                    } label: {
+                        Icon(currentList && player.playing ? "Pause" : "Play", 24, filled: true)
+                            .foregroundStyle(.white).frame(width: 56, height: 56).background(RQ.accent, in: Circle())
+                    }.disabled(visible.isEmpty)
+                        .accessibilityLabel(currentList ? (player.playing ? "Pausar playlist" : "Reanudar playlist") : "Reproducir playlist")
+                        .accessibilityIdentifier("playlist.transport")
+                }.buttonStyle(PressStyle()).disabled(selecting)
+                SearchBox(text: $query, prompt: "Buscar en esta playlist").disabled(selecting)
+                if visible.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
+                else { LazyVStack(spacing: 4) { SongRows(songs: visible, selection: selecting ? $selection : nil) } }
+                Color.clear.frame(height: 12).id("playlist.end").accessibilityHidden(true)
+            }.padding(.horizontal, 16)
+        }
+        .coordinateSpace(name: "playlist.viewport")
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if selecting { selectionBar(visible) }
         }
         .overlay(alignment: .topLeading) {
-            Button { dismiss() } label: {
-                Icon("ArrowLeft").foregroundStyle(.white).frame(width: 44, height: 44).background(.black.opacity(0.35), in: Circle())
-            }.padding(12).accessibilityLabel("Volver")
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Icon("ArrowLeft").foregroundStyle(.white).frame(width: 44, height: 44)
+                        .background(.black.opacity(0.5), in: Circle())
+                }.accessibilityLabel("Volver")
+                if compactHeader {
+                    Text(playlist.name).font(.headline).lineLimit(1).foregroundStyle(RQ.text)
+                    Spacer(minLength: 0)
+                    Button { selecting.toggle(); selection.removeAll() } label: {
+                        Icon(selecting ? "X" : "ListChecks", 22).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }.foregroundStyle(RQ.text).disabled(visible.isEmpty && !selecting)
+                        .accessibilityLabel(selecting ? "Cancelar selección" : "Seleccionar canciones")
+                }
+            }.padding(.horizontal, 12).padding(.vertical, compactHeader ? 6 : 12)
+                .background { if compactHeader { RQ.nav.ignoresSafeArea(edges: .top) } }
         }
         .background(LinearGradient(colors: [color ?? RQ.accent.opacity(0.38), RQ.base], startPoint: .top,
                                    endPoint: .init(x: 0.5, y: 0.55)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: cover) { color = await Artwork.shared.dominant(cover) }
         .sheet(isPresented: $sharing) { ShareMusicSheet(music: .init(playlist: playlist, songs: songs)) }
+    }
+
+    private func finishSelection() {
+        selecting = false
+        selection.removeAll()
+    }
+
+    private func selectionBar(_ visible: [Song]) -> some View {
+        let chosen = visible.filter { selection.contains($0.identity) }
+        let all = !visible.isEmpty && chosen.count == visible.count
+        let pending = chosen.filter { $0.yt_id != nil && !downloads.contains($0) && !downloads.pending($0) }
+        let canQueue = !player.controllingTV && player.jam?.following != true
+        return HStack(spacing: 0) {
+            Button {
+                selection = all ? [] : Set(visible.map(\.identity))
+            } label: {
+                HStack(spacing: 4) {
+                    SelectionMark(selected: all)
+                    Text("\(chosen.count)/\(visible.count)").font(.subheadline.monospacedDigit().bold())
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityLabel(all ? "Deseleccionar todas" : "Seleccionar todas")
+                .accessibilityValue("\(chosen.count) de \(visible.count)")
+            Spacer(minLength: 0)
+            if canQueue {
+                Button {
+                    player.start(chosen, at: 0)
+                    finishSelection()
+                } label: { Icon("Play", 19, filled: true).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Reproducir selección").disabled(chosen.isEmpty)
+                Button {
+                    player.append(chosen)
+                    finishSelection()
+                } label: { Icon("ListPlus", 22).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Añadir selección a la cola").disabled(chosen.isEmpty)
+            }
+            if !catalog.demo {
+                Button {
+                    downloads.start(pending, client: catalog.client)
+                    finishSelection()
+                } label: { Icon("ArrowDownToLine", 21).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Descargar selección").disabled(pending.isEmpty)
+            }
+            Button(action: finishSelection) {
+                Icon("X", 20).frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Salir de selección")
+        }.buttonStyle(.plain).padding(.horizontal, 12).padding(.vertical, 4)
+            .background(RQ.nav).overlay(alignment: .top) { RQ.border.frame(height: 1) }
     }
 }

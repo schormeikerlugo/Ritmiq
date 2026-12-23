@@ -2,6 +2,20 @@ import XCTest
 @testable import Ritmiq
 
 final class DiscoveryTests: XCTestCase {
+    func testImportSelectionPreservesOrderAndSkipsMissingAndDuplicateVideos() {
+        let tracks = ["Aurora", "Prisma", "Otra versión", "Falta", "Órbita"].map {
+            SpotifyPlaylist.Track(title: $0, artist: "Ritmiq", durationMs: 16000)
+        }
+        let songs = Library.demo.songs
+        let list = SpotifyPlaylist(name: "Pulso", coverUrl: nil, tracks: tracks)
+        let review = SpotifyReview(list, matches: [tracks[0]: songs[0], tracks[1]: songs[1],
+            tracks[2]: songs[0], tracks[4]: songs[2]])
+        XCTAssertEqual(review.missing, 1)
+        XCTAssertEqual(review.duplicates, [2])
+        XCTAssertEqual(review.chosen(excluding: [songs[1].identity]).map(\.title), ["Aurora", "Órbita"])
+        XCTAssertTrue(review.chosen(excluding: Set(songs.map(\.identity))).isEmpty)
+    }
+
     func testCanonicalSpotifyLinksDiscardTrackingAndRejectOtherHosts() throws {
         let id = "0123456789abcdefghijAB"
         let source = try XCTUnwrap(SpotifySource(" https://open.spotify.com/intl-es/playlist/\(id)?si=tracking#foo "))
