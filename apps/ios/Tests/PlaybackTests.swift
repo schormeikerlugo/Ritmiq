@@ -24,7 +24,7 @@ final class PlaybackTests: XCTestCase {
         XCTAssertEqual(restored.index, 0)
     }
 
-    @MainActor func testDemoAudioIsLocal() throws {
+    @MainActor func testDemoAudioIsLocal() async throws {
         let client = Client()
         for song in Library.demo.songs {
             let url = try XCTUnwrap(client.source(song))

@@ -1,6 +1,4 @@
-import AVFoundation
-import MediaPlayer
-import SwiftUI
+import Foundation
 
 struct PlaybackQueue {
     private(set) var songs: [Song] = []
@@ -56,6 +54,11 @@ struct PlaybackQueue {
         return true
     }
 }
+
+#if os(iOS)
+import AVFoundation
+import MediaPlayer
+import SwiftUI
 
 @MainActor
 final class PlaybackProgress: ObservableObject {
@@ -282,3 +285,4 @@ final class Player: ObservableObject {
         })
     }
 }
+#endif

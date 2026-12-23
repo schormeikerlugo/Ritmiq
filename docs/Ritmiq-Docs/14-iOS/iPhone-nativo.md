@@ -34,7 +34,9 @@ El proyecto generado requiere iOS 17. El script compila para simulador y disposi
 
 ## Verificación
 
-`cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS. En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. La sesión local no equivale a descargas de la biblioteca.
+`cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
+
+En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. La sesión local no equivale a descargas de la biblioteca.
 
 ## Notas / Changelog
 - 2026-12-22: primera integración nativa. Pendientes las descargas persistentes, edición, registro, Amigos y Jam.

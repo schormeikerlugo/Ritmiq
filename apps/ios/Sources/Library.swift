@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 struct Song: Codable, Identifiable, Hashable {
     let id: String
@@ -57,6 +56,9 @@ enum ClientError: String, LocalizedError {
     case connection = "No pudimos conectar con Ritmiq. Revisa la conexión e inténtalo de nuevo."
     var errorDescription: String? { rawValue }
 }
+
+#if os(iOS)
+import Security
 
 private enum Keychain {
     static let query: [String: Any] = [
@@ -189,3 +191,4 @@ final class Client {
         Keychain.clear()
     }
 }
+#endif
