@@ -105,6 +105,8 @@ final class Player: ObservableObject {
     weak var streaks: StreakStore?
     weak var jam: JamStore?
     private var personalQueue: PlaybackQueue?
+    @Published private(set) var controllingTV = false
+    private var remoteClock: Task<Void, Never>?
     private var artworkTask: Task<Void, Never>?
     private var nowArtwork: MPMediaItemArtwork?
     // Only the two progress controls subscribe to the periodic clock.
@@ -140,6 +142,7 @@ final class Player: ObservableObject {
     }
 
     func clear() {
+        if controllingTV { endFollowing() }
         jam = nil
         personalQueue = nil
         streaks?.stop()
@@ -179,7 +182,52 @@ final class Player: ObservableObject {
         audio.replaceCurrentItem(with: nil)
         queue = PlaybackQueue()
         progress.seconds = 0
+        artworkTask?.cancel()
+        nowArtwork = nil
+        problem = nil
+        duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    // The TV owns the audio. Reuse the visible queue and system controls without
+    // installing an AVPlayerItem, persisting TV tracks or counting local listens.
+    func beginRemote(_ room: JamRoom) {
+        beginFollowing()
+        controllingTV = true
+        do {
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+        } catch { jam?.warning = "iOS no ha podido activar los controles multimedia." }
+        mirror(room)
+        remoteClock?.cancel()
+        remoteClock = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, controllingTV else { return }
+                guard playing, UIApplication.shared.applicationState == .active else { continue }
+                let next = progress.seconds + 1
+                queue.update(duration > 0 ? min(duration, next) : next)
+                progress.seconds = queue.seconds
+            }
+        }
+    }
+
+    func mirror(_ room: JamRoom) {
+        guard controllingTV else { return }
+        let song = room.current_track?.song
+        if queue.current != song {
+            objectWillChange.send()
+            queue.replace(song.map { [$0] } ?? [], at: 0)
+            updateArtwork(song)
+            duration = song?.duration_seconds ?? 0
+        }
+        let position = max(0, room.position_seconds)
+        queue.update(duration > 0 ? min(duration, position) : position)
+        progress.seconds = queue.seconds
+        let active = song != nil && room.is_playing
+        if playing != active { playing = active }
+        if song == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+        else { publish() }
     }
 
     func prepareGuest(_ song: Song, position: Double) {
@@ -191,7 +239,13 @@ final class Player: ObservableObject {
 
     func endFollowing() {
         guard let personalQueue else { return }
-        pause()
+        remoteClock?.cancel()
+        remoteClock = nil
+        if controllingTV {
+            controllingTV = false
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        pauseLocal()
         artworkTask?.cancel()
         nowArtwork = nil
         status = nil
@@ -200,12 +254,15 @@ final class Player: ObservableObject {
         self.personalQueue = nil
         progress.seconds = queue.seconds
         duration = queue.current?.duration_seconds ?? 0
+        problem = nil
+        updateArtwork(queue.current)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         publish()
     }
 
-    func shuffle() { objectWillChange.send(); queue.toggleShuffle(); persist() }
+    func shuffle() { guard !controllingTV else { return }; objectWillChange.send(); queue.toggleShuffle(); persist() }
     func enqueue(_ song: Song, next: Bool) {
+        if controllingTV { jam?.suggest(song); return }
         if queue.current == nil { start([song], at: 0); return }
         objectWillChange.send()
         queue.enqueue(song, next: next)
@@ -213,12 +270,13 @@ final class Player: ObservableObject {
     }
     func select(_ index: Int) { start(queue.songs, at: index) }
     func append(_ songs: [Song]) {
+        if controllingTV { jam?.presented = true; return }
         if queue.current == nil { start(songs, at: 0); return }
         objectWillChange.send()
         for song in songs { queue.enqueue(song, next: false) }
         persist()
     }
-    func repeatMode() { objectWillChange.send(); queue.cycleRepeat(); persist() }
+    func repeatMode() { guard !controllingTV else { return }; objectWillChange.send(); queue.cycleRepeat(); persist() }
     func step(back: Bool = false) {
         if jam?.following == true { pause(); return }
         if jam?.remote == true { jam?.control(back ? "prev" : "next"); return }
@@ -232,10 +290,21 @@ final class Player: ObservableObject {
         }
     }
 
-    private func load(prepareOnly: Bool = false) {
-        meter = ListeningMeter()
+    private func updateArtwork(_ song: Song?) {
         artworkTask?.cancel()
         nowArtwork = nil
+        guard let song else { return }
+        artworkTask = Task { [weak self] in
+            guard let image = await Artwork.shared.image(song.cover_url, pixels: 1080),
+                  !Task.isCancelled, let self, self.queue.current?.id == song.id else { return }
+            self.nowArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.publish()
+        }
+    }
+
+    private func load(prepareOnly: Bool = false) {
+        meter = ListeningMeter()
+        updateArtwork(queue.current)
         progress.seconds = queue.seconds
         status = nil
         audio.pause()
@@ -244,12 +313,6 @@ final class Player: ObservableObject {
         audio.replaceCurrentItem(with: nil)
         problem = nil
         guard let song = queue.current, let url = client.source(song) else { fail(); return }
-        artworkTask = Task { [weak self] in
-            guard let image = await Artwork.shared.image(song.cover_url, pixels: 1080),
-                  !Task.isCancelled, let self, self.queue.current?.id == song.id else { return }
-            self.nowArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
-            self.publish()
-        }
         duration = song.duration_seconds ?? 0
         let item = AVPlayerItem(url: url)
         status = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
@@ -285,6 +348,11 @@ final class Player: ObservableObject {
     }
 
     func pause() {
+        if controllingTV { jam?.control("pause"); return }
+        pauseLocal()
+        jam?.didControl("pause")
+    }
+    private func pauseLocal() {
         meter.resetPosition()
         resumeAfterInterruption = false
         audio.pause()
@@ -292,12 +360,15 @@ final class Player: ObservableObject {
         buffering = false
         persist()
         publish()
-        jam?.didControl("pause")
     }
     func toggle() { if playing { pause() } else { play() } }
 
     func seek(_ seconds: Double) {
         guard seconds.isFinite else { return }
+        if controllingTV {
+            jam?.control("seek", seconds: max(0, duration > 0 ? min(seconds, duration) : seconds))
+            return
+        }
         meter.resetPosition()
         queue.update(duration > 0 ? min(seconds, duration) : seconds)
         progress.seconds = queue.seconds
@@ -326,8 +397,8 @@ final class Player: ObservableObject {
         if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
     }
 
-    private func publish() {
-        guard let current = queue.current else { return }
+    var nowPlayingMetadata: [String: Any]? {
+        guard let current = queue.current else { return nil }
         var metadata: [String: Any] = [
             MPMediaItemPropertyTitle: current.title,
             MPMediaItemPropertyArtist: current.artist ?? "Ritmiq",
@@ -338,7 +409,16 @@ final class Player: ObservableObject {
         ]
         if duration > 0 { metadata[MPMediaItemPropertyPlaybackDuration] = duration }
         if let nowArtwork { metadata[MPMediaItemPropertyArtwork] = nowArtwork }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = metadata
+        if controllingTV {
+            metadata[MPMediaItemPropertyAlbumTitle] = "Ritmiq · TV"
+            metadata[MPNowPlayingInfoPropertyExternalContentIdentifier] = current.identity
+            metadata.removeValue(forKey: MPNowPlayingInfoPropertyPlaybackQueueIndex)
+            metadata.removeValue(forKey: MPNowPlayingInfoPropertyPlaybackQueueCount)
+        }
+        return metadata
+    }
+    private func publish() {
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingMetadata
     }
 
     // One instance for the lifetime of the app, independent of SwiftUI screens.
@@ -382,7 +462,7 @@ final class Player: ObservableObject {
             let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, !self.controllingTV else { return }
                 if type == AVAudioSession.InterruptionType.began.rawValue {
                     let active = self.playing
                     self.pause()
@@ -400,7 +480,7 @@ final class Player: ObservableObject {
                                                object: session, queue: .main) { [weak self] note in
             let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-                Task { @MainActor in self?.pause() }
+                Task { @MainActor in if self?.controllingTV == false { self?.pause() } }
             }
         })
     }

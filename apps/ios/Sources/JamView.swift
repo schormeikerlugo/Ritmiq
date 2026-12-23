@@ -10,7 +10,8 @@ struct JamCard: View {
                     .background(RQ.accent.opacity(0.25), in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(store.room == nil ? "Escuchen juntos" : "Jam · \(store.room?.code ?? "")").font(.subheadline.bold())
-                    Text(store.room == nil ? "Crea una Jam o únete con código" : "\(store.roster.members.count) participantes")
+                    Text(store.room == nil ? "Crea una Jam o únete con código" :
+                            store.remote ? "TV conectada" : "\(store.roster.members.count) participantes")
                         .font(.caption).foregroundStyle(RQ.muted)
                 }
                 Spacer(minLength: 0)
@@ -78,6 +79,7 @@ private struct JamPanel: View {
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var store: JamStore
     @State private var code = ""
     @State private var kind = JamKind.sync
@@ -95,7 +97,14 @@ private struct JamPanel: View {
                 }.padding(20)
             }.musicBackground().navigationTitle("Jam").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Listo") { dismiss() } }
-                .refreshable { store.scheduleReload(); await catalog.loadSocial() }
+                .refreshable { store.scheduleReload(); await store.discoverSpeakers(); await catalog.loadSocial() }
+                .task(id: phase == .active && store.room == nil) {
+                    guard phase == .active, store.room == nil else { return }
+                    while !Task.isCancelled {
+                        await store.discoverSpeakers()
+                        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    }
+                }
                 .task { if !catalog.socialLoaded { await catalog.loadSocial() } }
         }.presentationDragIndicator(.visible)
     }
@@ -105,6 +114,23 @@ private struct JamPanel: View {
             Icon("Radio", 36).foregroundStyle(RQ.hover).frame(width: 76, height: 76)
                 .background(RQ.accent.opacity(0.18), in: Circle()).shadow(color: RQ.accent.opacity(0.4), radius: 16)
             Text("Escuchen juntos").font(.title2.bold())
+            ForEach(store.speakers) { speaker in
+                Button { store.connectSpeaker(speaker) } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "tv").font(.title2).foregroundStyle(RQ.hover)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Conectar a mi TV").font(.headline)
+                            Text("\(speaker.current_track?.title ?? "Altavoz disponible") · \(speaker.code)")
+                                .font(.subheadline).foregroundStyle(RQ.muted).lineLimit(1)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Icon("ChevronRight", 18).foregroundStyle(RQ.hover)
+                    }.padding(16).background(RQ.accent.opacity(0.14), in: .rect(cornerRadius: 14))
+                }.buttonStyle(PressStyle()).accessibilityIdentifier("jam.tv.\(speaker.code)")
+            }
+            if store.discoveryFailed {
+                Button("Reintentar búsqueda de TV") { Task { await store.discoverSpeakers() } }
+                    .font(.subheadline).foregroundStyle(RQ.hover)
+            }
             Picker("Jam", selection: $firstTab) {
                 Text("Crear").tag("Crear")
                 Text("Unirme").tag("Unirme")
@@ -160,7 +186,7 @@ private struct JamPanel: View {
             }
             Text(room.kind == .speaker ? "Modo altavoz" : "Reproducción sincronizada").font(.caption).foregroundStyle(RQ.muted)
         }.frame(maxWidth: .infinity).padding(.vertical, 16).background(RQ.accent.opacity(0.10), in: .rect(cornerRadius: 16))
-        let current = store.remote ? room.current_track?.song : player.queue.current
+        let current = player.queue.current
         if let current {
             HStack(spacing: 12) {
                 Art(url: current.cover_url, radius: 8).frame(width: 54, height: 54)
@@ -168,7 +194,7 @@ private struct JamPanel: View {
             }
         } else { Text("Elige una canción desde la biblioteca o la cola.").font(.subheadline).foregroundStyle(RQ.muted) }
         if store.hosting || store.remote {
-            let playing = store.remote ? room.is_playing : player.playing
+            let playing = player.playing
             HStack(spacing: 28) {
                 Button { store.control("prev") } label: { Icon("SkipBack", 22, filled: true).frame(width: 44, height: 44) }
                     .accessibilityLabel("Anterior")
@@ -178,7 +204,16 @@ private struct JamPanel: View {
                 }.accessibilityLabel(playing ? "Pausar Jam" : "Reproducir Jam")
                 Button { store.control("next") } label: { Icon("SkipForward", 22, filled: true).frame(width: 44, height: 44) }
                     .accessibilityLabel("Siguiente")
-            }.frame(maxWidth: .infinity).disabled(!store.connected)
+            }.frame(maxWidth: .infinity).disabled(!store.connected && !store.remote)
+        }
+        if store.remote && !store.demo {
+            Button { Task { await store.toggleLockControls() } } label: {
+                Label(store.lockControls ? "Desactivar aviso de mando" : "Activar mando en pantalla bloqueada",
+                      systemImage: store.lockControls ? "checkmark.circle.fill" : "lock")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }.font(.subheadline.bold()).foregroundStyle(RQ.hover)
+            Text("Si iOS oculta el reproductor, mantén pulsado el aviso de Ritmiq para pausar o reanudar la TV durante esta Jam.")
+                .font(.caption).foregroundStyle(RQ.muted)
         }
         if store.hosting, let round = store.round, !round.started {
             Button("Esperando a \(round.waiting.count) · Iniciar ahora") { store.startIfReady(force: true) }

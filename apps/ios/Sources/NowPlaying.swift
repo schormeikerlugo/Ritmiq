@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MiniPlayer: View {
     @EnvironmentObject private var player: Player
+    @EnvironmentObject private var catalog: Catalog
     @Binding var expanded: Bool
     var body: some View {
         if let song = player.queue.current {
@@ -17,6 +18,11 @@ struct MiniPlayer: View {
                             Spacer(minLength: 0)
                         }.frame(height: 60).contentShape(Rectangle())
                     }.accessibilityIdentifier("mini.open")
+                    if player.controllingTV {
+                        Button { catalog.jam.presented = true } label: {
+                            Image(systemName: "tv").foregroundStyle(RQ.hover).frame(width: 40, height: 44)
+                        }.accessibilityLabel("Mando de TV")
+                    }
                     TransportButton()
                 }
             }
@@ -124,7 +130,10 @@ struct NowPlaying: View {
                                     Icon("Sparkles").foregroundStyle(visualizer ? RQ.accent : RQ.muted).frame(width: 44, height: 44)
                                 }.accessibilityLabel("Visualizador")
                                 Spacer()
-                                Button { showQueue = true } label: { Icon("ListMusic").frame(width: 44, height: 44) }
+                                Button {
+                                    if player.controllingTV { catalog.jam.presented = true }
+                                    else { showQueue = true }
+                                } label: { Icon("ListMusic").frame(width: 44, height: 44) }
                                     .accessibilityLabel("Cola")
                             }.foregroundStyle(RQ.muted).padding(.horizontal, 8)
                             Spacer(minLength: 28)
@@ -163,7 +172,9 @@ struct NowPlaying: View {
             Button { dismiss() } label: { Icon("ChevronDown", 24).frame(width: 44, height: 44) }.accessibilityLabel("Cerrar")
             Spacer()
             VStack(spacing: 3) {
-                Text("REPRODUCIENDO").tracking(1.2).font(.system(size: 10, weight: .semibold)).foregroundStyle(RQ.muted)
+                Text(player.controllingTV ? "REPRODUCIENDO EN TV" : "REPRODUCIENDO")
+                    .tracking(1.2).font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(player.controllingTV ? RQ.hover : RQ.muted)
                 Text(song.artist ?? "Ritmiq").font(.subheadline.bold()).lineLimit(1)
             }
             Spacer()
@@ -190,6 +201,7 @@ struct NowPlaying: View {
         HStack(spacing: 0) {
             Button { player.shuffle() } label: { Icon("Shuffle", 22).frame(width: 44, height: 48) }
                 .foregroundStyle(player.queue.shuffled ? RQ.accent : RQ.muted).accessibilityLabel("Aleatorio")
+                .disabled(player.controllingTV).opacity(player.controllingTV ? 0.3 : 1)
             Spacer(minLength: 0)
             Button { player.step(back: true) } label: { Icon("SkipBack", 26, filled: true).frame(width: 44, height: 48) }
                 .accessibilityLabel("Anterior")
@@ -201,6 +213,7 @@ struct NowPlaying: View {
             Spacer(minLength: 0)
             Button { player.repeatMode() } label: { Icon(player.queue.mode == 2 ? "Repeat1" : "Repeat", 22).frame(width: 44, height: 48) }
                 .foregroundStyle(player.queue.mode == 0 ? RQ.muted : RQ.accent).accessibilityLabel("Repetición")
+                .disabled(player.controllingTV).opacity(player.controllingTV ? 0.3 : 1)
         }
     }
 }

@@ -8,15 +8,48 @@ final class NavigationTests: XCTestCase {
         add(image)
     }
 
-    @MainActor private func launch(streak: Bool = false, social: Bool = false) -> XCUIApplication {
+    @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
         if streak { app.launchArguments += ["-ritmiq-streak-test"] }
         if social { app.launchArguments += ["-ritmiq-social-test"] }
+        if tv { app.launchArguments += ["-ritmiq-tv-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testTVRemoteDemoOnly() {
+        let app = launch(social: true, tv: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Users"].tap()
+        app.buttons["Abrir Jam"].tap()
+        let tv = app.buttons["jam.tv.TV1234"]
+        XCTAssertTrue(tv.waitForExistence(timeout: 5))
+        capture("TVDetectada", app)
+        tv.tap()
+        XCTAssertTrue(app.buttons["Pausar Jam"].waitForExistence(timeout: 5))
+        app.buttons["Listo"].tap()
+        let mini = app.buttons["mini.transport"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("Luz de noche"))
+        XCTAssertEqual(mini.label, "Pausar")
+        capture("TVMini", app)
+        mini.tap()
+        XCTAssertEqual(mini.label, "Reproducir")
+        app.buttons["mini.open"].tap()
+        XCTAssertTrue(app.staticTexts["REPRODUCIENDO EN TV"].waitForExistence(timeout: 5))
+        app.buttons["player.transport"].tap()
+        XCTAssertEqual(app.buttons["player.transport"].label, "Pausar")
+        capture("TVPlayer", app)
+        app.buttons["Cerrar"].tap()
+        app.buttons["Mando de TV"].tap()
+        app.buttons["Salir de la Jam"].tap()
+        app.buttons["Salir"].tap()
+        XCTAssertTrue(app.buttons["Iniciar Jam"].waitForExistence(timeout: 5))
+        app.buttons["Listo"].tap()
+        XCTAssertFalse(app.buttons["Mando de TV"].exists)
     }
 
     @MainActor func testJamAndNotificationsDemoOnly() {

@@ -11,6 +11,9 @@ final class JamStore: ObservableObject {
     private var startTask: Task<Void, Never>?
     private var prepareTask: Task<Void, Never>?
     private var writes: Task<Void, Never>?
+    private var commands: Task<Void, Never>?
+    private var hasSpeakerUpdate = false
+    private var speakerRevision = 0
     private var nextPlay = 0
     private var resumePosition: Double?
     private var revision = 0
@@ -23,6 +26,11 @@ final class JamStore: ObservableObject {
     @Published private(set) var invited = Set<String>()
     @Published private(set) var round: JamRound?
     @Published var warning: String?
+    @Published private(set) var lockControls = false
+    @Published private(set) var speakers = [JamRoom]()
+    @Published private(set) var discoveryFailed = false
+    private var hostedKey: String { "ritmiq.ios.hostedSpeakers.\(owner)" }
+    private var hostedHere: [String] { UserDefaults.standard.stringArray(forKey: hostedKey) ?? [] }
     @Published var presented = false
     var following: Bool { room?.kind == .sync && !hosting }
     var remote: Bool { room?.kind == .speaker && !hosting }
@@ -67,7 +75,51 @@ final class JamStore: ObservableObject {
             #endif
             let room = try await self.client.createJam(kind: kind, owner: self.owner)
             guard current == self.revision else { return }
+            if kind == .speaker { UserDefaults.standard.set(Array(([room.id] + self.hostedHere).prefix(12)), forKey: self.hostedKey) }
             self.open(room, hosting: true)
+        }
+    }
+
+    func discoverSpeakers() async {
+        guard room == nil else { return }
+        #if targetEnvironment(simulator)
+        if demo, ProcessInfo.processInfo.arguments.contains("-ritmiq-tv-test") {
+            let track = SharedTrack(ytId: "television", title: "Luz de noche", artist: "Ritmiq", coverUrl: nil, durationSeconds: 240)
+            speakers = [JamRoom(id: "sim-tv", host_id: owner, code: "TV1234", kind: .speaker, current_track: track,
+                                position_seconds: 45, is_playing: true)]
+            return
+        }
+        #endif
+        guard !demo else { return }
+        do {
+            let result = try await client.mySpeakers(owner: owner, hostedHere: Set(hostedHere))
+            guard !Task.isCancelled, room == nil else { return }
+            discoveryFailed = false
+            speakers = result
+        } catch {
+            if !Task.isCancelled && room == nil { discoveryFailed = true; speakers = [] }
+        }
+    }
+
+    func connectSpeaker(_ speaker: JamRoom) {
+        guard room == nil, !busy, speaker.host_id == owner, speaker.kind == .speaker else { return }
+        #if targetEnvironment(simulator)
+        if demo {
+            room = speaker
+            connected = true
+            roster.members = [JamMember(user_id: owner, role: "host")]
+            player?.beginRemote(speaker)
+            return
+        }
+        #endif
+        let current = revision
+        perform {
+            let latest = try await self.client.jamRoom(id: speaker.id, owner: self.owner)
+            guard current == self.revision else { return }
+            guard latest.id == speaker.id, latest.code == speaker.code,
+                  latest.isMySpeaker(owner: self.owner, hostedHere: Set(self.hostedHere), now: Date())
+            else { throw JamError.missing }
+            self.open(latest, hosting: false)
         }
     }
 
@@ -111,8 +163,22 @@ final class JamStore: ObservableObject {
             self.stop()
         }
     }
+    func toggleLockControls() async {
+        if lockControls {
+            TVLockControls.shared.clear()
+            lockControls = false
+        } else {
+            lockControls = await TVLockControls.shared.enable(self)
+            if !lockControls && remote { warning = "Activa los avisos de Ritmiq en Ajustes para usar el mando en el bloqueo." }
+        }
+    }
     func stop() {
-        let restore = following
+        let restore = following || remote
+        commands?.cancel()
+        commands = nil
+        hasSpeakerUpdate = false
+        TVLockControls.shared.clear()
+        lockControls = false
         revision += 1
         heartbeat?.cancel()
         reload?.cancel()
@@ -126,6 +192,7 @@ final class JamStore: ObservableObject {
         channel = nil
         connected = false
         room = nil
+        speakers = []
         hosting = false
         roster = JamRoster()
         invited.removeAll()
@@ -139,7 +206,7 @@ final class JamStore: ObservableObject {
         room = session
         self.hosting = hosting
         if following { player?.beginFollowing() }
-        if remote { player?.pause() }
+        if remote { player?.beginRemote(session) }
         let socket = LiveChannel(client: client, owner: owner, name: "jam:\(session.id)", subscriptions: [
             .init(table: "jam_sessions", filter: "id=eq.\(session.id)"),
             .init(table: "jam_participants", filter: "session_id=eq.\(session.id)"),
@@ -211,15 +278,23 @@ final class JamStore: ObservableObject {
                     guard version == revision, !Task.isCancelled else { return }
                     roster = members
                     if latest.host_id != self.room?.host_id {
-                        let wasFollowing = following
+                        let wasGuest = !hosting
                         hosting = latest.host_id == owner
                         self.room = latest
-                        if wasFollowing && hosting { player?.endFollowing() }
-                        if !wasFollowing && following { player?.beginFollowing() }
+                        if wasGuest && hosting {
+                            TVLockControls.shared.clear()
+                            lockControls = false
+                            player?.endFollowing()
+                        }
+                        if !wasGuest && following { player?.beginFollowing() }
+                        if !wasGuest && remote { player?.beginRemote(latest) }
                         catchUp = true
                     }
-                    if catchUp, !hosting, round == nil {
+                    // The TV persists track changes but only broadcasts pause and seek.
+                    // A slower REST snapshot must not undo newer broadcast controls.
+                    if catchUp, !hosting, round == nil, !remote || !hasSpeakerUpdate {
                         self.room = latest
+                        if remote { player?.mirror(latest) }
                         if following, let song = latest.current_track?.song {
                             player?.prepareGuest(song, position: latest.position_seconds)
                             if latest.is_playing { player?.play() }
@@ -358,11 +433,14 @@ final class JamStore: ObservableObject {
             "isPlaying": player.playing, "positionSeconds": player.progress.seconds])
     }
     func control(_ action: String, seconds: Double? = nil, song: Song? = nil) {
-        if remote {
+        if remote, let room {
             var fields: [String: Any] = ["action": action, "speaker": true]
             fields["seconds"] = seconds
-            if let song, song.yt_id != nil { fields["track"] = SharedTrack(song).jamFields }
-            send("control", fields)
+            if action == "play-now" {
+                guard let song, song.yt_id?.isEmpty == false else { warning = JamError.unavailable.localizedDescription; return }
+                fields["track"] = SharedTrack(song).jamFields
+            }
+            sendRemote(fields, room: room)
         } else if hosting {
             switch action {
             case "play": player?.play()
@@ -376,7 +454,65 @@ final class JamStore: ObservableObject {
         }
     }
 
-    private func receive(_ event: String, _ fields: [String: Any]) {
+    private func sendRemote(_ fields: [String: Any], room: JamRoom) {
+        let previous = commands
+        let version = revision
+        let action = fields["action"] as? String ?? ""
+        let repeatable = ["play", "pause", "seek"].contains(action)
+        let expected = repeatable || action == "play-now" ? speakerRevision + 1 : nil
+        let background = UIApplication.shared.applicationState != .active
+        let taskID = background ? UIApplication.shared.beginBackgroundTask(withName: "Ritmiq TV") : .invalid
+        commands = Task { [weak self] in
+            defer { if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) } }
+            await previous?.value
+            guard let self, revision == version, remote, self.room?.id == room.id, !Task.isCancelled else { return }
+            do {
+                if !demo {
+                    if !background, let channel, channel.joined {
+                        do { try await channel.send("control", fields) }
+                        catch {
+                            // A socket may still look joined just after unlocking.
+                            // Only retry absolute commands; never skip twice.
+                            guard repeatable, revision == version, remote else { throw error }
+                            try await client.broadcastToSpeaker(id: room.id, owner: owner, fields: fields)
+                        }
+                    } else {
+                        try await client.broadcastToSpeaker(id: room.id, owner: owner, fields: fields)
+                    }
+                }
+            } catch {
+                guard revision == version, remote else { return }
+                if speakerRevision == expected { updateSpeaker(room) }
+                warning = "No se pudo enviar la orden a la TV. Comprueba la conexión."
+            }
+        }
+        // Paused hosts do not send periodic updates. Show the requested state
+        // immediately; the next speaker-state always takes precedence.
+        var next = room
+        next.position_seconds = player?.progress.seconds ?? room.position_seconds
+        switch action {
+        case "play-now":
+            next.current_track = SharedTrack.fromBroadcast(fields["track"])
+            next.is_playing = true
+            next.position_seconds = 0
+        case "play": next.is_playing = true
+        case "pause": next.is_playing = false
+        case "seek": next.position_seconds = fields["seconds"] as? Double ?? next.position_seconds
+        default: return
+        }
+        updateSpeaker(next)
+    }
+
+    func finishCommands() async { await commands?.value }
+
+    private func updateSpeaker(_ state: JamRoom) {
+        speakerRevision += 1
+        hasSpeakerUpdate = true
+        room = state
+        player?.mirror(state)
+    }
+
+    func receive(_ event: String, _ fields: [String: Any]) {
         guard room != nil, let player else { return }
         let id = fields["playId"] as? Int
         switch event {
@@ -395,9 +531,15 @@ final class JamStore: ObservableObject {
             guard let id, round?.start(id) == true else { return }
             startAfter(fields["startInMs"] as? Int ?? 300, id: id)
         case "speaker-state" where remote:
-            room?.current_track = SharedTrack.fromBroadcast(fields["currentTrack"])
-            room?.is_playing = fields["isPlaying"] as? Bool ?? false
-            room?.position_seconds = fields["positionSeconds"] as? Double ?? 0
+            guard var state = room else { return }
+            if let value = fields["currentTrack"] {
+                if value is NSNull { state.current_track = nil }
+                else if let track = SharedTrack.fromBroadcast(value) { state.current_track = track }
+                else { return }
+            }
+            if let playing = fields["isPlaying"] as? Bool { state.is_playing = playing }
+            if let seconds = fields["positionSeconds"] as? Double, seconds.isFinite { state.position_seconds = max(0, seconds) }
+            updateSpeaker(state)
         case "control":
             guard let action = fields["action"] as? String else { return }
             let seconds = fields["seconds"] as? Double

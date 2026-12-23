@@ -68,6 +68,14 @@ En **Amigos → Jam** se puede crear una sesión sincronizada o de altavoz, o un
 
 Las sesiones usan el canal público de la PWA. El código facilita la entrada y no garantiza privacidad. Los mensajes de control por broadcast no autentican individualmente al emisor. En modo altavoz, otros clientes del canal pueden controlar el audio. Usar con participantes de confianza y finalizar la sala al terminar. La visibilidad de la actividad entre amigos es independiente de la música compartida en una Jam. Quedan pendientes los controles de transferencia de anfitrión, expulsión y reordenación de sugerencias en iOS.
 
+### Mando de TV desde iPhone
+
+Con Ritmiq abierto en la TV, ir a **Amigos → Jam → Conectar a mi TV**. Igual que `findMySpeakers()` en la PWA, la app busca sesiones de altavoz de la misma cuenta con actividad en los últimos tres minutos. Descarta las creadas en este iPhone y vuelve a comprobar la sesión al conectar. La lista se actualiza cada 15 segundos mientras el panel está abierto. La detección requiere conexión a internet y funciona incluso en redes distintas. Para otra cuenta, usar **Unirme** con el código de la TV.
+
+El minirreproductor, el reproductor ampliado y `MPNowPlayingInfoCenter` reflejan la música de la TV. El icono de TV abre la sala. El iPhone envía las órdenes a `jam:<id>` y toma como referencia los mensajes `speaker-state` del altavoz. Mientras actúa como mando, conserva la cola personal en pausa y evita registrar escuchas o publicar actividad duplicada. Al salir restaura la cola y la posición local.
+
+Con el teléfono bloqueado, las órdenes de `MPRemoteCommandCenter` se envían por HTTPS si iOS suspende el WebSocket. iOS puede ocultar los controles multimedia cuando el iPhone no emite audio. En la sala, **Activar mando en pantalla bloqueada** solicita permiso para mostrar un aviso local sin sonido. Mantener pulsado el aviso para pausar, reproducir o pasar de canción. La opción se limita a la Jam actual y requiere que Ritmiq conserve la sesión; si se cierra el proceso, hay que reconectar. No requiere APNs.
+
 ## Verificación
 
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
@@ -80,9 +88,12 @@ Las sesiones usan el canal público de la PWA. El código facilita la entrada y 
 
 `LiveTests.swift` usa un WebSocket de bucle local para verificar la apertura del canal, un cambio de datos y el intercambio de mensajes de coordinación. También prueba privacidad, códigos, mensajes atrasados, REST simulado y el mando con la cuenta del anfitrión. `testJamAndNotificationsDemoOnly` recorre los avisos y la sala local. Sigue pendiente medir desfase y reconexión con audio real entre iPhone y PWA o TV, y comprobar el comportamiento al bloquear la pantalla.
 
+`testTVRemoteDemoOnly` usa un altavoz simulado y prueba detección, minirreproductor, pausa, vista ampliada y salida. Las pruebas unitarias verifican el filtro de cuenta y caducidad, los metadatos de iOS, el envío HTTP con transporte aislado y la restauración de la cola. En una TV real, comprobar la pausa desde el minirreproductor y desde el bloqueo tras un minuto en segundo plano, la reanudación, los cambios de pista desde la TV y el regreso a la cola personal.
+
 En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. Descargar una playlist, activar modo avión, volver a iniciar y escuchar desde Biblioteca → Descargados. Las descargas previas de la PWA permanecen en el navegador.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.5.1, detección de TV de la cuenta, reproductor remoto y controles de bloqueo.
 - 2026-12-23: versión 1.5, actividad en vivo, avisos internos, Jam sincronizada y modo altavoz.
 - 2026-12-23: versión 1.4, búsqueda de personas, solicitudes de amistad, envío y recepción de canciones y playlists.
 - 2026-12-23: versión 1.3.1, bordes y resplandor de las tarjetas de escucha y día cumplido.

@@ -32,7 +32,7 @@ struct MusicTabs: View {
 
     var body: some View {
         let activity = PresenceUpdate(allowed: phase == .active ? catalog.profile?.show_activity : false,
-            playing: player.playing, buffering: player.buffering, song: player.queue.current)
+            playing: player.playing && !player.controllingTV, buffering: player.buffering, song: player.queue.current)
         NavigationStack(path: $path) {
             Group {
                 switch tab {
@@ -107,13 +107,18 @@ struct MusicTabs: View {
                 .overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
         }
         .catalogFeedback(enabled: !expanded)
+        .onChange(of: player.queue.current == nil) { _, empty in if empty { expanded = false } }
         .task { if !catalog.working { await catalog.loadPersonalization() } }
         .onChange(of: phase, initial: true) { _, value in
             catalog.streaks.setActive(value == .active)
             if value == .active {
+                TVLockControls.shared.hide()
                 catalog.live.activate(catalog)
                 catalog.jam.attach(player)
-            } else if value == .background { catalog.live.stop() }
+            } else if value == .background {
+                catalog.live.stop()
+                TVLockControls.shared.show()
+            }
         }
         .task(id: activity) {
             guard !catalog.demo else { return }

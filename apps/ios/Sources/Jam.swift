@@ -10,6 +10,17 @@ struct JamRoom: Decodable, Identifiable {
     var current_track: SharedTrack?
     var position_seconds: Double
     var is_playing: Bool
+    var updated_at: String? = nil
+
+    func isMySpeaker(owner: String, hostedHere: Set<String>, now: Date) -> Bool {
+        guard kind == .speaker, host_id == owner, !hostedHere.contains(id), Self.normalize(code) != nil,
+              let updated_at else { return false }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions.insert(.withFractionalSeconds)
+        let date = formatter.date(from: updated_at) ?? ISO8601DateFormatter().date(from: updated_at)
+        guard let date else { return false }
+        return date > now.addingTimeInterval(-180)
+    }
 
     static func normalize(_ value: String) -> String? {
         var text = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -90,6 +101,16 @@ enum JamError: String, LocalizedError {
 }
 
 extension Client {
+    func mySpeakers(owner: String, hostedHere: Set<String>, now: Date = Date()) async throws -> [JamRoom] {
+        let since = ISO8601DateFormatter().string(from: now.addingTimeInterval(-180))
+        let rows: [JamRoom] = try await liveRows("jam_sessions", owner: owner, params: [
+            "select": "id,code,host_id,kind,current_track,position_seconds,is_playing,updated_at",
+            "host_id": "eq.\(owner)", "kind": "eq.speaker", "updated_at": "gt.\(since)",
+            "order": "updated_at.desc"
+        ])
+        return rows.filter { $0.isMySpeaker(owner: owner, hostedHere: hostedHere, now: now) }
+    }
+
     func createJam(kind: JamKind, owner: String) async throws -> JamRoom {
         for _ in 0..<5 {
             do {

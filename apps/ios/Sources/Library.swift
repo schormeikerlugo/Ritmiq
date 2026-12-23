@@ -402,6 +402,15 @@ final class Client {
         return (url, token)
     }
 
+    // A media command may wake the app after iOS suspended its WebSocket.
+    func broadcastToSpeaker(id: String, owner: String, fields: [String: Any]) async throws {
+        let token = try await socialToken(owner)
+        try Task.checkCancellation()
+        let message: [String: Any] = ["topic": "jam:\(id)", "event": "control",
+                                      "payload": fields, "private": false]
+        _ = try await send("realtime/v1/api/broadcast", body: ["messages": [message]], jwt: token)
+    }
+
     @discardableResult
     func live(_ path: String, owner: String, params: [String: String] = [:], body: [String: Any]? = nil,
               method: String? = nil, prefer: String = "return=representation") async throws -> Data {
