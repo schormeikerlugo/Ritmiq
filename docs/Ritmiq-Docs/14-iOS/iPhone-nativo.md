@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.6: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, avisos dentro de la aplicación, mando de TV y gestión de Jam. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.7: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -31,8 +31,9 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 
 - `RitmiqApp.swift`, `Design.swift` y `MusicTabs.swift`: colores del tema móvil de `tokens.css`, tipografía del sistema, iconos Lucide, tema claro, oscuro o del sistema. Barra fija de Inicio, Buscar, Biblioteca, Amigos y Ajustes. Descargados está en Biblioteca.
 - `AccessView.swift`: acceso, registro y solicitud de recuperación usando Supabase. Los enlaces del correo siguen el retorno web configurado. No se modifican las reglas de autorización del servidor.
-- `Home.swift`: saludo, accesos, cola actual, historial de hasta 500 eventos, canciones incompletas, clasificación de 30 días, mezclas de la función `recommendations`, artistas presentes en la biblioteca y descargas. La selección aún no combina los resultados con `yt-recs`.
-- `SearchScreen.swift`, `CollectionViews.swift` y `SongViews.swift`: 14 categorías, búsqueda de canciones en el servidor al confirmar y filtros de artistas y playlists locales. Portadas, búsqueda dentro de una playlist, descarga y cola. Se mantiene la creación de playlist con el botón +; falta la importación de Spotify en iOS.
+- `Home.swift` y `Discovery.swift`: historial de hasta 500 eventos, clasificación de 30 días, artistas y mezclas. «Porque escuchaste» consulta en paralelo `recommendations` (mix-by-track) y `yt-recs`. Usa los pesos de la PWA (1 y 0,85), suma 0,5 por coincidencia entre fuentes, excluye la pista inicial y ofrece hasta 20 vídeos únicos. Si falla una fuente, conserva la otra.
+- `SearchScreen.swift`, `CollectionViews.swift` y `SongViews.swift`: 14 categorías, búsqueda de canciones al confirmar y filtros de artistas y playlists. Los canales «- Topic» también permiten acceder al perfil de un artista.
+- `ArtistScreen.swift`: información de `artist-detail` con oyentes, etiquetas, biografía, populares y álbumes. `album-resolve` busca las pistas al abrir un álbum o al guardar la discografía. Se conserva el acceso a las canciones locales si falla la red. Cada cuenta mantiene en memoria hasta 48 respuestas (3 MB).
 - `Community.swift`, `Social.swift` y `Sharing.swift`: amigos, actividad de escucha, búsqueda de personas, solicitudes, envíos y bandeja. El perfil permite editar nombre y visibilidad.
 - `NowPlaying.swift` y `Lyrics.swift`: minirreproductor de 64 puntos, controles a pantalla completa, fondo por saturación de la portada, cola y visualizador decorativo. Se consultan `track_lyrics` y la función `lyrics`; las marcas LRC permiten saltar a una línea. No se fuerza la generación de letras en el servidor.
 - `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
@@ -41,6 +42,14 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `Downloads.swift`: `URLSession` de fondo, dos conexiones por host y reintento manual. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
 - `Player.swift`: una instancia de `AVPlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
+
+## Spotify y álbumes
+
+En **Biblioteca → Playlists → Importar de Spotify**, pegar un enlace público de `open.spotify.com/playlist/…` o una URI `spotify:playlist:…`. El iPhone envía al servidor el enlace sin parámetros de seguimiento. El servicio `/spotify/playlist` lee la vista pública (hasta 100 canciones). Las playlists privadas requieren una futura integración OAuth.
+
+La vista previa busca hasta dos canciones simultáneamente mediante `/yt/search`. Se priorizan canales Topic y se conservan los nombres de Spotify para pistas nuevas. Las coincidencias son aproximadas. Es posible cancelar la búsqueda, reintentar las pendientes o guardar las encontradas sin duplicar vídeos. Solo **Guardar playlist** inicia las escrituras. Si se interrumpen, pueden quedar canciones guardadas; al reintentar en ese iPhone se reutiliza el identificador de la copia pendiente.
+
+En **Artistas**, abrir un álbum para escucharlo o guardarlo como playlist. **Guardar discografía** pide confirmación y procesa en serie los álbumes disponibles. Se omiten playlists con el mismo nombre «Artista – Álbum». Salir del perfil cancela la operación pendiente y conserva los álbumes guardados.
 
 ## Racha y celebraciones
 
@@ -60,7 +69,16 @@ Desde **… → Compartir con amigos**, elegir uno o varios destinatarios y, si 
 
 ## Actividad en vivo y Jam
 
-`LiveChannel.swift` usa `URLSessionWebSocketTask` con el protocolo JSON de Phoenix v1, renovación del token, latidos y reconexión. `LiveSocial.swift` escucha cambios de presencia, perfil propio, amistades, envíos, invitaciones y notificaciones. Al volver al primer plano actualiza los datos por REST. **Amigos → Actividad** muestra las últimas 50 notificaciones y permite marcar las visibles como leídas. Las invitaciones a Jam aparecen en **Solicitudes**. El perfil de desarrollo de la compilación 7 carece de `aps-environment`; los avisos se muestran dentro de Ritmiq. Para recibir push con la app cerrada se necesita habilitar APNs, registrar el dispositivo y conectar el servicio de envío.
+`LiveChannel.swift` usa `URLSessionWebSocketTask` con el protocolo JSON de Phoenix v1, renovación del token, latidos y reconexión. `LiveSocial.swift` escucha cambios de presencia, perfil propio, amistades, envíos, invitaciones y notificaciones. Al volver al primer plano actualiza los datos por REST. **Amigos → Actividad** muestra las últimas 50 notificaciones y permite marcar las visibles como leídas. Las invitaciones a Jam aparecen en **Solicitudes**.
+
+### Notificaciones de Apple
+
+El perfil personal usado para la compilación 11 carece de `aps-environment`. `project.yml` genera la app con avisos internos y mando de TV. La integración remota está desactivada y requiere estos pasos antes de una prueba real:
+
+1. Habilitar Push Notifications para `org.ritmiq.ios` con un equipo compatible. Generar un perfil con `aps-environment` y una clave de proveedor APNs. La extensión del mando conserva su propio perfil.
+2. Aplicar `20261223000000_ios_push.sql`. Desplegar `send-push-notification` con `apns.ts` y `streak-reminder`. Configurar `APNS_TEAM_ID`, `APNS_KEY_ID` y `APNS_PRIVATE_KEY` solo en los secretos del servidor. Activar `APNS_ENABLED=true` tras verificar la configuración. Mantener el acceso a la función de envío restringido al servicio.
+3. Generar con `xcodegen generate --spec project-apns.yml`. La variante usa `development` para el entorno de pruebas; para distribución definir `RITMIQ_APNS_ENVIRONMENT=production`. Verificar que la firma y `RitmiqPushEnvironment` coincidan.
+4. Activar los avisos en **Ajustes**. `PushRegistration.swift` solicita permiso y registra el token con `set_ios_push`. La baja se intenta al desactivar los avisos o cerrar la sesión. Las alertas omiten mensajes, nombres y códigos de Jam. Probar alta, cambio de cuenta, recepción con la aplicación cerrada y baja con dispositivos autorizados.
 
 La presencia solo se publica con el perfil cargado, `show_activity` activo y una pista en reproducción en primer plano. Se actualiza cada 30 segundos y caduca a los dos minutos si se pierde la conexión. La eliminación filtra por cuenta y vencimiento para conservar actualizaciones más recientes de otros dispositivos.
 
@@ -107,7 +125,10 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 
 `JamManagementTests.swift` comprueba permisos, cambios de rol, orden con empates, escrituras REST aisladas y conservación de la cola personal. `testJamHostDemoOnly` utiliza `-ritmiq-host-test` con dos invitados ficticios. Falta verificar el traspaso entre dispositivos con cuentas reales autorizadas.
 
+`DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
+
 ## Notas / Changelog
+- 2026-12-23: versión 1.7.0, importación pública de Spotify, artistas y discografía, recomendaciones híbridas, mejoras de rendimiento y preparación de APNs.
 - 2026-12-23: versión 1.6.0, transferencia de control, expulsión, cambio de código y orden de la cola compartida.
 - 2026-12-23: versión 1.5.2, mando interactivo de Jam en la pantalla bloqueada mediante ActivityKit, WidgetKit y App Intents.
 - 2026-12-23: versión 1.5.1, detección de TV de la cuenta, reproductor remoto y controles de bloqueo.

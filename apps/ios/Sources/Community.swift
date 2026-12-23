@@ -339,6 +339,7 @@ struct SettingsScreen: View {
                 }
                 Divider()
                 if !catalog.demo {
+                    PushSettings()
                     LabeledContent("Descargas", value: ByteCountFormatter.string(fromByteCount: downloads.files.values.reduce(0, +), countStyle: .file))
                     Button("Actualizar biblioteca", systemImage: "arrow.clockwise") {
                         Task { await catalog.refresh() }

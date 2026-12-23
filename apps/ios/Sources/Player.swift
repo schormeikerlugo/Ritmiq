@@ -219,7 +219,15 @@ final class Player: ObservableObject {
             try session.setActive(true)
         } catch { jam?.warning = "iOS no ha podido activar los controles multimedia." }
         mirror(room)
-        remoteClock?.cancel()
+    }
+
+    func updateRemoteClock(visible: Bool) {
+        guard controllingTV, playing, visible else {
+            remoteClock?.cancel()
+            remoteClock = nil
+            return
+        }
+        guard remoteClock == nil else { return }
         remoteClock = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
@@ -246,6 +254,7 @@ final class Player: ObservableObject {
         progress.seconds = queue.seconds
         let active = song != nil && room.is_playing
         if playing != active { playing = active }
+        updateRemoteClock(visible: UIApplication.shared.applicationState == .active)
         if song == nil { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         else { publish() }
     }

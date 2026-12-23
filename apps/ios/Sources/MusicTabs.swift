@@ -17,6 +17,7 @@ enum Destination: Hashable {
     case stats
     case playlist(String)
     case artist(String)
+    case album(String, ArtistProfile.Album)
 }
 
 struct MusicTabs: View {
@@ -55,6 +56,7 @@ struct MusicTabs: View {
                         PlaylistView(playlist: list, songs: list.songs(in: catalog.library.lookup))
                     } else { ContentUnavailableView("Playlist no disponible", systemImage: "music.note.list") }
                 case .artist(let artist): ArtistScreen(artist: artist)
+                case .album(let artist, let album): AlbumScreen(artist: artist, album: album)
                 case .stats: ActivityScreen(store: catalog.streaks)
                 }
             }
@@ -110,6 +112,7 @@ struct MusicTabs: View {
         .onChange(of: player.queue.current == nil) { _, empty in if empty { expanded = false } }
         .task { if !catalog.working { await catalog.loadPersonalization() } }
         .onChange(of: phase, initial: true) { _, value in
+            player.updateRemoteClock(visible: value == .active)
             catalog.streaks.setActive(value == .active)
             if value == .active {
                 TVLockControls.shared.hide()

@@ -41,10 +41,12 @@ private struct RootView: View {
                     Task {
                         if !catalog.demo {
                             let cleanup = Task {
+                                async let unsubscribe: Void = PushRegistration.shared.disable(signingOut: true)
                                 if let room {
                                     try? await catalog.client.exitJam(room, hosting: hosting, owner: catalog.owner)
                                 }
                                 await catalog.live.finishPresence()
+                                await unsubscribe
                             }
                             let timeout = Task {
                                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -95,6 +97,7 @@ private struct RootView: View {
         Downloads.shared.activate(owner)
         player.restore(library, owner: owner)
         catalog = Catalog(library, owner: owner, client: player.client)
+        if let catalog { PushRegistration.shared.restore(catalog) }
         player.streaks = catalog?.streaks
     }
 }

@@ -50,6 +50,17 @@ enum LocalMusic {
     }
 }
 
+enum DownloadProgress {
+    // At most 20 updates per transfer before decoding task metadata and
+    // scheduling work on the main actor, even with very small data packets.
+    static func step(bytes: Int64, total: Int64, expected: Int64) -> Double? {
+        guard expected > 0, bytes > 0, total >= bytes else { return nil }
+        let current = min(1, Double(total) / Double(expected))
+        let previous = Double(total - bytes) / Double(expected)
+        return floor(current * 20) > floor(previous * 20) ? current : nil
+    }
+}
+
 private struct Transfer: Codable {
     let owner: String
     let song: Song
@@ -61,6 +72,12 @@ private struct Transfer: Codable {
 }
 
 final class DownloadDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushRegistration.shared.received(deviceToken)
+    }
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        PushRegistration.shared.failed()
+    }
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
         guard identifier == Downloads.identifier else { completionHandler(); return }
@@ -148,12 +165,12 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                 didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                                 totalBytesExpectedToWrite expected: Int64) {
-        guard expected > 0, let info = Transfer.read(downloadTask) else { return }
-        let value = Double(totalBytesWritten) / Double(expected)
+        guard let value = DownloadProgress.step(bytes: bytesWritten, total: totalBytesWritten, expected: expected),
+              let info = Transfer.read(downloadTask) else { return }
         Task { @MainActor in
             let key = info.song.identity
             guard self.owner == info.owner, self.tasks[key] === downloadTask,
-                  value - (self.progress[key] ?? 0) >= 0.05 else { return }
+                  value > (self.progress[key] ?? 0) else { return }
             self.progress[key] = value
         }
     }

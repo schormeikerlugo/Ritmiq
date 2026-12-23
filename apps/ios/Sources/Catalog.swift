@@ -21,6 +21,7 @@ final class Catalog: ObservableObject {
     @Published private(set) var summary = ListeningSummary()
     @Published private(set) var mixes = [Mix]()
     private var mixSeed: String?
+    let discovery = DiscoveryCache()
     @Published private(set) var social = CommunityState()
     @Published private(set) var socialBusy = false
     @Published private(set) var sharing = false
@@ -131,8 +132,13 @@ final class Catalog: ObservableObject {
             mixes = []
         }
         var queries: [(kind: String, seed: String, title: String, subtitle: String)] = []
-        if let artist = latest.artist {
-            queries.append(("mix-by-track", "\(artist)::\(latest.title)", "Porque escuchaste \(latest.title)", "Canciones similares a \(artist)"))
+        if !mixes.contains(where: { $0.id == "mix-by-track" }) {
+            let songs = await client.hybridMix(latest, owner: owner, library: library)
+            guard !Task.isCancelled, owner == client.owner, latest.identity == mixSeed else { return }
+            if !songs.isEmpty {
+                mixes.append(Mix(id: "mix-by-track", title: "Porque escuchaste \(latest.title)",
+                    subtitle: latest.artist.map { "Canciones similares a \($0)" } ?? "Sugerencias de YouTube", songs: songs))
+            }
         }
         if let artist = summary.artists.first {
             queries.append(("similar-artist", artist, "Mix de \(artist)", "Artistas similares a los que más escuchas"))
@@ -291,6 +297,26 @@ final class Catalog: ObservableObject {
             await self.markShared(item, saved: true)
         }
     }
+    func importCollection(key source: String, name: String, cover: String?, songs: [Song]) async throws {
+        guard !working, !songs.isEmpty, demo || owner == client.owner else { throw ClientError.conflict }
+        working = true
+        defer { working = false }
+        if demo {
+            update(Playlist(id: UUID().uuidString, name: name, cover_url: nil, is_favorites: false,
+                playlist_tracks: songs.enumerated().map { .init(track_id: $0.element.id, position: $0.offset) }))
+            return
+        }
+        let tracks = try await materialize(songs)
+        try Task.checkCancellation()
+        let key = "ritmiq.collection.\(owner).\(source)"
+        let id = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString.lowercased()
+        UserDefaults.standard.set(id, forKey: key)
+        let list = try await client.importPlaylist(name: name, id: id, tracks: tracks, owner: owner, cover: cover)
+        guard owner == client.owner else { throw CancellationError() }
+        update(list)
+        UserDefaults.standard.removeObject(forKey: key)
+        offline = false
+    }
     private func materialize(_ songs: [Song]) async throws -> [Song] {
         var seen = Set<String>()
         var tracks = [Song]()
@@ -303,6 +329,7 @@ final class Catalog: ObservableObject {
             }
         }
         for song in songs where seen.insert(song.identity).inserted {
+            try Task.checkCancellation()
             guard socialAvailable else { throw CancellationError() }
             if demo {
                 guard let id = song.yt_id, let local = library.lookup[id] else { throw ClientError.social }

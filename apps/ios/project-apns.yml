@@ -1,0 +1,11 @@
+include:
+  - project.yml
+targets:
+  Ritmiq:
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Ritmiq.entitlements
+        RITMIQ_APNS_ENVIRONMENT: development
+    info:
+      properties:
+        RitmiqPushEnvironment: "$(RITMIQ_APNS_ENVIRONMENT)"

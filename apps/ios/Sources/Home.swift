@@ -71,7 +71,7 @@ struct ListeningSummary {
             guard let date, date >= cutoff else { continue }
             if counts[song.identity] == nil { top.append(song) }
             counts[song.identity, default: 0] += 1
-            if let artist = song.artist, library.artists[artist] != nil {
+            if let artist = song.artist, !artist.isEmpty {
                 artistCounts[artist, default: 0] += 1
             }
         }

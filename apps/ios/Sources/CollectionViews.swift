@@ -5,6 +5,7 @@ struct LibraryView: View {
     @Binding var filter: String
     let account: () -> Void
     @State private var creating = false
+    @State private var spotify = false
     @State private var searching = false
     @State private var query = ""
     @State private var alphabetical = false
@@ -36,12 +37,17 @@ struct LibraryView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        Button { alphabetical.toggle() } label: {
-                            HStack {
-                                Image(systemName: "arrow.up.arrow.down")
-                                Text(alphabetical ? "Orden alfabético" : "Recientes")
-                            }.font(.system(size: 13)).foregroundStyle(RQ.muted).frame(height: 48)
-                        }
+                        HStack {
+                            Button { alphabetical.toggle() } label: {
+                                Label(alphabetical ? "Orden alfabético" : "Recientes", systemImage: "arrow.up.arrow.down")
+                                    .foregroundStyle(RQ.muted)
+                            }
+                            Spacer()
+                            if filter == "Playlists" && (!catalog.demo || ProcessInfo.processInfo.arguments.contains("-ritmiq-music-test")) {
+                                Button("Importar de Spotify", systemImage: "arrow.down.circle") { spotify = true }
+                                    .foregroundStyle(RQ.hover)
+                            }
+                        }.font(.system(size: 13)).frame(minHeight: 48)
                         Divider()
                         if filter == "Playlists" {
                             ForEach(alphabetical ? playlists.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : playlists) {
@@ -63,6 +69,7 @@ struct LibraryView: View {
                 }.refreshable { await catalog.refresh() }
             }
         }.buttonStyle(PressStyle()).musicBackground().newPlaylist(isPresented: $creating)
+            .sheet(isPresented: $spotify) { SpotifyImportView() }
     }
 }
 
@@ -101,21 +108,6 @@ struct ArtistRow: View {
                 Spacer()
             }.frame(height: 72).contentShape(Rectangle())
         }.buttonStyle(PressStyle())
-    }
-}
-
-struct ArtistScreen: View {
-    @EnvironmentObject private var catalog: Catalog
-    let artist: String
-    var body: some View {
-        let songs = catalog.library.artists[artist] ?? []
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                Art(url: songs.first?.cover_url, icon: "User", pixels: 720).frame(width: 180, height: 180).clipShape(Circle())
-                Text(artist).font(.title.bold())
-                SongRows(songs: songs)
-            }.padding(.horizontal, 12)
-        }.navigationBarTitleDisplayMode(.inline).musicBackground()
     }
 }
 

@@ -103,9 +103,14 @@ struct Art: View {
     var pixels = 180
     var radius: CGFloat = 4
     var colorful = false
+    var square = true
     @State private var artwork: UIImage?
+    @ViewBuilder private var backdrop: some View {
+        if square { Rectangle().fill(RQ.card).aspectRatio(1, contentMode: .fit) }
+        else { Rectangle().fill(RQ.card) }
+    }
     var body: some View {
-        Rectangle().fill(RQ.card).aspectRatio(1, contentMode: .fit)
+        backdrop
             .overlay {
                 if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
                 else {

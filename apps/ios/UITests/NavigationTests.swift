@@ -8,7 +8,8 @@ final class NavigationTests: XCTestCase {
         add(image)
     }
 
-    @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false) -> XCUIApplication {
+    @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false,
+                                   music: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
@@ -16,9 +17,37 @@ final class NavigationTests: XCTestCase {
         if social { app.launchArguments += ["-ritmiq-social-test"] }
         if tv { app.launchArguments += ["-ritmiq-tv-test"] }
         if host { app.launchArguments += ["-ritmiq-host-test"] }
+        if music { app.launchArguments += ["-ritmiq-music-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testMusicImportAndArtistDemoOnly() {
+        let app = launch(music: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Importar de Spotify"].tap()
+        let field = app.textFields["Enlace de Spotify"]
+        field.tap()
+        field.typeText("spotify:playlist:0123456789abcdefghijAB")
+        app.buttons["Ver playlist"].tap()
+        XCTAssertTrue(app.buttons["Guardar playlist"].waitForExistence(timeout: 5))
+        capture("Spotify", app)
+        app.buttons["Guardar playlist"].tap()
+        XCTAssertTrue(app.buttons["Pulso verde"].waitForExistence(timeout: 5))
+        app.buttons["Artistas"].tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sesión local' AND label CONTAINS 'Artista'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Guardar discografía"].waitForExistence(timeout: 5))
+        capture("Artista", app)
+        app.buttons["Álbum Sesión nocturna"].tap()
+        XCTAssertTrue(app.buttons["Guardar álbum"].waitForExistence(timeout: 5))
+        capture("Album", app)
+        app.buttons["Guardar álbum"].tap()
+        XCTAssertTrue(app.buttons["Guardado"].waitForExistence(timeout: 4))
+        app.buttons["tab.Library"].tap()
+        app.buttons["Playlists"].tap()
+        XCTAssertTrue(app.buttons["Ritmiq · Sesión local – Sesión nocturna"].waitForExistence(timeout: 4))
     }
 
     @MainActor func testJamHostDemoOnly() {

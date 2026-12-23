@@ -7,11 +7,14 @@ import SwiftUI
 actor Artwork {
     static let shared = Artwork()
     private let images = NSCache<NSString, UIImage>()
+    private let colors = NSCache<NSString, UIColor>()
     private let session: URLSession
     private var pending: [String: Task<UIImage?, Never>] = [:]
 
     // Same 24x24 saturation-weighted sample as lib/dominant-color.js.
     func dominant(_ url: String?) async -> Color? {
+        guard let url else { return nil }
+        if let cached = colors.object(forKey: url as NSString) { return Color(uiColor: cached) }
         guard let image = await image(url, pixels: 420)?.cgImage else { return nil }
         var bytes = [UInt8](repeating: 0, count: 24 * 24 * 4)
         let rendered = bytes.withUnsafeMutableBytes { raw -> Bool in
@@ -34,11 +37,14 @@ actor Artwork {
         }
         guard total > 0 else { return nil }
         let value = sum * (0.7 / total)
-        return Color(red: value.x, green: value.y, blue: value.z)
+        let color = UIColor(red: value.x, green: value.y, blue: value.z, alpha: 1)
+        colors.setObject(color, forKey: url as NSString)
+        return Color(uiColor: color)
     }
 
     private init() {
         images.totalCostLimit = 32 * 1024 * 1024
+        colors.countLimit = 128
         let config = URLSessionConfiguration.default
         config.urlCache = URLCache(memoryCapacity: 8 * 1024 * 1024, diskCapacity: 120 * 1024 * 1024,
                                    diskPath: "ritmiq-covers")
@@ -49,14 +55,14 @@ actor Artwork {
     }
 
     func image(_ value: String?, pixels: Int) async -> UIImage? {
-        guard let value, let url = URL(string: value), url.scheme == "https" else { return nil }
+        guard !Task.isCancelled, let value, let url = URL(string: value), url.scheme == "https" else { return nil }
         let key = "\(pixels):\(value)"
         if let result = images.object(forKey: key as NSString) { return result }
         if let task = pending[key] { return await task.value }
         let task = Task<UIImage?, Never> { [session] in
             guard let (data, response) = try? await session.data(from: url),
                   (response as? HTTPURLResponse)?.statusCode == 200,
-                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                  let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

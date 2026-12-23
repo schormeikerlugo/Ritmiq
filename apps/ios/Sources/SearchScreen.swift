@@ -24,7 +24,7 @@ struct SearchScreen: View {
             if value != submitted { submitted = ""; results = nil; request = UUID(); failed = false; searching = false }
         }
         .task(id: request) {
-            guard !catalog.demo, !submitted.isEmpty else { return }
+            guard !catalog.demo, !submitted.isEmpty, results == nil else { return }
             do {
                 let response = try await catalog.client.search(submitted)
                 try Task.checkCancellation()
@@ -80,7 +80,11 @@ struct SearchScreen: View {
         let local = library.songs.filter { $0.matches(term) }
         let ids = Set(local.map(\.identity))
         let remote = (results?.songs(in: library) ?? []).filter { !ids.contains($0.identity) }
-        let artists = library.artists.keys.filter { $0.localizedStandardContains(term) }.sorted()
+        let channels = remote.compactMap { song -> String? in
+            guard let channel = song.artist, channel.hasSuffix(" - Topic") else { return nil }
+            return String(channel.dropLast(" - Topic".count))
+        }
+        let artists = Set(library.artists.keys).union(channels).filter { $0.localizedStandardContains(term) }.sorted()
         let lists = library.playlists.filter { $0.name.localizedStandardContains(term) }
         let tracks = filter == "Todo" || filter == "Canciones"
         let people = filter == "Todo" || filter == "Artistas"

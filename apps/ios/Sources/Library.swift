@@ -172,8 +172,9 @@ final class Client {
     #if targetEnvironment(simulator)
     init(testSession: URLSession, owner: String) {
         http = testSession
-        settings = ["VITE_SUPABASE_URL": "https://ritmiq.invalid", "VITE_SUPABASE_ANON_KEY": "test"]
-        credentials = Credentials(refresh: "", user: owner, device: "test")
+        settings = ["VITE_SUPABASE_URL": "https://ritmiq.invalid", "VITE_SUPABASE_ANON_KEY": "test",
+                    "VITE_SERVER_URL": "https://music.ritmiq.invalid"]
+        credentials = Credentials(refresh: "", user: owner, device: "test", token: "device-test")
         active = Session(user: .init(id: owner, email: nil), access_token: "test", refresh_token: "", expires_in: nil)
         expiry = .distantFuture
     }
@@ -190,8 +191,8 @@ final class Client {
         guard let url = base(server ? "VITE_SERVER_URL" : "VITE_SUPABASE_URL") else { throw ClientError.setup }
         let items = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         var target = url.appending(path: path).appending(queryItems: items)
-        if path == "functions/v1/search-users", var parts = URLComponents(url: target, resolvingAgainstBaseURL: false) {
-            // URLSearchParams on the server interprets an unescaped + in an email as a space.
+        if var parts = URLComponents(url: target, resolvingAgainstBaseURL: false), parts.percentEncodedQuery?.contains("+") == true {
+            // URLSearchParams interprets an unescaped + in emails and artist names as a space.
             parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
             target = parts.url ?? target
         }
@@ -424,6 +425,13 @@ final class Client {
         let bytes = try await live(path, owner: owner, params: params, body: body, method: method)
         return try JSONDecoder().decode(T.self, from: bytes)
     }
+    func pushSubscription(_ token: Data?, environment: String, owner: String) async throws {
+        guard let device = credentials?.device, self.owner == owner else { throw CancellationError() }
+        let hex = token.map { $0.map { String(format: "%02x", $0) }.joined() }
+        try await live("rpc/set_ios_push", owner: owner, body: [
+            "p_installation": device, "p_environment": environment, "p_token": (hex as Any?) ?? NSNull()
+        ], prefer: "return=minimal")
+    }
     func unreadCount(owner: String) async throws -> Int {
         let token = try await socialToken(owner)
         async let pending: [[String: String]] = request("rest/v1/friendships", params: [
@@ -529,6 +537,11 @@ final class Client {
         // A malformed legacy snapshot must not prevent loading friends and pending requests.
         return rows.compactMap(\.value)
     }
+    func spotify(_ source: SpotifySource, owner: String) async throws -> SpotifyPlaylist {
+        guard self.owner == owner else { throw CancellationError() }
+        guard let token = credentials?.token else { throw ClientError.pending }
+        return try await request("spotify/playlist", params: ["url": source.link], jwt: token, server: true)
+    }
     func search(_ query: String) async throws -> SearchResponse {
         guard let token = credentials?.token else { throw ClientError.pending }
         return try await request("yt/search", params: ["q": query], jwt: token, server: true)
@@ -564,11 +577,13 @@ final class Client {
         guard let result = rows.first else { throw ClientError.conflict }
         return result
     }
-    func importPlaylist(name: String, id: String, tracks: [Song], owner: String) async throws -> Playlist {
+    func importPlaylist(name: String, id: String, tracks: [Song], owner: String, cover: String? = nil) async throws -> Playlist {
         let token = try await socialToken(owner)
+        var fields = ["name": name, "user_id": owner, "id": id]
+        fields["cover_url"] = cover
         // The same import ID survives an interrupted copy. Never toggle membership on retry.
         _ = try await send("rest/v1/playlists", params: ["on_conflict": "id"],
-            body: ["name": name, "user_id": owner, "id": id], jwt: token, prefer: "resolution=ignore-duplicates,return=minimal")
+            body: fields, jwt: token, prefer: "resolution=ignore-duplicates,return=minimal")
         let rows: [[String: Any]] = tracks.enumerated().map { index, song in
             ["playlist_id": id, "track_id": song.id, "position": index]
         }
