@@ -50,6 +50,14 @@ struct Playlist: Codable, Identifiable, Hashable {
     func songs(in library: [String: Song]) -> [Song] {
         playlist_tracks.sorted { $0.position < $1.position }.compactMap { library[$0.track_id] }
     }
+
+    func reordered(_ ids: [String]) throws -> Playlist {
+        guard ids.count == playlist_tracks.count, Set(ids).count == ids.count,
+              Set(ids) == Set(playlist_tracks.map(\.track_id)) else { throw ClientError.conflict }
+        var result = self
+        result.playlist_tracks = ids.enumerated().map { Entry(track_id: $0.element, position: $0.offset) }
+        return result
+    }
 }
 
 struct Library {
@@ -595,6 +603,24 @@ final class Client {
         guard let list = lists.first, Set(tracks.map(\.id)).isSubset(of: list.playlist_tracks.map(\.track_id))
             else { throw ClientError.conflict }
         return list
+    }
+    func saveOrder(_ ids: [String], in original: Playlist, owner: String) async throws {
+        let ordered = try original.reordered(ids)
+        let token = try await socialToken(owner)
+        // A stale upsert could bring back a track deleted on another device.
+        // Compare the saved positions before sending the same bulk write as the PWA.
+        let lists: [Playlist] = try await request("rest/v1/playlists", params: [
+            "select": "id,name,cover_url,is_favorites,playlist_tracks(track_id,position)",
+            "id": "eq.\(original.id)", "user_id": "eq.\(owner)"
+        ], jwt: token)
+        guard let remote = lists.first, remote.id == original.id,
+              remote.playlist_tracks.count == original.playlist_tracks.count,
+              Set(remote.playlist_tracks) == Set(original.playlist_tracks) else { throw ClientError.conflict }
+        let rows: [[String: Any]] = ordered.playlist_tracks.map {
+            ["playlist_id": original.id, "track_id": $0.track_id, "position": $0.position]
+        }
+        _ = try await send("rest/v1/playlist_tracks", params: ["on_conflict": "playlist_id,track_id"],
+                           jwt: token, prefer: "resolution=merge-duplicates,return=minimal", rows: rows)
     }
     func createPlaylist(_ name: String, favorites: Bool = false) async throws -> Playlist {
         struct Row: Decodable { let id: String; let name: String; let cover_url: String? }

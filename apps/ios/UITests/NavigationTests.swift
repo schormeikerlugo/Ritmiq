@@ -28,6 +28,97 @@ final class NavigationTests: XCTestCase {
         return app
     }
 
+    @MainActor private func backFromEdge(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.008, dy: 0.44))
+        start.press(forDuration: 0.06, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.44)))
+    }
+
+    @MainActor func testPlaylistDragAndEdgeBack() {
+        let app = launch(scroll: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Recorrido"].tap()
+        let first = app.buttons["Reproducir Pista 1"]
+        let third = app.buttons["Reproducir Pista 3"]
+        XCTAssertTrue(third.waitForExistence(timeout: 4))
+        capture("OrdenInicial", app)
+        third.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.8, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        capture("OrdenArrastre", app)
+        XCTAssertLessThan(third.frame.midY, first.frame.midY)
+        app.buttons["Ordenar canciones"].tap()
+        capture("OrdenEditar", app)
+        app.buttons["Terminar de ordenar"].tap()
+        app.buttons["Opciones de Pista 3"].tap()
+        app.buttons["Mover en la playlist"].tap()
+        app.buttons["Mover al final"].tap()
+        XCTAssertTrue(first.isHittable)
+        for _ in 0..<3 { app.collectionViews["playlist.list"].swipeUp() }
+        capture("OrdenFinal", app)
+        XCTAssertTrue(third.isHittable)
+        XCTAssertGreaterThan(third.frame.minY, app.buttons["Reproducir Pista 24"].frame.minY)
+        backFromEdge(app)
+        XCTAssertTrue(app.buttons["Recorrido"].waitForExistence(timeout: 4))
+        app.buttons["Recorrido"].tap()
+        XCTAssertTrue(first.waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(app.buttons["Reproducir Pista 4"].frame.minY, first.frame.minY)
+        XCTAssertFalse(third.isHittable)
+    }
+
+    @MainActor func testEdgeBackThroughAlbumArtistAndActivity() {
+        let app = launch(music: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["stats.streak"].tap()
+        XCTAssertTrue(app.buttons["award.days.7"].waitForExistence(timeout: 4))
+        backFromEdge(app)
+        XCTAssertTrue(app.buttons["stats.streak"].waitForExistence(timeout: 4))
+        app.buttons["tab.Library"].tap()
+        app.buttons["Artistas"].tap()
+        let artist = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sesión local' AND label CONTAINS 'Artista'")).firstMatch
+        artist.tap()
+        let album = app.buttons["Álbum Sesión nocturna"]
+        album.tap()
+        XCTAssertTrue(app.buttons["Guardar álbum"].waitForExistence(timeout: 4))
+        backFromEdge(app)
+        XCTAssertTrue(album.waitForExistence(timeout: 4))
+        backFromEdge(app)
+        XCTAssertTrue(artist.waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testOrderHandlesAndSearchKeepCurrentPlayback() {
+        let app = launch(scroll: true, reduced: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Recorrido"].tap()
+        let field = app.textFields["Buscar en esta playlist"]
+        field.tap()
+        field.typeText("Pista 1\n")
+        XCTAssertFalse(app.buttons["Ordenar canciones"].isEnabled)
+        app.buttons["Borrar"].tap()
+        XCTAssertTrue(app.buttons["Ordenar canciones"].isEnabled)
+        app.buttons["Reproducir Pista 1"].tap()
+        app.buttons["Pausar Pista 1"].tap()
+        let first = app.buttons["Reanudar Pista 1"]
+        let third = app.buttons["Reproducir Pista 3"]
+        let y1 = first.frame.midY
+        let y3 = third.frame.midY
+        app.buttons["Ordenar canciones"].tap()
+        let grip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: y1 / app.frame.height))
+        grip.press(forDuration: 0.3, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: y3 - y1 + 18)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+        capture("OrdenTirador", app)
+        app.buttons["Terminar de ordenar"].tap()
+        XCTAssertGreaterThan(first.frame.midY, third.frame.midY)
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("Pista 1"))
+        XCTAssertEqual(app.buttons["mini.transport"].label, "Reproducir")
+        app.buttons["Seleccionar canciones"].tap()
+        XCTAssertFalse(app.buttons["Ordenar canciones"].isEnabled)
+        app.buttons["Salir de selección"].tap()
+        app.buttons["playlist.transport"].tap()
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("La canción"))
+    }
+
     @MainActor func testCoverSwipeAndKaraoke() {
         let app = launch(scroll: true, lyrics: true)
         app.buttons["Probar con tres pistas locales"].tap()
@@ -75,7 +166,7 @@ final class NavigationTests: XCTestCase {
         app.buttons["Recorrido"].tap()
         XCTAssertTrue(app.staticTexts["1 de 24 descargadas"].waitForExistence(timeout: 5))
         capture("DescargasLista", app)
-        app.buttons["Volver"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Descargados"].tap()
         let cancel = app.buttons["Cancelar descarga de Pista 3"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 4))
@@ -183,7 +274,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(spotify.frame.height, 44)
         capture("BibliotecaSpotify", app)
         app.buttons["Recorrido"].tap()
-        let scroll = app.scrollViews.firstMatch
+        let scroll = app.collectionViews["playlist.list"]
         XCTAssertTrue(app.buttons["Seleccionar canciones"].waitForExistence(timeout: 5))
         capture("ListaInicial", app)
         app.buttons["Seleccionar canciones"].tap()
@@ -225,7 +316,7 @@ final class NavigationTests: XCTestCase {
         app.buttons["Seleccionar canciones"].tap()
         app.buttons["Seleccionar Pista 3"].tap()
         app.buttons["Seleccionar Pista 1"].tap()
-        for _ in 0..<3 { app.scrollViews.firstMatch.swipeUp() }
+        for _ in 0..<3 { app.collectionViews["playlist.list"].swipeUp() }
         let last = app.buttons["Seleccionar Pista 24"]
         XCTAssertTrue(last.isHittable)
         XCTAssertLessThanOrEqual(last.frame.maxY + 12, app.buttons["Reproducir selección"].frame.minY)
@@ -265,7 +356,7 @@ final class NavigationTests: XCTestCase {
         app.buttons["Pulso verde"].tap()
         XCTAssertTrue(app.buttons["Opciones de Órbita"].waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["Opciones de Prisma"].exists)
-        app.buttons["Volver"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Artistas"].tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sesión local' AND label CONTAINS 'Artista'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Guardar discografía"].waitForExistence(timeout: 5))
@@ -513,6 +604,8 @@ final class NavigationTests: XCTestCase {
         app.buttons["Volver al inicio de sesión"].tap()
         app.buttons["¿Olvidaste tu contraseña?"].tap()
         XCTAssertTrue(app.buttons["Enviar enlace"].waitForExistence(timeout: 4))
+        backFromEdge(app)
+        XCTAssertTrue(app.buttons["Crear una"].waitForExistence(timeout: 4))
     }
 
     @MainActor func testDemoNavigation() {
@@ -533,7 +626,7 @@ final class NavigationTests: XCTestCase {
         app.buttons["Primer pulso"].tap()
         XCTAssertTrue(app.buttons["playlist.transport"].waitForExistence(timeout: 4))
         capture("Playlist", app)
-        app.buttons["Volver"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Artistas"].tap()
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Sesión local'")).firstMatch.waitForExistence(timeout: 4))
         app.buttons["Descargados"].tap()

@@ -156,7 +156,7 @@ struct ShareMusicSheet: View {
                         }.disabled(!enabled).accessibilityIdentifier("share.send")
                     }.padding(16).background(RQ.base)
                 }
-        }.interactiveDismissDisabled(catalog.sharing)
+        }.presentationDragIndicator(.visible).interactiveDismissDisabled(catalog.sharing)
             .task { await catalog.loadSocial() }
     }
 }

@@ -164,15 +164,37 @@ struct PlaylistView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var downloads: Downloads
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var color: Color?
     @State private var sharing = false
     @State private var selecting = false
+    @State private var ordering = false
     @State private var selection = Set<String>()
     @State private var compactHeader = false
+    @State private var hadMini: Bool?
     let playlist: Playlist
     let songs: [Song]
+
+    private var canOrder: Bool {
+        !selecting && query.isEmpty && songs.count > 1 && songs.count == playlist.playlist_tracks.count
+    }
+
+    private func move(_ source: IndexSet, _ destination: Int) {
+        guard canOrder else { return }
+        catalog.moveTracks(in: playlist, songs: songs, from: source, to: destination)
+    }
+
+    private var orderButton: some View {
+        Button {
+            withAnimation(motion.standard()) { ordering.toggle() }
+        } label: {
+            Image(systemName: ordering ? "checkmark" : "arrow.up.arrow.down")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(ordering ? RQ.trackAccent : RQ.text)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }.accessibilityLabel(ordering ? "Terminar de ordenar" : "Ordenar canciones")
+            .disabled((!canOrder || catalog.working) && !ordering)
+    }
 
     var body: some View {
         let visible = songs.filter { $0.matches(query) }
@@ -183,10 +205,12 @@ struct PlaylistView: View {
             && player.jam?.following != true && !player.controllingTV
         ScrollViewReader { reader in
             playlistScroll(visible, downloadable: downloadable, pending: pending, currentList: currentList, cover: cover)
-                .onChange(of: player.queue.current?.identity) { previous, current in
-                    // The first play adds the mini player and shortens the viewport.
-                    if previous == nil, let current, current == visible.last?.identity {
-                        reader.scrollTo("playlist.end", anchor: .bottom)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                    // Wait for List to receive its smaller viewport before scrolling.
+                    let current = player.queue.current
+                    defer { hadMini = current != nil }
+                    if hadMini == false, let last = visible.last, last.identity == current?.identity {
+                        DispatchQueue.main.async { reader.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
         }
@@ -197,14 +221,15 @@ struct PlaylistView: View {
         let transferring = downloadable.contains(where: downloads.pending)
         let ready = downloadable.filter(downloads.contains).count
         let failed = downloadable.filter { downloads.failed[$0.identity] != nil }.count
-        return ScrollView {
-            LazyVStack(spacing: 12) {
+        let onMove: ((IndexSet, Int) -> Void)? = canOrder && !catalog.working ? move : nil
+        return List {
+            VStack(spacing: 12) {
                 Art(url: cover, icon: playlist.is_favorites ? "Heart" : "Music", pixels: 720, radius: 8, colorful: !playlist.is_favorites)
-                    .frame(width: 180, height: 180).shadow(color: .black.opacity(0.35), radius: 16, y: 8).padding(.top, 32)
-                    .onGeometryChange(for: Bool.self) { geometry in
-                        geometry.frame(in: .named("playlist.viewport")).maxY < 64
-                    } action: { compactHeader = $0 }
+                    .frame(width: 180, height: 180).shadow(color: .black.opacity(0.35), radius: 16, y: 8).padding(.top, 12)
                 Text(playlist.name).font(.system(size: 22, weight: .bold)).multilineTextAlignment(.center)
+                    .onGeometryChange(for: Bool.self) { geometry in
+                        geometry.frame(in: .named("playlist.viewport")).maxY < 8
+                    } action: { compactHeader = $0 }
                 Text("\(songs.count) \(songs.count == 1 ? "canción" : "canciones") · \(time(songs.reduce(0) { $0 + ($1.duration_seconds ?? 0) }))")
                     .font(.subheadline).foregroundStyle(RQ.muted)
                 HStack(spacing: 4) {
@@ -227,7 +252,8 @@ struct PlaylistView: View {
                     } label: {
                         Icon("ListChecks", 22).foregroundStyle(selecting ? RQ.trackAccent : RQ.text)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.accessibilityLabel("Seleccionar canciones").disabled(visible.isEmpty)
+                    }.accessibilityLabel("Seleccionar canciones").disabled(visible.isEmpty || ordering)
+                    if songs.count > 1 { orderButton }
                     Menu {
                         if catalog.socialAvailable && (!downloadable.isEmpty || catalog.demo && !songs.isEmpty) {
                             Button("Compartir con amigos", systemImage: "paperplane") { sharing = true }
@@ -258,40 +284,70 @@ struct PlaylistView: View {
                         }
                     }.font(.subheadline).foregroundStyle(RQ.muted)
                 }
-                SearchBox(text: $query, prompt: "Buscar en esta playlist").disabled(selecting)
-                if visible.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
-                else { LazyVStack(spacing: 4) { SongRows(songs: visible, selection: selecting ? $selection : nil) } }
-                Color.clear.frame(height: 12).id("playlist.end").accessibilityHidden(true)
-            }.padding(.horizontal, 16)
+                if ordering {
+                    Label(catalog.working ? "Guardando cambios…" : "Arrastra las canciones para cambiar su posición.",
+                          systemImage: catalog.working ? "arrow.triangle.2.circlepath" : "line.3.horizontal")
+                        .font(.subheadline).foregroundStyle(RQ.muted).frame(minHeight: 44)
+                } else {
+                    SearchBox(text: $query, prompt: "Buscar en esta playlist").disabled(selecting)
+                }
+                if visible.isEmpty {
+                    if query.isEmpty { Text("Sin canciones").foregroundStyle(RQ.muted) }
+                    else { ContentUnavailableView.search(text: query) }
+                }
+            }
+            .buttonStyle(PressStyle())
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            .listRowInsets(.init(top: 0, leading: 16, bottom: 10, trailing: 16))
+            .moveDisabled(true)
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, song in
+                Group {
+                    if ordering {
+                        HStack(spacing: 12) {
+                            Art(url: song.cover_url).frame(width: 44, height: 44)
+                            SongDetails(title: song.title, artist: song.artist, duration: song.duration_seconds,
+                                        active: player.queue.current?.identity == song.identity)
+                        }.padding(.leading, 8).padding(.vertical, 8)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(song.title).accessibilityValue("\(index + 1) de \(visible.count)")
+                    } else {
+                        SongRow(song: song, selection: selecting ? $selection : nil, songs: visible, offset: index, move: onMove)
+                    }
+                }
+                .padding(.bottom, index == visible.count - 1 ? 22 : 0)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                .listRowInsets(.init(top: 2, leading: 16, bottom: 2, trailing: 16))
+            }.onMove(perform: onMove)
         }
+        .listStyle(.plain).scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .environment(\.editMode, .constant(ordering ? .active : .inactive))
+        .accessibilityIdentifier("playlist.list")
+        .onChange(of: canOrder) { _, enabled in if !enabled { ordering = false } }
         .coordinateSpace(name: "playlist.viewport")
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaInset(edge: .bottom, spacing: selecting ? 12 : 0) {
             ZStack {
                 if selecting { selectionBar(visible).transition(motion.rise) }
             }.animation(motion.emphasized(0.2), value: selecting)
         }
-        .overlay(alignment: .topLeading) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Icon("ArrowLeft").foregroundStyle(.white).frame(width: 44, height: 44)
-                        .background(.black.opacity(0.5), in: Circle())
-                }.accessibilityLabel("Volver")
-                if compactHeader {
-                    Text(playlist.name).font(.headline).lineLimit(1).foregroundStyle(RQ.text)
-                    Spacer(minLength: 0)
-                    Button { selecting.toggle(); selection.removeAll() } label: {
-                        Icon(selecting ? "X" : "ListChecks", 22).frame(width: 44, height: 44).contentShape(Rectangle())
-                    }.foregroundStyle(RQ.text).disabled(visible.isEmpty && !selecting)
-                        .accessibilityLabel(selecting ? "Cancelar selección" : "Seleccionar canciones")
+        .navigationTitle(compactHeader ? playlist.name : "")
+        .musicNavigationBar(compact: compactHeader)
+        .toolbar {
+            if compactHeader {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if canOrder { orderButton }
+                    if !ordering {
+                        Button { selecting.toggle(); selection.removeAll() } label: {
+                            Icon(selecting ? "X" : "ListChecks", 22).frame(width: 44, height: 44).contentShape(Rectangle())
+                        }.foregroundStyle(RQ.text).disabled(visible.isEmpty && !selecting)
+                            .accessibilityLabel(selecting ? "Cancelar selección" : "Seleccionar canciones")
+                    }
                 }
-            }.padding(.horizontal, 12).padding(.vertical, compactHeader ? 6 : 12)
-                .background { if compactHeader { RQ.nav.ignoresSafeArea(edges: .top) } }
-                .animation(motion.standard(0.18), value: compactHeader)
+            }
         }
         .background(LinearGradient(colors: [color ?? RQ.accent.opacity(0.38), RQ.base], startPoint: .top,
                                    endPoint: .init(x: 0.5, y: 0.55)).ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
         .task(id: cover) {
             let next = await Artwork.shared.dominant(cover)
             guard !Task.isCancelled else { return }

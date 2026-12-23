@@ -101,7 +101,7 @@ struct SpotifyImportView: View {
             }
             .musicBackground().navigationTitle("Importar de Spotify").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Cancelar") { operation?.cancel(); dismiss() }.disabled(saving) }
-        }.interactiveDismissDisabled(saving).onDisappear { operation?.cancel() }
+        }.presentationDragIndicator(.visible).interactiveDismissDisabled(saving).onDisappear { operation?.cancel() }
     }
 
     private var linkForm: some View {

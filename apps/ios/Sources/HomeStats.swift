@@ -179,7 +179,7 @@ struct ActivityScreen: View {
                 SectionTitle(title: "Horas de música")
                 gallery(values: Celebration.hours, hours: true)
             }.padding(16)
-        }.musicBackground().navigationBarTitleDisplayMode(.inline).refreshable { store.refresh() }
+        }.musicBackground().musicNavigationBar().refreshable { store.refresh() }
     }
     private func gallery(values: [Int], hours: Bool) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {

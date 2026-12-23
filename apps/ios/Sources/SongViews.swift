@@ -72,7 +72,7 @@ struct SongRows: View {
     }
 }
 
-private struct SongRow: View {
+struct SongRow: View {
     @Environment(\.motion) private var motion
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
@@ -80,6 +80,7 @@ private struct SongRow: View {
     let selection: Binding<Set<String>>?
     let songs: [Song]
     let offset: Int
+    var move: ((IndexSet, Int) -> Void)?
     private var active: Bool { player.queue.current?.identity == song.identity }
     private var selected: Bool { selection?.wrappedValue.contains(song.identity) == true }
     private var action: String {
@@ -125,9 +126,16 @@ private struct SongRow: View {
                 .accessibilityValue([song.artist, song.duration_seconds.map(time), download == .idle ? nil : download.label]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityActions {
+                    if let move {
+                        if offset > 0 { Button("Subir canción") { move([offset], offset - 1) } }
+                        if offset + 1 < songs.count { Button("Bajar canción") { move([offset], offset + 2) } }
+                    }
+                }
             if selection == nil {
                 FavoriteButton(song: song)
-                SongMenu(song: song)
+                SongMenu(song: song, toStart: offset > 0 ? move.map { action in { action([offset], 0) } } : nil,
+                         toEnd: offset + 1 < songs.count ? move.map { action in { action([offset], songs.count) } } : nil)
             }
         }
         .padding(.leading, 8).padding(.trailing, selection == nil ? 0 : 6)
@@ -145,6 +153,8 @@ struct SongMenu: View {
     @State private var creating = false
     @State private var sharing: MusicShare?
     let song: Song
+    var toStart: (() -> Void)?
+    var toEnd: (() -> Void)?
     var body: some View {
         let saved = catalog.library.saved(song)
         let favorite = catalog.library.isFavorite(song)
@@ -166,6 +176,12 @@ struct SongMenu: View {
                     }
                 }
             }.disabled(catalog.working)
+            if toStart != nil || toEnd != nil {
+                Menu("Mover en la playlist", systemImage: "arrow.up.arrow.down") {
+                    if let toStart { Button("Mover al principio", systemImage: "arrow.up.to.line", action: toStart) }
+                    if let toEnd { Button("Mover al final", systemImage: "arrow.down.to.line", action: toEnd) }
+                }
+            }
             Divider()
             Button("Reproducir después", systemImage: "text.line.first.and.arrowtriangle.forward") {
                 player.enqueue(saved ?? song, next: true)

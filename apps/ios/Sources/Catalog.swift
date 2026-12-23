@@ -386,6 +386,31 @@ final class Catalog: ObservableObject {
     func toggle(_ song: Song, in list: Playlist) {
         perform { try await self.change(song, list) }
     }
+    func moveTracks(in list: Playlist, songs: [Song], from source: IndexSet, to destination: Int) {
+        guard !working, !source.isEmpty, source.allSatisfy(songs.indices.contains),
+              (0...songs.count).contains(destination), demo || client.owner == owner else { return }
+        var ids = songs.map(\.id)
+        guard library.playlists.contains(list),
+              list.playlist_tracks.sorted(by: { $0.position < $1.position }).map(\.track_id) == ids else {
+            message = ClientError.conflict.localizedDescription
+            return
+        }
+        ids.move(fromOffsets: source, toOffset: destination)
+        guard ids != songs.map(\.id), let result = try? list.reordered(ids) else { return }
+        // List needs its model updated synchronously. Persist only the confirmed order.
+        update(result, persist: false)
+        guard !demo else { return }
+        perform {
+            do {
+                try await self.client.saveOrder(ids, in: list, owner: self.owner)
+                guard self.client.owner == self.owner else { throw CancellationError() }
+                self.cache()
+            } catch {
+                self.update(list, persist: false)
+                throw error
+            }
+        }
+    }
     private func newList(_ name: String, favorites: Bool) async throws -> Playlist {
         let list = demo ? Playlist(id: UUID().uuidString, name: name, cover_url: nil,
                                    is_favorites: favorites, playlist_tracks: [])
@@ -408,11 +433,11 @@ final class Catalog: ObservableObject {
         }
         update(current)
     }
-    private func update(_ playlist: Playlist) {
+    private func update(_ playlist: Playlist, persist: Bool = true) {
         var lists = library.playlists
         if let index = lists.firstIndex(where: { $0.id == playlist.id }) { lists[index] = playlist }
         else { lists.insert(playlist, at: playlist.is_favorites ? 0 : lists.count) }
         library = Library(songs: library.songs, playlists: lists)
-        cache()
+        if persist { cache() }
     }
 }

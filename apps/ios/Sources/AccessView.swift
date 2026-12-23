@@ -72,6 +72,11 @@ struct AccessView: View {
             }.padding(.horizontal, 24).padding(.bottom, 28).disabled(busy)
                 .animation(motion.standard(), value: mode)
         }.scrollDismissesKeyboard(.interactively)
+            .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { value in
+                guard mode != .login, !busy, value.startLocation.x <= 22,
+                      value.translation.width > 80, value.translation.width > abs(value.translation.height) * 2 else { return }
+                change(.login)
+            })
     }
 
     @ViewBuilder private var form: some View {

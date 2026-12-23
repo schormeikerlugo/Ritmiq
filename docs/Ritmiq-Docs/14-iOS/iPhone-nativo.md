@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.9: interfaz SwiftUI basada en la PWA móvil, con karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.10: interfaz SwiftUI basada en la PWA móvil, con orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -70,6 +70,12 @@ Las filas distinguen espera, progreso conocido, progreso sin tamaño anunciado, 
 En Biblioteca, la lupa y el icono verde de Spotify permanecen en la cabecera. El botón **+** de la fila de ordenación crea una playlist. En cada canción, el corazón permite cambiar Favoritas y **…** abre el resto de acciones. Tocar la pista activa pausa o reanuda sin reconstruir la cola; en una Jam sincronizada el invitado conserva el acceso a la sala.
 
 En una playlist, el icono de lista con marcas permite seleccionar varias canciones. La barra inferior ofrece reproducción y cola locales, y descarga de pistas pendientes. El orden de reproducción sigue el de la playlist filtrada. Al desplazarse, la cabecera compacta mantiene el título y el acceso a selección. `MusicTabs` reserva la altura efectiva de las pestañas y el minirreproductor, con 12 puntos de separación adicionales y margen al final de las listas.
+
+Para cambiar el orden de una playlist, incluida **Favoritas**, mantén pulsada una canción y arrástrala o toca **Ordenar canciones** (↑↓) para mostrar los tiradores de iOS. En **… → Mover en la playlist** puedes llevarla directamente al principio o al final. VoiceOver ofrece acciones para subir o bajar una posición. Termina la selección múltiple y borra el filtro de búsqueda para poder ordenar.
+
+El orden nuevo se aplica al volver a reproducir la playlist. La cola que ya está sonando se conserva. Cada movimiento requiere conexión: `Catalog` actualiza la vista de inmediato y `Client` compara las posiciones con las de la cuenta antes de enviar una escritura por lote a `playlist_tracks`, con la misma clave `playlist_id,track_id` que la PWA. Si falla, se restaura la vista anterior. La comprobación y la escritura son peticiones separadas; un cambio simultáneo entre ambas puede requerir actualizar Biblioteca.
+
+Desliza desde el borde izquierdo hacia la derecha para volver desde una playlist, un artista, un álbum o la actividad. En registro y recuperación el gesto vuelve al inicio de sesión y borra la contraseña. Las hojas de cola, importación y envío muestran un tirador para cerrarlas hacia abajo. El guardado y el envío conservan su protección contra cierres involuntarios.
 
 `testLongPlaylistAndBottomClearance` y `testSelectionKeepsOriginalOrderAndLastRowAccessible` comprueban con 24 pistas locales la posición y el acceso a la última fila sin reproductor, cuando aparece y durante la selección múltiple en tema claro.
 
@@ -162,6 +168,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.10.0, orden manual sincronizado, cabeceras translúcidas y navegación desde el borde.
 - 2026-12-23: versión 1.9.0, gestos de carátula, karaoke sincronizado, fondo ambiental, pulso reactivo al audio y estados de descarga.
 - 2026-12-23: versión 1.8.0, transiciones nativas, vinilo, halo y barras de reproducción. Se incorporó el icono de flecha que faltaba en «Conectar a mi TV».
 - 2026-12-23: versión 1.7.1, icono de Spotify de la PWA, selección de canciones, Favoritas en cada fila y espacio reservado para los controles inferiores.

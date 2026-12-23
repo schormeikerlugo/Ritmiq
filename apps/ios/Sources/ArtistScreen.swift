@@ -56,7 +56,7 @@ struct ArtistScreen: View {
                     }
                 }.padding(.horizontal, 16)
             }.padding(.bottom, 24)
-        }.navigationBarTitleDisplayMode(.inline).musicBackground()
+        }.musicBackground().musicNavigationBar()
             .task(id: retry) {
                 guard profile == nil else { return }
                 failed = false
@@ -168,7 +168,7 @@ struct AlbumScreen: View {
                     Button("Reintentar carga del álbum", systemImage: "arrow.clockwise") { retry += 1 }
                 } else { ProgressView("Buscando canciones…") }
             }.padding(16).padding(.bottom, 8)
-        }.musicBackground().navigationBarTitleDisplayMode(.inline)
+        }.musicBackground().musicNavigationBar()
             .task(id: retry) {
                 failed = false
                 do { detail = try await catalog.resolveAlbum(artist: artist, title: album.title) }

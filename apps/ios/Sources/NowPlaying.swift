@@ -183,7 +183,7 @@ struct NowPlaying: View {
             }.foregroundStyle(RQ.text).buttonStyle(PressStyle())
             .background(AmbientCover(url: song.cover_url, moving: moving && !showLyrics && coverVisible,
                                      reading: showLyrics, intensity: intensity))
-            .sheet(isPresented: $showQueue) { QueueView() }
+            .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
             .onChange(of: analyze, initial: true) { _, enabled in player.setAnalysis(enabled) }
             .onDisappear { player.setAnalysis(false) }
             .onAppear { player.setAnalysis(analyze) }

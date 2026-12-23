@@ -156,6 +156,28 @@ struct MusicTabs: View {
     }
 }
 
+// Leave the system back item and interactive pop gesture intact. The material
+// extends into the navigation safe area without covering the first row.
+private struct MusicNavigationBar: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.motion) private var motion
+    let compact: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .overlay(alignment: .top) {
+                Color.clear.frame(height: 1)
+                    .background(opaque ? AnyShapeStyle(RQ.nav) : AnyShapeStyle(.thinMaterial), ignoresSafeAreaEdges: .top)
+                    .opacity(compact ? (opaque ? 1 : 0.88) : 0)
+                    .animation(motion.standard(0.18), value: compact)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+}
+
 private struct Feedback: ViewModifier {
     @EnvironmentObject private var catalog: Catalog
     let enabled: Bool
@@ -168,6 +190,10 @@ private struct Feedback: ViewModifier {
 }
 
 extension View {
+    func musicNavigationBar(compact: Bool = true) -> some View {
+        modifier(MusicNavigationBar(compact: compact))
+    }
+
     @ViewBuilder fileprivate func playerSource(_ namespace: Namespace.ID) -> some View {
         if #available(iOS 18.0, *) {
             matchedTransitionSource(id: "player", in: namespace)
