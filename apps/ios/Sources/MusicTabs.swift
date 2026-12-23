@@ -91,6 +91,7 @@ struct MusicTabs: View {
                                     } else { Icon(item.icon, 22, filled: active) }
                                 }.frame(height: 24)
                                     .overlay(alignment: .topTrailing) {
+                                        if item == .library { LibraryTransferBadge() }
                                         if item == .friends && catalog.badge > 0 {
                                             Text(catalog.badge > 9 ? "9+" : "\(catalog.badge)")
                                                 .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
@@ -122,6 +123,9 @@ struct MusicTabs: View {
                 .modifier(JamPresenter(store: catalog.jam, enabled: true))
                 .overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
                 .playerDestination(playerTransition, zoom: !motion.reduced)
+                // The zoom transition also recognizes horizontal dismissals.
+                // Keep dismissal on the header so cover gestures change tracks.
+                .interactiveDismissDisabled()
         }
         .catalogFeedback(enabled: !expanded)
         .onChange(of: player.queue.current == nil) { _, empty in if empty { expanded = false } }

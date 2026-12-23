@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.8: interfaz SwiftUI basada en la PWA móvil, con animaciones nativas, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.9: interfaz SwiftUI basada en la PWA móvil, con karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -35,7 +35,7 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `SearchScreen.swift`, `CollectionViews.swift` y `SongViews.swift`: 14 categorías, búsqueda de canciones al confirmar y filtros de artistas y playlists. Los canales «- Topic» también permiten acceder al perfil de un artista.
 - `ArtistScreen.swift`: información de `artist-detail` con oyentes, etiquetas, biografía, populares y álbumes. `album-resolve` busca las pistas al abrir un álbum o al guardar la discografía. Se conserva el acceso a las canciones locales si falla la red. Cada cuenta mantiene en memoria hasta 48 respuestas (3 MB).
 - `Community.swift`, `Social.swift` y `Sharing.swift`: amigos, actividad de escucha, búsqueda de personas, solicitudes, envíos y bandeja. El perfil permite editar nombre y visibilidad.
-- `NowPlaying.swift` y `Lyrics.swift`: minirreproductor de 64 puntos, controles a pantalla completa, fondo por saturación de la portada, cola y visualizador decorativo. Se consultan `track_lyrics` y la función `lyrics`; las marcas LRC permiten saltar a una línea. No se fuerza la generación de letras en el servidor.
+- `NowPlaying.swift`, `PlayerArt.swift` y `Lyrics.swift`: minirreproductor de 64 puntos, carátula deslizable, fondo ambiental, karaoke y visualizador de 16 bandas. Se consultan `track_lyrics` y la función `lyrics`; las marcas LRC permiten saltar a una línea. No se fuerza la generación de letras en el servidor.
 - `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
 - `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
 - `Artwork.swift`: caché de respuestas HTTP (120 MB en disco) y de miniaturas decodificadas (32 MB en memoria). Comparte la carátula de 1080 px entre reproductor y controles del sistema.
@@ -47,9 +47,23 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 
 `Motion.swift` comparte las curvas de `tokens.css`: 80 ms al pulsar y 120 ms al soltar, 200 ms para cambios de pestaña y hasta 320 ms para entradas. Favoritas responde al toque con un pulso y un impacto ligero. El corazón cambia de color cuando se actualiza la biblioteca. Desde iOS 18, el reproductor se expande desde el mini con la transición de zoom de iOS. En iOS 17 o con «Reducir movimiento» se usa la presentación estándar.
 
-Cuando hay imagen, Core Animation gira la carátula del mini una vez cada 16 segundos y conserva el ángulo al pausar. El halo del reproductor completa un ciclo cada 4 segundos. Las barras animadas y el visualizador indican reproducción; su ritmo es decorativo. El botón de la portada de Biblioteca pausa o reanuda si la cola local coincide en orden y contenido con la playlist. En el mando y al seguir a un anfitrión se mantienen las reglas de Jam.
+Cuando hay imagen, Core Animation gira la carátula del mini una vez cada 16 segundos y conserva el ángulo al pausar. El halo completa un ciclo ambiental cada 4 segundos. Las barras de las listas indican reproducción. El botón de la portada de Biblioteca pausa o reanuda si la cola local coincide en orden y contenido con la playlist.
 
-«Reducir movimiento», el modo de bajo consumo y la salida de primer plano detienen los efectos decorativos continuos. El halo y el visualizador también se detienen al quedar por encima de la vista al leer la letra. La barra interpola los avances normales durante un máximo de 200 ms y muestra directamente los saltos grandes. El motor de audio mantiene su frecuencia de actualización.
+«Reducir movimiento», el modo de bajo consumo y la salida de primer plano detienen los efectos decorativos continuos. La barra interpola los avances normales durante un máximo de 200 ms y muestra directamente los saltos grandes. El motor de audio mantiene su frecuencia de actualización.
+
+## Reproductor, karaoke y pulso
+
+Deslizar sobre la carátula hacia la izquierda avanza; hacia la derecha solicita la pista anterior aunque hayan pasado tres segundos. El botón Anterior mantiene el reinicio de pista. En modo mando, la TV recibe las órdenes y decide el resultado. Los invitados de una Jam sincronizada tienen bloqueado el cambio por gesto y el salto desde la letra. Para cerrar el reproductor se usa la flecha o se desliza hacia abajo desde la cabecera.
+
+**Mostrar letra** sustituye la carátula por el karaoke y conserva los controles. La línea activa sigue el reloj local de AVPlayer o la posición que comunica la TV. Desplazar la letra detiene el centrado automático hasta pulsar **Volver a la letra actual** o elegir un verso. Con VoiceOver se mantiene el desplazamiento manual. Si no hay marcas fiables, se muestra el texto disponible.
+
+**Ajustes → Apariencia → Intensidad visual** permite elegir Sutil, Equilibrada (predeterminada) o Expresiva. El fondo combina el color dominante con una región de la imagen de distinto color. Al leer la letra se estabiliza el fondo y se refuerza el contraste.
+
+`AudioPulse.swift` conecta `MTAudioProcessingTap` a la pista de AVPlayer. `Spectrum.c` usa Accelerate para calcular transformadas de 1024 muestras, detectar ataques de graves hasta 200 Hz y publicar 16 niveles con marcas de tiempo. Solo se leen muestras decodificadas de la reproducción actual, sin micrófono ni segunda descarga. Las vistas consultan los niveles correspondientes al tiempo de reproducción para compensar la decodificación anticipada. El análisis se desactiva al ocultar la carátula, pausar, abrir la cola o entrar en bajo consumo. En el mando de TV y en fuentes incompatibles con `AVAudioMix` (por ejemplo, HLS) queda el efecto ambiental.
+
+## Descargas
+
+Las filas distinguen espera, progreso conocido, progreso sin tamaño anunciado, verificación, éxito y error. **Biblioteca → Descargados** muestra los porcentajes, permite cancelar antes de la verificación y reintentar errores. El indicador de Biblioteca señala transferencias pendientes. La playlist muestra el total disponible sin conexión y permite reintentar solo los fallos. El primer paquete y los umbrales del 5 al 95 % actualizan cada transferencia por separado; la marca verde requiere que el archivo validado esté guardado.
 
 ## Biblioteca y listas de canciones
 
@@ -123,6 +137,8 @@ Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. E
 
 ## Verificación
 
+`PlayerExperienceTests.swift` genera un M4A estéreo con graves, agudos y silencio. Prueba AVPlayer en el simulador con el archivo y con un servidor HTTP de bucle local que admite rangos. Las pruebas de interfaz usan carátulas, versos y estados de transferencia simulados para comprobar gestos, centrado en ambos temas, lectura manual, saltos, accesibilidad y cancelación. Queda por comprobar el consumo sostenido y el comportamiento con el servidor de producción en el iPhone.
+
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
 
 `NavigationTests.swift` recorre las cinco pestañas en modo de prueba, captura pantallas, cambia el tema, crea una playlist y comprueba la navegación de acceso sin enviar formularios. `PlaybackTests.swift` incluye casos de historial, saludo, recomendaciones, letras, descargas y cola.
@@ -146,6 +162,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.9.0, gestos de carátula, karaoke sincronizado, fondo ambiental, pulso reactivo al audio y estados de descarga.
 - 2026-12-23: versión 1.8.0, transiciones nativas, vinilo, halo y barras de reproducción. Se incorporó el icono de flecha que faltaba en «Conectar a mi TV».
 - 2026-12-23: versión 1.7.1, icono de Spotify de la PWA, selección de canciones, Favoritas en cada fila y espacio reservado para los controles inferiores.
 - 2026-12-23: versión 1.7.0, importación pública de Spotify, artistas y discografía, recomendaciones híbridas, mejoras de rendimiento y preparación de APNs.

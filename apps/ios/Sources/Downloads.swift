@@ -61,6 +61,33 @@ enum DownloadProgress {
     }
 }
 
+enum DownloadPhase: Equatable {
+    case idle, queued, transferring(Double?), verifying, ready, failed
+
+    var label: String {
+        switch self {
+        case .idle: ""
+        case .queued: "En espera"
+        case .transferring(let value): value.map { "Descargando · \(min(99, Int($0 * 100))) %" } ?? "Descargando"
+        case .verifying: "Verificando"
+        case .ready: "Descargada"
+        case .failed: "Error de descarga"
+        }
+    }
+}
+
+// Fraction changes only invalidate the row reading this transfer.
+@Observable final class DownloadTransfer {
+    var phase: DownloadPhase
+    init(_ phase: DownloadPhase = .queued) { self.phase = phase }
+    func advance(_ next: DownloadPhase) {
+        if phase == .verifying { return }
+        if case let .transferring(previous?) = phase, case let .transferring(value) = next,
+           (value ?? 0) <= previous { return }
+        phase = next
+    }
+}
+
 private struct Transfer: Codable {
     let owner: String
     let song: Song
@@ -89,7 +116,7 @@ final class DownloadDelegate: NSObject, UIApplicationDelegate {
 final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     static let shared = Downloads()
     static let identifier = "org.ritmiq.ios.downloads.v1"
-    @Published private(set) var progress: [String: Double] = [:]
+    @Published private(set) var transfers: [String: DownloadTransfer] = [:]
     @Published private(set) var failed: [String: Song] = [:]
     @Published private(set) var files: [String: Int64] = [:]
     private var tasks: [String: URLSessionDownloadTask] = [:]
@@ -111,7 +138,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     func activate(_ account: String) {
         owner = account
-        tasks = [:]; progress = [:]; failed = [:]; files = [:]
+        tasks = [:]; transfers = [:]; failed = [:]; files = [:]
         guard account != "demo" else { return }
         let directory = LocalMusic.folder(account)
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory,
@@ -127,13 +154,33 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             for case let task as URLSessionDownloadTask in existing {
                 guard let info = Transfer.read(task), info.owner == account,
                       task.state == .running, !contains(info.song) else { continue }
-                tasks[info.song.identity] = task
-                progress[info.song.identity] = task.progress.fractionCompleted
+                let key = info.song.identity
+                guard tasks[key] == nil else { continue }
+                tasks[key] = task
+                let expected = task.countOfBytesExpectedToReceive
+                let value = expected > 0 ? min(1, Double(task.countOfBytesReceived) / Double(expected)) : nil
+                transfers[key] = DownloadTransfer(task.countOfBytesReceived > 0 ? .transferring(value) : .queued)
             }
         }
     }
     func contains(_ song: Song) -> Bool { song.yt_id.map { files[$0] != nil } ?? false }
-    func pending(_ song: Song) -> Bool { tasks[song.identity] != nil }
+    func pending(_ song: Song) -> Bool { transfers[song.identity] != nil }
+    func phase(_ song: Song) -> DownloadPhase {
+        if contains(song) { return .ready }
+        if let transfer = transfers[song.identity] { return transfer.phase }
+        return failed[song.identity] == nil ? .idle : .failed
+    }
+
+    #if targetEnvironment(simulator)
+    func preview(_ songs: [Song]) {
+        guard owner == "demo", songs.count >= 6, let first = songs.first?.yt_id else { return }
+        files[first] = 8192
+        for (song, state) in zip(songs.dropFirst(), [DownloadPhase.transferring(0.45), .transferring(nil), .queued, .verifying]) {
+            transfers[song.identity] = DownloadTransfer(state)
+        }
+        failed[songs[5].identity] = songs[5]
+    }
+    #endif
     func start(_ songs: [Song], client: Client) {
         guard owner == client.owner else { return }
         for song in songs where !contains(song) && !pending(song) {
@@ -147,7 +194,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             task.taskDescription = description
             tasks[key] = task
             failed[key] = nil
-            progress[key] = 0
+            transfers[key] = DownloadTransfer()
             task.resume()
         }
     }
@@ -158,26 +205,35 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     func cancel(_ song: Song) {
         tasks.removeValue(forKey: song.identity)?.cancel()
-        progress[song.identity] = nil
+        transfers[song.identity] = nil
         failed[song.identity] = nil
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                 didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
                                 totalBytesExpectedToWrite expected: Int64) {
-        guard let value = DownloadProgress.step(bytes: bytesWritten, total: totalBytesWritten, expected: expected),
+        guard bytesWritten > 0 else { return }
+        let step = DownloadProgress.step(bytes: bytesWritten, total: totalBytesWritten, expected: expected)
+        // First packet + 5...95 %. Only didFinish can enter verification.
+        guard step != nil || totalBytesWritten == bytesWritten,
+              expected <= 0 || totalBytesWritten < expected,
               let info = Transfer.read(downloadTask) else { return }
-        Task { @MainActor in
+        let value = expected > 0 ? Double(totalBytesWritten) / Double(expected) : nil
+        DispatchQueue.main.async {
             let key = info.song.identity
-            guard self.owner == info.owner, self.tasks[key] === downloadTask,
-                  value > (self.progress[key] ?? 0) else { return }
-            self.progress[key] = value
+            guard self.owner == info.owner, self.tasks[key] === downloadTask else { return }
+            self.transfers[key]?.advance(.transferring(value))
         }
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                                 didFinishDownloadingTo location: URL) {
         guard let info = Transfer.read(downloadTask) else { return }
+        DispatchQueue.main.async {
+            let key = info.song.identity
+            guard self.owner == info.owner, self.tasks[key] === downloadTask else { return }
+            self.transfers[key]?.advance(.verifying)
+        }
         try? LocalMusic.commit(location, response: downloadTask.response, song: info.song, owner: info.owner)
     }
 
@@ -188,7 +244,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             let key = info.song.identity
             guard self.owner == info.owner, self.tasks[key] == nil || self.tasks[key] === task else { return }
             self.tasks[key] = nil
-            self.progress[key] = nil
+            self.transfers[key] = nil
             if let file = LocalMusic.existing(info.song, owner: info.owner), let yt = info.song.yt_id {
                 self.files[yt] = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             } else if !cancelled { self.failed[key] = info.song }
@@ -210,37 +266,25 @@ struct DownloadScreen: View {
     @EnvironmentObject private var player: Player
     var body: some View {
         let songs = catalog.library.songs
-        let ready = songs.filter { (catalog.demo || downloads.contains($0)) && $0.matches(query) }
-        let pending = songs.filter { downloads.pending($0) }
+        let ready = songs.filter { ((catalog.demo && $0.yt_id == nil) || downloads.contains($0)) && $0.matches(query) }
+        let pending = songs.filter { downloads.pending($0) && $0.matches(query) }
+        let failed = downloads.failed.values.filter { $0.matches(query) }.sorted { $0.title < $1.title }
         List {
             if !pending.isEmpty {
                 Section("Descargando · \(pending.count)") {
                     ForEach(pending) { song in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(song.title).lineLimit(1)
-                                ProgressView(value: downloads.progress[song.identity] ?? 0)
-                            }
-                            Button { downloads.cancel(song) } label: { Image(systemName: "xmark.circle") }
-                                .accessibilityLabel("Cancelar descarga")
-                        }
+                        DownloadRow(song: song)
                     }
                 }
             }
-            if !downloads.failed.isEmpty {
+            if !failed.isEmpty {
                 Section("Pendientes de reintento") {
-                    ForEach(Array(downloads.failed.values)) { song in
-                        HStack {
-                            Caption(song: song)
-                            Spacer()
-                            Button("Reintentar") { downloads.start([song], client: catalog.client) }
-                        }
-                    }
+                    ForEach(failed) { song in DownloadRow(song: song) }
                 }
             }
-            if ready.isEmpty && !query.isEmpty {
+            if ready.isEmpty && pending.isEmpty && failed.isEmpty && !query.isEmpty {
                 ContentUnavailableView.search(text: query)
-            } else if ready.isEmpty && pending.isEmpty {
+            } else if ready.isEmpty && pending.isEmpty && failed.isEmpty {
                 ContentUnavailableView("Tu música sin conexión", systemImage: "arrow.down.circle",
                     description: Text("Elige Descargar en el menú de una canción o abre una playlist para descargarla completa."))
             }

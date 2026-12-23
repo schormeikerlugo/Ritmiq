@@ -9,7 +9,8 @@ final class NavigationTests: XCTestCase {
     }
 
     @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false,
-                                   music: Bool = false, scroll: Bool = false, reduced: Bool = false) -> XCUIApplication {
+                                   music: Bool = false, scroll: Bool = false, reduced: Bool = false,
+                                   lyrics: Bool = false, downloads: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
@@ -19,10 +20,94 @@ final class NavigationTests: XCTestCase {
         if host { app.launchArguments += ["-ritmiq-host-test"] }
         if music { app.launchArguments += ["-ritmiq-music-test"] }
         if scroll { app.launchArguments += ["-ritmiq-scroll-test"] }
+        if lyrics { app.launchArguments += ["-ritmiq-karaoke-test"] }
+        if downloads { app.launchArguments += ["-ritmiq-download-test"] }
         if reduced { app.launchArguments += ["-ritmiq-reduce-motion-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testCoverSwipeAndKaraoke() {
+        let app = launch(scroll: true, lyrics: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Settings"].tap()
+        app.buttons["Expresiva"].tap()
+        XCTAssertTrue(app.buttons["Expresiva"].isSelected)
+        capture("Intensidad", app)
+        app.buttons["Equilibrada"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Reproducir Recorrido"].tap()
+        app.buttons["mini.open"].tap()
+        XCTAssertTrue(app.buttons["Mostrar letra"].waitForExistence(timeout: 5))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.31))
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.24, dy: 0.31))
+        right.press(forDuration: 0.1, thenDragTo: left)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'La canción'")).firstMatch.waitForExistence(timeout: 4))
+        left.press(forDuration: 0.1, thenDragTo: right)
+        XCTAssertTrue(app.staticTexts["Pista 1"].firstMatch.waitForExistence(timeout: 4))
+        app.buttons["Visualizador"].tap()
+        capture("Ambiente", app)
+        app.buttons["Visualizador"].tap()
+        app.buttons["Mostrar letra"].tap()
+        let active = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Verso' AND selected == true")).firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 4))
+        capture("Karaoke", app)
+        app.buttons["player.transport"].tap()
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.buttons["Volver a la letra actual"].waitForExistence(timeout: 4))
+        capture("LetraManual", app)
+        app.buttons["Volver a la letra actual"].tap()
+        XCTAssertTrue(active.isHittable)
+        let other = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Verso' AND selected == false")).allElementsBoundByIndex.first { $0.isHittable }
+        guard let other else { XCTFail("Falta otro verso visible"); return }
+        let title = other.label
+        other.tap()
+        XCTAssertTrue(app.buttons[title].isSelected)
+        app.buttons["Ocultar letra"].tap()
+        XCTAssertTrue(app.buttons["Visualizador"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor func testDownloadStatesAndCancellation() {
+        let app = launch(scroll: true, downloads: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Recorrido"].tap()
+        XCTAssertTrue(app.staticTexts["1 de 24 descargadas"].waitForExistence(timeout: 5))
+        capture("DescargasLista", app)
+        app.buttons["Volver"].tap()
+        app.buttons["Descargados"].tap()
+        let cancel = app.buttons["Cancelar descarga de Pista 3"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["Cancelar descarga de Pista 5"].exists)
+        XCTAssertTrue(app.buttons["Reintentar descarga de Pista 6"].exists)
+        capture("Descargas", app)
+        cancel.tap()
+        XCTAssertFalse(cancel.exists)
+        XCTAssertTrue(app.buttons["Cancelar descarga de Pista 4"].exists)
+    }
+
+    @MainActor func testLightKaraokeFollowsPlaybackWithReducedMotion() {
+        let app = launch(scroll: true, reduced: true, lyrics: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Settings"].tap()
+        app.buttons["Claro"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Reproducir Recorrido"].tap()
+        app.buttons["mini.open"].tap()
+        app.buttons["Mostrar letra"].tap()
+        let active = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Verso' AND selected == true")).firstMatch
+        XCTAssertTrue(active.waitForExistence(timeout: 4))
+        let original = active.label
+        let changed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Verso' AND label != %@ AND selected == true", original)).firstMatch
+        XCTAssertTrue(changed.waitForExistence(timeout: 4))
+        app.buttons["player.transport"].tap()
+        capture("KaraokeClaro", app)
+        XCTAssertTrue(active.isHittable)
+        XCTAssertEqual(active.frame.midY, app.scrollViews.firstMatch.frame.midY, accuracy: 30)
+        app.buttons["Cerrar"].tap()
+        app.buttons["tab.Settings"].tap()
+        app.buttons["Oscuro"].tap()
     }
 
     @MainActor func testPlayingIndicatorsAndPlayerTransition() {

@@ -98,10 +98,14 @@ private struct RootView: View {
         Downloads.shared.activate(owner)
         #if targetEnvironment(simulator)
         if owner == "demo", ProcessInfo.processInfo.arguments.contains("-ritmiq-scroll-test") {
+            let transfers = ProcessInfo.processInfo.arguments.contains("-ritmiq-download-test")
+            let karaoke = ProcessInfo.processInfo.arguments.contains("-ritmiq-karaoke-test")
             let tracks = (1...24).map { i in
                 Song(id: "local\(i)", title: i == 2 ? "La canción con un nombre largo para comprobar el espacio disponible" : "Pista \(i)",
-                     artist: "Ritmiq", cover_url: nil, yt_id: nil, duration_seconds: 16, demoFile: "demo\(i % 3)")
+                     artist: "Ritmiq", cover_url: karaoke ? "ritmiq-test:cover\(i)" : nil,
+                     yt_id: transfers ? "test\(i)" : nil, duration_seconds: 16, demoFile: "demo\(i % 3)")
             }
+            if transfers { Downloads.shared.preview(tracks) }
             let list = Playlist(id: "test", name: "Recorrido", cover_url: nil, is_favorites: false,
                 playlist_tracks: tracks.enumerated().map { .init(track_id: $0.element.id, position: $0.offset) })
             catalog = Catalog(Library(songs: tracks, playlists: [list]), owner: owner, client: player.client)

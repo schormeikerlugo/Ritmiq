@@ -285,6 +285,7 @@ struct SettingsScreen: View {
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var downloads: Downloads
     @AppStorage("ritmiq.theme") private var theme: Theme = .dark
+    @AppStorage("ritmiq.intensity") private var intensity: VisualIntensity = .balanced
     @State private var editing = false
     @State private var name = ""
     let signOut: () -> Void
@@ -336,6 +337,14 @@ struct SettingsScreen: View {
                     Picker("Tema", selection: $theme) {
                         ForEach(Theme.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented).frame(maxWidth: 250)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Intensidad visual").font(.subheadline.bold())
+                    Picker("Intensidad visual", selection: $intensity) {
+                        ForEach(VisualIntensity.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                    Text("Ajusta el fondo y el pulso de la carátula. Se respeta Reducir movimiento.")
+                        .font(.caption).foregroundStyle(RQ.muted)
                 }
                 Divider()
                 if !catalog.demo {

@@ -126,26 +126,28 @@ struct NowPlaying: View {
     @State private var showQueue = false
     @State private var showLyrics = false
     @State private var coverVisible = true
-    @State private var color: Color?
+    @AppStorage("ritmiq.intensity") private var intensity: VisualIntensity = .balanced
     @AppStorage("ritmiq.visualizer") private var visualizer = false
     var body: some View {
         if let song = player.queue.current {
+            let moving = player.playing && !player.buffering && motion.loops && !showQueue
+            let analyze = moving && !player.controllingTV && !showLyrics && coverVisible
             GeometryReader { geo in
-                ScrollViewReader { reader in
+                if showLyrics {
+                    VStack(spacing: 0) {
+                        header(song)
+                        LyricsPanel(song: song, progress: player.progress).id(song.identity)
+                        info(song)
+                        PositionBar(progress: player.progress).id(song.identity).padding(.top, 6)
+                        controls.padding(.vertical, 10)
+                        footer
+                    }.padding(.horizontal, 24).transition(.opacity)
+                } else {
                     ScrollView {
                         VStack(spacing: 0) {
                             header(song)
                             let side = min(geo.size.width * 0.7, 380, geo.size.height * 0.4)
-                            Art(url: song.cover_url, pixels: 1080, radius: 12, fade: true)
-                                .frame(width: side, height: side)
-                                .shadow(color: .black.opacity(0.4), radius: 18, y: 12)
-                                .background {
-                                    if player.playing && !player.buffering && motion.loops && !showQueue && coverVisible {
-                                        PlaybackGlow(radius: 32, period: 4)
-                                    }
-                                }
-                                .scaleEffect(player.playing || !motion.effects ? 1 : 0.94)
-                                .animation(motion.emphasized(), value: player.playing)
+                            PlayerCover(song: song, side: side, moving: moving && coverVisible, intensity: intensity)
                                 .onGeometryChange(for: Bool.self) {
                                     $0.frame(in: .named("player.viewport")).maxY > 0
                                 } action: { coverVisible = $0 }
@@ -153,39 +155,18 @@ struct NowPlaying: View {
                             info(song)
                             ZStack {
                                 if visualizer {
-                                    Visualizer(playing: player.playing && !player.buffering && motion.loops && !showQueue)
+                                    Visualizer(playing: analyze)
                                         .transition(motion.rise)
                                 }
                             }.animation(motion.standard(), value: visualizer)
                             PositionBar(progress: player.progress).id(song.identity).padding(.top, 12)
                             controls.padding(.vertical, 24)
                             if let problem = player.problem { Text(problem).font(.footnote).foregroundStyle(RQ.warning) }
-                            HStack {
-                                Button {
-                                    showLyrics.toggle()
-                                    if showLyrics {
-                                        withAnimation(motion.emphasized()) { reader.scrollTo("panel", anchor: .top) }
-                                    }
-                                } label: { Icon("Music2").foregroundStyle(showLyrics ? RQ.accent : RQ.muted).frame(width: 44, height: 44) }
-                                    .accessibilityLabel(showLyrics ? "Ocultar letra" : "Mostrar letra")
-                                Spacer()
-                                Button { visualizer.toggle() } label: {
-                                    Icon("Sparkles").foregroundStyle(visualizer ? RQ.accent : RQ.muted).frame(width: 44, height: 44)
-                                }.accessibilityLabel("Visualizador")
-                                Spacer()
-                                Button {
-                                    if player.controllingTV { catalog.jam.presented = true }
-                                    else { showQueue = true }
-                                } label: { Icon("ListMusic").frame(width: 44, height: 44) }
-                                    .accessibilityLabel("Cola")
-                            }.foregroundStyle(RQ.muted).padding(.horizontal, 8)
+                            footer
                             Spacer(minLength: 28)
                         }.frame(minHeight: geo.size.height * 0.92).padding(.horizontal, 24)
                         VStack(alignment: .leading, spacing: 16) {
-                            if showLyrics {
-                                SectionTitle(title: "Letra")
-                                LyricsPanel(song: song, progress: player.progress).id(song.identity)
-                            } else if let artist = song.artist {
+                            if let artist = song.artist {
                                 SectionTitle(title: "Acerca del artista")
                                 HStack {
                                     Art(url: song.cover_url, icon: "User").frame(width: 48, height: 48).clipShape(Circle())
@@ -196,20 +177,39 @@ struct NowPlaying: View {
                                 }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24).padding(.vertical, 20).id("panel")
-                            .animation(motion.standard(), value: showLyrics)
+                            .padding(.horizontal, 24).padding(.vertical, 20)
                     }.coordinateSpace(name: "player.viewport")
                 }
             }.foregroundStyle(RQ.text).buttonStyle(PressStyle())
-            .background(LinearGradient(colors: [color ?? RQ.nav, RQ.base], startPoint: .top,
-                                       endPoint: .init(x: 0.5, y: 0.75)).ignoresSafeArea())
+            .background(AmbientCover(url: song.cover_url, moving: moving && !showLyrics && coverVisible,
+                                     reading: showLyrics, intensity: intensity))
             .sheet(isPresented: $showQueue) { QueueView() }
-            .task(id: song.cover_url) {
-                let next = await Artwork.shared.dominant(song.cover_url)
-                guard !Task.isCancelled else { return }
-                withAnimation(motion.standard(0.4)) { color = next }
-            }
+            .onChange(of: analyze, initial: true) { _, enabled in player.setAnalysis(enabled) }
+            .onDisappear { player.setAnalysis(false) }
+            .onAppear { player.setAnalysis(analyze) }
         }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button {
+                withAnimation(motion.standard()) { showLyrics.toggle() }
+            } label: { Icon("Music2").foregroundStyle(showLyrics ? RQ.trackAccent : RQ.muted).frame(width: 44, height: 44) }
+                .accessibilityLabel(showLyrics ? "Ocultar letra" : "Mostrar letra")
+            Spacer()
+            if !showLyrics && !player.controllingTV {
+                Button { visualizer.toggle() } label: {
+                    Icon("Sparkles").foregroundStyle(visualizer ? RQ.trackAccent : RQ.muted).frame(width: 44, height: 44)
+                }.accessibilityLabel("Visualizador").accessibilityValue(visualizer ? "Sí" : "No")
+                Spacer()
+            }
+            Button {
+                if player.controllingTV { catalog.jam.presented = true }
+                else { showQueue = true }
+            } label: { Icon("ListMusic").frame(width: 44, height: 44) }
+                .accessibilityLabel("Cola")
+        }
+        .foregroundStyle(RQ.muted).padding(.horizontal, 8)
     }
 
     private func header(_ song: Song) -> some View {
@@ -263,16 +263,17 @@ struct NowPlaying: View {
 }
 
 private struct Visualizer: View {
+    @EnvironmentObject private var player: Player
     let playing: Bool
     @State private var visible = true
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !playing || !visible)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !playing || !visible)) { _ in
+            let frame = playing && visible ? player.pulseFrame() : .silent
             Canvas { context, size in
-                let t = tick.date.timeIntervalSinceReferenceDate
-                for i in 0..<48 {
-                    let x = size.width * Double(i) / 48
-                    let h = playing ? 3 + abs(sin(t * 3 + Double(i)) * cos(t * 2 + Double(i) / 6)) * 29 : 3
-                    context.fill(Path(roundedRect: CGRect(x: x, y: (32-h)/2, width: size.width / 80, height: h),
+                for i in 0..<32 {
+                    let x = size.width * Double(i) / 32
+                    let h = 3 + frame.band(i < 16 ? 15 - i : i - 16) * 29
+                    context.fill(Path(roundedRect: CGRect(x: x, y: (32-h)/2, width: size.width / 48, height: h),
                                       cornerRadius: 2), with: .color(RQ.accent))
                 }
             }

@@ -17,11 +17,12 @@ struct Caption: View {
 }
 
 struct SongDetails: View {
+    @Environment(\.motion) private var motion
     let title: String
     let artist: String?
     let duration: Double?
     var active = false
-    var downloaded = false
+    var download: DownloadPhase = .idle
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var subtitleSize: CGFloat = 13
@@ -32,12 +33,13 @@ struct SongDetails: View {
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 5) {
-                if downloaded { Icon("CircleCheck", 14).foregroundStyle(RQ.success) }
+                if download != .idle { DownloadMark(phase: download, size: 14) }
                 Text(artist ?? "Artista desconocido").lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 if let duration, duration > 0, !typeSize.isAccessibilitySize {
                     Text("· \(time(duration))").monospacedDigit().fixedSize()
                 }
             }.font(.system(size: subtitleSize)).foregroundStyle(RQ.muted)
+                .animation(motion.standard(), value: download == .ready)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -99,7 +101,7 @@ private struct SongRow: View {
     }
 
     var body: some View {
-        let offline = downloads.contains(song)
+        let download = downloads.phase(song)
         HStack(spacing: 0) {
             Button(action: tap) {
                 HStack(spacing: 12) {
@@ -115,12 +117,12 @@ private struct SongRow: View {
                             }
                         }
                     SongDetails(title: song.title, artist: song.artist, duration: song.duration_seconds,
-                                active: selection == nil && active, downloaded: offline)
+                                active: selection == nil && active, download: download)
                     if selection != nil { SelectionMark(selected: selected) }
                 }.padding(.vertical, 8).frame(minHeight: 60).contentShape(Rectangle())
             }.buttonStyle(PressStyle(scale: 0.99))
                 .accessibilityLabel("\(action) \(song.title)")
-                .accessibilityValue([song.artist, song.duration_seconds.map(time), offline ? "Descargada" : nil]
+                .accessibilityValue([song.artist, song.duration_seconds.map(time), download == .idle ? nil : download.label]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             if selection == nil {
@@ -178,9 +180,13 @@ struct SongMenu: View {
                 if downloads.contains(song) {
                     Button("Eliminar descarga", systemImage: "trash", role: .destructive) { downloads.remove(song) }
                 } else if downloads.pending(song) {
-                    Button("Cancelar descarga", systemImage: "xmark.circle") { downloads.cancel(song) }
+                    if downloads.phase(song) == .verifying {
+                        Button("Verificando", systemImage: "shield") {}.disabled(true)
+                    } else {
+                        Button("Cancelar descarga", systemImage: "xmark.circle") { downloads.cancel(song) }
+                    }
                 } else {
-                    Button("Descargar", systemImage: "arrow.down.circle") {
+                    Button(downloads.failed[song.identity] == nil ? "Descargar" : "Reintentar descarga", systemImage: "arrow.down.circle") {
                         catalog.perform {
                             let track = try await catalog.ensure(song)
                             downloads.start([track], client: catalog.client)

@@ -1,0 +1,148 @@
+import AVFoundation
+import Network
+import XCTest
+@testable import Ritmiq
+
+final class PlayerExperienceTests: XCTestCase {
+    func testTransferNeverRevertsDuringValidation() {
+        let transfer = DownloadTransfer()
+        XCTAssertEqual(transfer.phase, .queued)
+        transfer.advance(.transferring(nil))
+        XCTAssertEqual(transfer.phase.label, "Descargando")
+        transfer.advance(.transferring(0.65))
+        transfer.advance(.transferring(0.6))
+        XCTAssertEqual(transfer.phase.label, "Descargando · 65 %")
+        transfer.advance(.verifying)
+        transfer.advance(.transferring(1))
+        XCTAssertEqual(transfer.phase, .verifying)
+        XCTAssertNotEqual(transfer.phase, .ready)
+    }
+
+    func testSwipeIgnoresVerticalAndUnfinishedGestures() {
+        func swipe(_ x: CGFloat, _ y: CGFloat, _ projected: CGFloat) -> Bool? {
+            CoverSwipe.back(translation: .init(width: x, height: y),
+                            predicted: .init(width: projected, height: y), width: 300)
+        }
+        XCTAssertNil(swipe(10, 2, 190))
+        XCTAssertNil(swipe(120, 140, 250))
+        XCTAssertNil(swipe(-52, 0, 180))
+        XCTAssertEqual(swipe(-52, 0, -180), false)
+        XCTAssertEqual(swipe(95, 4, 105), true)
+    }
+
+    func testLyricsUseOrderedTimestampsAndSupportSeekingBackwards() {
+        let lyrics = Lyrics(synced: "[ar:Test]\n[00:12.5][00:02.5]Coro\n[00:07]Verso\n[00:65]Error",
+                            plain: nil, duration: 16, instrumental: nil)
+        let lines = lyrics.lines(for: Library.demo.songs[0])
+        XCTAssertEqual(lines.map(\.text), ["Coro", "Verso", "Coro"])
+        XCTAssertNil(Lyrics.active(in: lines, at: 2.49))
+        XCTAssertEqual(Lyrics.active(in: lines, at: 12.5), 2)
+        XCTAssertEqual(Lyrics.active(in: lines, at: 8), 1)
+        XCTAssertEqual(Lyrics.active(in: lines, at: 2.5), 0)
+    }
+
+    #if targetEnvironment(simulator)
+    @MainActor func testDecodedBassLocalAndProgressiveHTTP() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try makeTone(url)
+        try await verifyLevels(url)
+        let server = try AudioFixture(data: Data(contentsOf: url))
+        defer { server.listener.cancel() }
+        let ready = expectation(description: "localhost")
+        server.start { ready.fulfill() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(server.listener.port)
+        try await verifyLevels(URL(string: "http://127.0.0.1:\(port.rawValue)/stream/demo.m4a")!)
+    }
+
+    private func makeTone(_ url: URL) throws {
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 2
+        ])
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 44100 * 4))
+        buffer.frameLength = buffer.frameCapacity
+        for i in 0..<Int(buffer.frameLength) {
+            let t = Double(i) / 44100
+            let sample: Float = t < 1 || t > 3 ? 0 : Float(0.2 * sin(2 * .pi * (t < 2 ? 86 : 2400) * t))
+            buffer.floatChannelData?[0][i] = sample
+            buffer.floatChannelData?[1][i] = sample
+        }
+        try file.write(from: buffer)
+    }
+
+    @MainActor private func verifyLevels(_ url: URL) async throws {
+        let item = AVPlayerItem(url: url)
+        let pulse = AudioPulse()
+        pulse.replace(item)
+        let player = AVPlayer(playerItem: item)
+        player.play()
+        defer { player.pause(); pulse.replace(nil) }
+        var bass = 0.0, high = 0.0, silence = 0.0
+        var frames = 0
+        var enabled = false
+        for _ in 0..<300 {
+            try await Task.sleep(for: .milliseconds(25))
+            let seconds = player.currentTime().seconds
+            if !enabled && seconds > 0.25 {
+                pulse.setEnabled(true)
+                enabled = true
+            }
+            if seconds > 3.75 || item.status == .failed { break }
+            let frame = pulse.frame(at: seconds)
+            guard frame.raw.valid else { continue }
+            frames += 1
+            if (1..<1.55).contains(seconds) { bass = max(bass, frame.beat) }
+            if (2.45..<2.9).contains(seconds) { high = max(high, frame.band(11)) }
+            if (3.5..<3.75).contains(seconds) { silence = max(silence, frame.beat) }
+        }
+        let source = url.isFileURL ? "local" : "HTTP"
+        print("Audio \(source): \(frames) frames, bass \(bass), high \(high), silence \(silence)")
+        XCTAssertNil(item.error)
+        XCTAssertGreaterThan(frames, 30, source)
+        XCTAssertGreaterThan(bass, 0.5, source)
+        XCTAssertGreaterThan(high, 0.3, source)
+        XCTAssertLessThan(silence, 0.1, source)
+        pulse.setEnabled(false)
+        XCTAssertFalse(pulse.frame(at: player.currentTime().seconds).raw.valid)
+    }
+    #endif
+}
+
+#if targetEnvironment(simulator)
+private final class AudioFixture {
+    let listener: NWListener
+    let data: Data
+    init(data: Data) throws {
+        self.data = data
+        let params = NWParameters.tcp
+        params.requiredInterfaceType = .loopback
+        listener = try NWListener(using: params)
+    }
+
+    func start(ready: @escaping () -> Void) {
+        let queue = DispatchQueue(label: "org.ritmiq.test.audio")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready() } }
+        listener.newConnectionHandler = { [data] client in
+            client.start(queue: queue)
+            client.receive(minimumIncompleteLength: 1, maximumLength: 8192) { request, _, _, _ in
+                guard let request else { client.cancel(); return }
+                let text = String(decoding: request, as: UTF8.self).lowercased()
+                let range = text.components(separatedBy: "range: bytes=").dropFirst().first?
+                    .prefix(while: { $0.isNumber || $0 == "-" }).split(separator: "-").compactMap { Int($0) }
+                let first = range?.first ?? 0
+                let last = min(data.count - 1, range?.dropFirst().first ?? data.count - 1)
+                guard first <= last else { client.cancel(); return }
+                let status = range == nil ? "200 OK" : "206 Partial Content"
+                var headers = "HTTP/1.1 \(status)\r\nContent-Type: audio/mp4\r\nAccept-Ranges: bytes\r\n"
+                if range != nil { headers += "Content-Range: bytes \(first)-\(last)/\(data.count)\r\n" }
+                headers += "Content-Length: \(last-first+1)\r\nConnection: close\r\n\r\n"
+                var response = Data(headers.utf8)
+                if !text.hasPrefix("head ") { response.append(data[first...last]) }
+                client.send(content: response, completion: .contentProcessed { _ in client.cancel() })
+            }
+        }
+        listener.start(queue: queue)
+    }
+}
+#endif

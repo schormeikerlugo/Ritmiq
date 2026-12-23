@@ -94,6 +94,21 @@ final class PlaybackProgress: ObservableObject {
 final class Player: ObservableObject {
     let client = Client()
     private let audio = AVPlayer()
+    private let pulse = AudioPulse()
+    private var wantsAnalysis = false
+    func setAnalysis(_ active: Bool) {
+        wantsAnalysis = active
+        pulse.setEnabled(active && playing && !buffering && !controllingTV)
+    }
+    func pulseFrame() -> PulseFrame {
+        guard wantsAnalysis, playing, !buffering, !controllingTV else { return .silent }
+        return pulse.frame(at: lyricPosition)
+    }
+
+    private func replaceAudio(_ item: AVPlayerItem?) {
+        pulse.replace(item)
+        audio.replaceCurrentItem(with: item)
+    }
     private let session = AVAudioSession.sharedInstance()
     private var observations: [NSObjectProtocol] = []
     private var status: NSKeyValueObservation?
@@ -151,7 +166,7 @@ final class Player: ObservableObject {
         nowArtwork = nil
         pause()
         status = nil
-        audio.replaceCurrentItem(with: nil)
+        replaceAudio(nil)
         queue = PlaybackQueue()
         progress.seconds = 0
         storageKey = nil
@@ -178,7 +193,7 @@ final class Player: ObservableObject {
         pause()
         if personalQueue == nil { personalQueue = queue }
         status = nil
-        audio.replaceCurrentItem(with: nil)
+        replaceAudio(nil)
         queue = PlaybackQueue()
         progress.seconds = 0
         artworkTask?.cancel()
@@ -278,7 +293,7 @@ final class Player: ObservableObject {
         artworkTask?.cancel()
         nowArtwork = nil
         status = nil
-        audio.replaceCurrentItem(with: nil)
+        replaceAudio(nil)
         queue = personalQueue
         self.personalQueue = nil
         progress.seconds = queue.seconds
@@ -313,10 +328,33 @@ final class Player: ObservableObject {
         else {
             pause()
             status = nil
-            audio.replaceCurrentItem(with: nil)
+            replaceAudio(nil)
             seek(0)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
+    }
+
+    // A swipe explicitly requests the previous track even after the first
+    // three seconds. The transport and lock-screen buttons keep restart.
+    @discardableResult func swipeTrack(back: Bool) -> Bool {
+        guard jam?.following != true, queue.current != nil else { return false }
+        if jam?.remote == true {
+            jam?.control(back ? "prev" : "next")
+        } else if back {
+            guard queue.index > 0 || queue.mode == 1 else { return false }
+            select(queue.index > 0 ? queue.index - 1 : queue.songs.count - 1)
+        } else {
+            guard queue.index + 1 < queue.songs.count || queue.mode != 0 || queue.shuffled else { return false }
+            step()
+        }
+        return true
+    }
+
+    var lyricPosition: Double {
+        guard !controllingTV, let seconds = audio.currentItem?.currentTime().seconds, seconds.isFinite else {
+            return progress.seconds
+        }
+        return seconds
     }
 
     private func updateArtwork(_ song: Song?) {
@@ -339,7 +377,7 @@ final class Player: ObservableObject {
         audio.pause()
         playing = false
         buffering = false
-        audio.replaceCurrentItem(with: nil)
+        replaceAudio(nil)
         problem = nil
         guard let song = queue.current, let url = client.source(song) else { fail(); return }
         duration = song.duration_seconds ?? 0
@@ -351,7 +389,7 @@ final class Player: ObservableObject {
                 if observed.status == .readyToPlay { self.tick(); self.publish(); self.jam?.ready() }
             }
         }
-        audio.replaceCurrentItem(with: item)
+        replaceAudio(item)
         if queue.seconds > 0 { audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600)) }
         persist()
         if !prepareOnly && jam?.coordinate(song) != true { play() }

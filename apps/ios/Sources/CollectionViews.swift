@@ -194,7 +194,10 @@ struct PlaylistView: View {
 
     private func playlistScroll(_ visible: [Song], downloadable: [Song], pending: [Song],
                                 currentList: Bool, cover: String?) -> some View {
-        ScrollView {
+        let transferring = downloadable.contains(where: downloads.pending)
+        let ready = downloadable.filter(downloads.contains).count
+        let failed = downloadable.filter { downloads.failed[$0.identity] != nil }.count
+        return ScrollView {
             LazyVStack(spacing: 12) {
                 Art(url: cover, icon: playlist.is_favorites ? "Heart" : "Music", pixels: 720, radius: 8, colorful: !playlist.is_favorites)
                     .frame(width: 180, height: 180).shadow(color: .black.opacity(0.35), radius: 16, y: 8).padding(.top, 32)
@@ -205,11 +208,15 @@ struct PlaylistView: View {
                 Text("\(songs.count) \(songs.count == 1 ? "canción" : "canciones") · \(time(songs.reduce(0) { $0 + ($1.duration_seconds ?? 0) }))")
                     .font(.subheadline).foregroundStyle(RQ.muted)
                 HStack(spacing: 4) {
-                    if !catalog.demo && !downloadable.isEmpty {
+                    if !downloadable.isEmpty && (!catalog.demo || transferring) {
                         Button { downloads.start(pending, client: catalog.client) } label: {
-                            if downloadable.contains(where: { downloads.pending($0) }) && pending.isEmpty { ProgressView() }
+                            if transferring {
+                                DownloadMark(phase: .transferring(Double(ready) / Double(downloadable.count)), size: 22)
+                            }
                             else { Icon(pending.isEmpty ? "CircleCheck" : "Download", 22).foregroundStyle(pending.isEmpty ? RQ.success : RQ.text) }
-                        }.frame(width: 44, height: 44).disabled(pending.isEmpty).accessibilityLabel("Descargar playlist")
+                        }.frame(width: 44, height: 44).disabled(pending.isEmpty || catalog.demo)
+                            .accessibilityLabel(ready == downloadable.count ? "Playlist descargada" : "Descargar playlist")
+                            .accessibilityValue("\(ready) de \(downloadable.count)")
                     }
                     Button { player.shuffle() } label: {
                         Icon("Shuffle", 22).foregroundStyle(player.queue.shuffled ? RQ.accent : RQ.text).frame(width: 44, height: 44)
@@ -240,6 +247,17 @@ struct PlaylistView: View {
                         .accessibilityLabel(currentList ? (player.playing ? "Pausar playlist" : "Reanudar playlist") : "Reproducir playlist")
                         .accessibilityIdentifier("playlist.transport")
                 }.buttonStyle(PressStyle()).disabled(selecting)
+                if transferring || failed > 0 {
+                    HStack(spacing: 8) {
+                        Text("\(ready) de \(downloadable.count) descargadas").monospacedDigit()
+                        Spacer()
+                        if failed > 0 {
+                            Button("Reintentar (\(failed))") {
+                                downloads.start(downloadable.filter { downloads.failed[$0.identity] != nil }, client: catalog.client)
+                            }.foregroundStyle(RQ.trackAccent).frame(minHeight: 44).disabled(catalog.demo)
+                        }
+                    }.font(.subheadline).foregroundStyle(RQ.muted)
+                }
                 SearchBox(text: $query, prompt: "Buscar en esta playlist").disabled(selecting)
                 if visible.isEmpty && !query.isEmpty { ContentUnavailableView.search(text: query) }
                 else { LazyVStack(spacing: 4) { SongRows(songs: visible, selection: selecting ? $selection : nil) } }

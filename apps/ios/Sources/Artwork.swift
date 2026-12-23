@@ -7,14 +7,26 @@ import SwiftUI
 actor Artwork {
     static let shared = Artwork()
     private let images = NSCache<NSString, UIImage>()
-    private let colors = NSCache<NSString, UIColor>()
+    private let colors = NSCache<NSString, Palette>()
+    final class Palette: Sendable {
+        let main: Color
+        let secondary: Color
+        init(_ main: Color, _ secondary: Color) {
+            self.main = main
+            self.secondary = secondary
+        }
+    }
     private let session: URLSession
     private var pending: [String: Task<UIImage?, Never>] = [:]
 
     // Same 24x24 saturation-weighted sample as lib/dominant-color.js.
     func dominant(_ url: String?) async -> Color? {
+        await palette(url)?.main
+    }
+
+    func palette(_ url: String?) async -> Palette? {
         guard let url else { return nil }
-        if let cached = colors.object(forKey: url as NSString) { return Color(uiColor: cached) }
+        if let cached = colors.object(forKey: url as NSString) { return cached }
         guard let image = await image(url, pixels: 420)?.cgImage else { return nil }
         var bytes = [UInt8](repeating: 0, count: 24 * 24 * 4)
         let rendered = bytes.withUnsafeMutableBytes { raw -> Bool in
@@ -26,6 +38,8 @@ actor Artwork {
         }
         guard rendered else { return nil }
         var sum = SIMD3<Double>.zero
+        var regions = [SIMD3<Double>](repeating: .zero, count: 9)
+        var weights = [Double](repeating: 0, count: 9)
         var total = 0.0
         for i in stride(from: 0, to: bytes.count, by: 4) where bytes[i+3] >= 128 {
             let rgb = SIMD3(Double(bytes[i]), Double(bytes[i+1]), Double(bytes[i+2])) / Double(bytes[i+3])
@@ -34,12 +48,23 @@ actor Artwork {
             let weight = 0.3 + (rgb.max() - rgb.min()) / rgb.max()
             sum += rgb * weight
             total += weight
+            let region = i / (4 * 24 * 8) * 3 + (i / 4 % 24) / 8
+            regions[region] += rgb * weight
+            weights[region] += weight
         }
         guard total > 0 else { return nil }
         let value = sum * (0.7 / total)
-        let color = UIColor(red: value.x, green: value.y, blue: value.z, alpha: 1)
-        colors.setObject(color, forKey: url as NSString)
-        return Color(uiColor: color)
+        let candidates = regions.indices.filter { weights[$0] > 3 }.map { regions[$0] * (0.7 / weights[$0]) }
+        let other = candidates.max { absDistance($0, value) < absDistance($1, value) } ?? value
+        let pair = Palette(Color(red: value.x, green: value.y, blue: value.z),
+                           Color(red: other.x, green: other.y, blue: other.z))
+        colors.setObject(pair, forKey: url as NSString)
+        return pair
+    }
+
+    private func absDistance(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+        let d = a - b
+        return (d * d).sum()
     }
 
     private init() {
@@ -55,6 +80,16 @@ actor Artwork {
     }
 
     func image(_ value: String?, pixels: Int) async -> UIImage? {
+        #if targetEnvironment(simulator)
+        if let value, value.hasPrefix("ritmiq-test:cover"), ProcessInfo.processInfo.arguments.contains("-ritmiq-karaoke-test") {
+            return UIGraphicsImageRenderer(size: CGSize(width: 96, height: 96)).image { context in
+                (value.hasSuffix("1") ? UIColor.systemIndigo : UIColor.systemPink).setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 96, height: 96))
+                UIColor.systemTeal.setFill()
+                context.fill(CGRect(x: 0, y: 64, width: 96, height: 32))
+            }
+        }
+        #endif
         guard !Task.isCancelled, let value, let url = URL(string: value), url.scheme == "https" else { return nil }
         let key = "\(pixels):\(value)"
         if let result = images.object(forKey: key as NSString) { return result }
