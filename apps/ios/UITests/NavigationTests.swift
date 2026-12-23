@@ -8,16 +8,51 @@ final class NavigationTests: XCTestCase {
         add(image)
     }
 
-    @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false) -> XCUIApplication {
+    @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
         if streak { app.launchArguments += ["-ritmiq-streak-test"] }
         if social { app.launchArguments += ["-ritmiq-social-test"] }
         if tv { app.launchArguments += ["-ritmiq-tv-test"] }
+        if host { app.launchArguments += ["-ritmiq-host-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testJamHostDemoOnly() {
+        let app = launch(social: true, host: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Users"].tap()
+        app.buttons["Abrir Jam"].tap()
+        app.buttons["Iniciar Jam"].tap()
+        XCTAssertTrue(app.buttons["Ordenar Horizonte"].waitForExistence(timeout: 5))
+        app.buttons["Ordenar Horizonte"].tap()
+        app.buttons["Mover al principio"].tap()
+        XCTAssertLessThan(app.buttons["Ordenar Horizonte"].frame.minY, app.buttons["Ordenar Aurora"].frame.minY)
+        capture("ColaJam", app)
+        app.buttons["Personas (3)"].tap()
+        capture("ParticipantesJam", app)
+        app.buttons["Gestionar a Sol"].tap()
+        app.buttons["Expulsar de la Jam"].tap()
+        app.buttons["Expulsar"].tap()
+        XCTAssertTrue(app.buttons["Personas (2)"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Gestionar a Sol"].exists)
+        app.buttons["Cambiar código"].tap()
+        app.buttons["Generar código nuevo"].tap()
+        let updated = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Copiar código ' AND label != 'Copiar código MUSIC2'"))
+        let changed = updated.firstMatch.waitForExistence(timeout: 4)
+        capture("CodigoJam", app)
+        XCTAssertTrue(changed)
+        app.buttons["Gestionar a Alex"].tap()
+        app.buttons["Transferir control"].tap()
+        app.buttons["Transferir"].tap()
+        XCTAssertTrue(app.buttons["Salir de la Jam"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Cambiar código"].exists)
+        XCTAssertFalse(app.buttons["Gestionar a Alex"].exists)
+        app.buttons["Cola"].tap()
+        XCTAssertFalse(app.buttons["Ordenar Horizonte"].exists)
     }
 
     @MainActor func testTVLiveActivity() {

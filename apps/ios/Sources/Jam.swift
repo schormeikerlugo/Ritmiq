@@ -4,8 +4,8 @@ enum JamKind: String, Codable { case sync, speaker }
 
 struct JamRoom: Decodable, Identifiable {
     let id: String
-    let host_id: String
-    let code: String
+    var host_id: String
+    var code: String
     let kind: JamKind
     var current_track: SharedTrack?
     var position_seconds: Double
@@ -45,7 +45,7 @@ struct JamEntry: Decodable, Identifiable {
     let id: String
     let suggested_by: String
     let track: SharedTrack
-    let position: Double
+    var position: Double
 }
 
 struct JamRoster {
@@ -97,6 +97,9 @@ enum JamError: String, LocalizedError {
     case removed = "Ya no formas parte de esta Jam."
     case connection = "No se pudo confirmar la operación. Comprueba tu conexión y actualiza la sala."
     case unavailable = "La canción no está disponible para compartir en una Jam."
+    case changed = "La sala cambió. Actualiza la Jam antes de volver a intentarlo."
+    case pendingRemoval = "El veto se guardó, pero no se pudo confirmar la salida. Actualiza la sala y vuelve a expulsar a la persona si sigue en ella."
+    case blocked = "No puedes volver a entrar en esta Jam con el código actual."
     var errorDescription: String? { rawValue }
 }
 
@@ -141,10 +144,19 @@ extension Client {
     func enterJam(_ room: JamRoom, hosting: Bool, owner: String) async throws {
         // A TV and its remote can use the same account. Keep the TV's host row intact.
         if room.host_id == owner && !hosting { return }
-        try await live("jam_participants", owner: owner, params: ["on_conflict": "session_id,user_id"],
-            body: ["user_id": owner, "session_id": room.id, "role": hosting ? "host" : "guest",
-                   "last_seen_at": ISO8601DateFormatter().string(from: Date())],
-            prefer: "resolution=merge-duplicates,return=minimal")
+        do {
+            try await live("jam_participants", owner: owner, params: ["on_conflict": "session_id,user_id"],
+                body: ["user_id": owner, "session_id": room.id, "role": hosting ? "host" : "guest",
+                       "last_seen_at": ISO8601DateFormatter().string(from: Date())],
+                prefer: "resolution=merge-duplicates,return=minimal")
+        } catch {
+            guard !hosting && !Task.isCancelled else { throw error }
+            let bans: [[String: String]]? = try? await liveRows("jam_bans", owner: owner, params: [
+                "select": "session_id", "session_id": "eq.\(room.id)", "user_id": "eq.\(owner)", "limit": "1"
+            ])
+            if bans?.isEmpty == false { throw JamError.blocked }
+            throw error
+        }
     }
 
     func exitJam(_ room: JamRoom, hosting: Bool, owner: String) async throws {
@@ -164,7 +176,7 @@ extension Client {
             params: ["session_id": filter, "select": "user_id,role", "order": "joined_at.asc"])
         async let entries: [JamEntry] = liveRows("jam_queue", owner: owner, params: [
             "session_id": filter, "select": "id,suggested_by,track,position", "played_at": "is.null",
-            "order": "position.asc,created_at.asc"
+            "order": "position.asc,created_at.asc,id.asc"
         ])
         var roster = try await JamRoster(members: participants, queue: entries)
         guard roster.members.contains(where: { $0.id == owner }) else { throw JamError.removed }

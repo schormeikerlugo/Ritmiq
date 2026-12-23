@@ -175,9 +175,8 @@ final class Player: ObservableObject {
     }
 
     func beginFollowing() {
-        guard personalQueue == nil else { return }
         pause()
-        personalQueue = queue
+        if personalQueue == nil { personalQueue = queue }
         status = nil
         audio.replaceCurrentItem(with: nil)
         queue = PlaybackQueue()
@@ -187,6 +186,27 @@ final class Player: ObservableObject {
         problem = nil
         duration = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    // A synchronized guest already has the right AVPlayerItem. Keep it running.
+    // A former remote becomes a speaker only after the user presses play.
+    func becomeJamHost() {
+        guard controllingTV else { return }
+        remoteClock?.cancel()
+        remoteClock = nil
+        controllingTV = false
+        pauseLocal()
+    }
+
+    func followAfterTransfer() {
+        if personalQueue == nil { personalQueue = queue }
+        if let current = queue.current {
+            let position = queue.seconds
+            objectWillChange.send()
+            queue.replace([current], at: 0)
+            queue.update(position)
+            publish()
+        }
     }
 
     // The TV owns the audio. Reuse the visible queue and system controls without

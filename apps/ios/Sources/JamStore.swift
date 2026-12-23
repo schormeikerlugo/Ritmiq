@@ -17,6 +17,7 @@ final class JamStore: ObservableObject {
     private var nextPlay = 0
     private var resumePosition: Double?
     private var revision = 0
+    private var rosterVersion = 0
     private var pendingReload = false
     @Published private(set) var room: JamRoom?
     @Published private(set) var roster = JamRoster()
@@ -36,6 +37,11 @@ final class JamStore: ObservableObject {
     var following: Bool { room?.kind == .sync && !hosting }
     var remote: Bool { room?.kind == .speaker && !hosting }
     var demo: Bool { owner == "demo" }
+    // A same-account TV remote shares the host's user ID but is still a guest.
+    var canManage: Bool { hosting && room?.host_id == owner }
+    func canManageMember(_ id: String) -> Bool {
+        canManage && id != owner && roster.members.contains { $0.id == id }
+    }
 
     init(owner: String, client: Client) {
         self.owner = owner
@@ -70,6 +76,15 @@ final class JamStore: ObservableObject {
                 self.room = JamRoom(id: "fixture", host_id: self.owner, code: "MUSIC2", kind: kind,
                                     position_seconds: 0, is_playing: false)
                 self.roster.members = [JamMember(user_id: self.owner, role: "host")]
+                if ProcessInfo.processInfo.arguments.contains("-ritmiq-host-test") {
+                    self.roster.members += ["alex", "sol"].map { JamMember(user_id: $0, role: "guest") }
+                    self.roster.profiles = CommunityState.fixture.profiles
+                    self.roster.queue = ["Aurora", "Prisma", "Horizonte"].enumerated().map { i, title in
+                        JamEntry(id: "song\(i)", suggested_by: "alex",
+                            track: SharedTrack(ytId: "demo\(i)", title: title, artist: "Ritmiq", coverUrl: nil, durationSeconds: 16),
+                            position: Double(i))
+                    }
+                }
                 self.hosting = true
                 self.connected = true
                 return
@@ -149,6 +164,97 @@ final class JamStore: ObservableObject {
             completion()
         }
     }
+
+    func transfer(to id: String) {
+        guard let room, canManageMember(id), round == nil else { return }
+        perform {
+            guard self.room?.id == room.id, self.canManageMember(id), self.round == nil else { throw JamError.changed }
+            if !self.demo {
+                self.persist()
+                await self.writes?.value
+                guard self.room?.id == room.id, self.canManageMember(id) else { throw JamError.changed }
+                try await self.client.transferJam(room, to: id, owner: self.owner)
+            }
+            guard var latest = self.room, latest.id == room.id else { return }
+            if self.hosting && latest.host_id == self.owner {
+                latest.host_id = id
+                latest.current_track = self.player?.queue.current.map(SharedTrack.init)
+                latest.position_seconds = self.player?.progress.seconds ?? 0
+                latest.is_playing = self.player?.playing == true
+                self.changeHost(latest)
+            }
+            self.scheduleReload()
+        }
+    }
+
+    private func changeHost(_ latest: JamRoom) {
+        let wasHost = hosting
+        rosterVersion += 1
+        room = latest
+        hosting = latest.host_id == owner
+        roster.members = roster.members.map {
+            JamMember(user_id: $0.id, role: $0.id == latest.host_id ? "host" : "guest")
+        }
+        invited.removeAll()
+        startTask?.cancel()
+        prepareTask?.cancel()
+        round = nil
+        resumePosition = nil
+        if hosting {
+            commands?.cancel()
+            tvActivity.stop()
+            TVLockControls.shared.clear()
+            lockControls = false
+            player?.becomeJamHost()
+            if latest.kind == .speaker {
+                if !demo { UserDefaults.standard.set(Array(([latest.id] + hostedHere).prefix(12)), forKey: hostedKey) }
+                speakerState()
+            }
+        } else if wasHost {
+            writes?.cancel()
+            hasSpeakerUpdate = false
+            if following { player?.followAfterTransfer() }
+            if remote {
+                player?.beginRemote(latest)
+                tvActivity.begin(self)
+            }
+        }
+    }
+
+    func expel(_ id: String) {
+        guard let room, canManageMember(id) else { return }
+        perform {
+            guard self.room?.id == room.id, self.canManageMember(id) else { throw JamError.changed }
+            defer { self.scheduleReload() }
+            if !self.demo { try await self.client.removeJamParticipant(id, room: room, owner: self.owner) }
+            guard self.room?.id == room.id else { return }
+            self.rosterVersion += 1
+            self.roster.members.removeAll { $0.id == id }
+            self.reconcileWaiting()
+        }
+    }
+
+    private func reconcileWaiting() {
+        guard hosting, round?.started == false else { return }
+        round?.waiting.formIntersection(Set(roster.members.map(\.id)).union([owner]))
+        startIfReady()
+    }
+
+    func rotateCode() {
+        guard let room, canManage else { return }
+        perform {
+            guard self.room?.id == room.id, self.room?.code == room.code, self.canManage else { throw JamError.changed }
+            let code = self.demo ? JamRoom.newCode() : try await self.client.rotateJamCode(room, owner: self.owner)
+            guard self.room?.id == room.id else { return }
+            self.rosterVersion += 1
+            self.room?.code = code
+            self.invited.removeAll()
+            if !self.demo {
+                do { try await self.client.cancelOldJamInvitations(room, owner: self.owner) }
+                catch { self.warning = "El código cambió. Puede que sigan apareciendo invitaciones con el código anterior." }
+            }
+        }
+    }
     func invite(_ id: String) {
         guard let room, hosting, !invited.contains(id), id != owner else { return }
         perform {
@@ -176,7 +282,6 @@ final class JamStore: ObservableObject {
         }
     }
     func stop() {
-        let restore = following || remote
         commands?.cancel()
         commands = nil
         hasSpeakerUpdate = false
@@ -202,7 +307,7 @@ final class JamStore: ObservableObject {
         invited.removeAll()
         round = nil
         resumePosition = nil
-        if restore { player?.endFollowing() }
+        player?.endFollowing()
     }
 
     private func open(_ session: JamRoom, hosting: Bool) {
@@ -243,7 +348,8 @@ final class JamStore: ObservableObject {
             if table == "jam_sessions", type == "DELETE", record["id"] as? String == session.id {
                 self?.stop()
                 self?.warning = "La Jam ha terminado."
-            } else if table != "jam_sessions" || record["host_id"] as? String != self?.room?.host_id {
+            } else if table != "jam_sessions" || record["host_id"] as? String != self?.room?.host_id ||
+                        record["code"] as? String != self?.room?.code {
                 self?.scheduleReload()
             }
         }
@@ -279,28 +385,21 @@ final class JamStore: ObservableObject {
             var catchUp = resume
             while pendingReload, !Task.isCancelled {
                 pendingReload = false
+                let snapshot = rosterVersion
                 do {
                     let latest = try await client.jamRoom(id: room.id, owner: owner)
                     let members = try await client.roster(latest, owner: owner)
                     guard version == revision, !Task.isCancelled else { return }
+                    if rosterVersion != snapshot { pendingReload = true; continue }
                     roster = members
                     if latest.host_id != self.room?.host_id {
-                        let wasGuest = !hosting
-                        hosting = latest.host_id == owner
-                        self.room = latest
-                        if wasGuest && hosting {
-                            tvActivity.stop()
-                            TVLockControls.shared.clear()
-                            lockControls = false
-                            player?.endFollowing()
-                        }
-                        if !wasGuest && following { player?.beginFollowing() }
-                        if !wasGuest && remote {
-                            player?.beginRemote(latest)
-                            tvActivity.begin(self)
-                        }
-                        catchUp = true
+                        changeHost(latest)
+                        catchUp = false
+                    } else if self.room?.code != latest.code {
+                        self.room?.code = latest.code
+                        invited.removeAll()
                     }
+                    reconcileWaiting()
                     // The TV persists track changes but only broadcasts pause and seek.
                     // A slower REST snapshot must not undo newer broadcast controls.
                     if catchUp, !hosting, round == nil, !remote || !hasSpeakerUpdate {
@@ -333,14 +432,33 @@ final class JamStore: ObservableObject {
         }
     }
 
+    func move(_ entry: JamEntry, to destination: Int) {
+        guard canManage, let room, let move = JamMove(roster.queue, id: entry.id, to: destination) else { return }
+        perform {
+            guard self.room?.id == room.id, self.canManage else { throw JamError.changed }
+            defer { self.scheduleReload() }
+            if !self.demo { try await self.client.reorderJam(move, room: room, owner: self.owner) }
+            guard self.room?.id == room.id, self.canManage else { return }
+            self.rosterVersion += 1
+            if Set(self.roster.queue.map(\.id)) == Set(move.ordered.map(\.id)) {
+                self.roster.queue = move.ordered
+            }
+        }
+    }
+
     func use(_ entry: JamEntry, play: Bool) {
         guard let room, hosting || (!play && entry.suggested_by == owner),
               roster.queue.contains(where: { $0.id == entry.id }) else { return }
         perform {
+            if self.demo {
+                self.roster.queue.removeAll { $0.id == entry.id }
+                return
+            }
             let rows: [JamEntry] = try await self.client.liveRows("jam_queue", owner: self.owner, params: [
                 "session_id": "eq.\(room.id)", "id": "eq.\(entry.id)", "played_at": "is.null"
             ], body: play ? ["played_at": ISO8601DateFormatter().string(from: Date())] : nil, method: play ? "PATCH" : "DELETE")
             guard self.room?.id == room.id, let confirmed = rows.first else { throw JamError.connection }
+            self.rosterVersion += 1
             self.roster.queue.removeAll { $0.id == entry.id }
             if play, self.hosting, let song = confirmed.track.song { self.player?.start([song], at: 0) }
         }

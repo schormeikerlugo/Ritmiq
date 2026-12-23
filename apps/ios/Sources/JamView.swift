@@ -87,6 +87,12 @@ private struct JamPanel: View {
     @State private var query = ""
     @State private var firstTab = "Crear"
     @State private var section = "Cola"
+    @State private var changingCode = false
+    @State private var transferTarget: JamMember?
+    @State private var removalTarget: JamMember?
+    private func name(_ member: JamMember) -> String {
+        store.roster.profiles[member.id]?.name ?? "este participante"
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -97,6 +103,33 @@ private struct JamPanel: View {
                 }.padding(20)
             }.musicBackground().navigationTitle("Jam").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Listo") { dismiss() } }
+                .onChange(of: store.hosting) { _, hosting in
+                    if !hosting && section == "Invitar" { section = "Personas" }
+                    changingCode = false
+                    transferTarget = nil
+                    removalTarget = nil
+                    confirm = false
+                }
+                .onChange(of: store.room?.id) { _, _ in section = "Cola"; query = "" }
+                .confirmationDialog("¿Cambiar el código de la Jam?", isPresented: $changingCode, titleVisibility: .visible) {
+                    Button("Generar código nuevo", role: .destructive) { store.rotateCode() }
+                } message: {
+                    Text("El enlace anterior dejará de funcionar. Quienes ya están en la sala seguirán dentro y las personas expulsadas podrán volver con el código nuevo.")
+                }
+                .confirmationDialog("Transferir el control", isPresented: Binding(
+                    get: { transferTarget != nil }, set: { if !$0 { transferTarget = nil } }),
+                    titleVisibility: .visible, presenting: transferTarget) { member in
+                    Button("Transferir", role: .destructive) { store.transfer(to: member.id) }
+                } message: { member in
+                    Text("\(name(member)) podrá gestionar la cola, expulsar participantes y finalizar la Jam. Tú pasarás a ser invitado.")
+                }
+                .confirmationDialog("Expulsar de la Jam", isPresented: Binding(
+                    get: { removalTarget != nil }, set: { if !$0 { removalTarget = nil } }),
+                    titleVisibility: .visible, presenting: removalTarget) { member in
+                    Button("Expulsar", role: .destructive) { store.expel(member.id) }
+                } message: { member in
+                    Text("¿Expulsar a \(name(member))? No podrá volver a entrar hasta que cambies el código.")
+                }
                 .refreshable { store.scheduleReload(); await store.discoverSpeakers(); await catalog.loadSocial() }
                 .task(id: phase == .active && store.room == nil) {
                     guard phase == .active, store.room == nil else { return }
@@ -183,6 +216,11 @@ private struct JamPanel: View {
                 ShareLink(item: "https://ritmiq.app/jam/\(room.code)") {
                     Image(systemName: "square.and.arrow.up").font(.title3)
                 }.accessibilityLabel("Compartir enlace")
+                if store.canManage {
+                    Button { changingCode = true } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath").font(.title3).frame(width: 40, height: 44)
+                    }.accessibilityLabel("Cambiar código").disabled(store.busy)
+                }
             }
             Text(room.kind == .speaker ? "Modo altavoz" : "Reproducción sincronizada").font(.caption).foregroundStyle(RQ.muted)
         }.frame(maxWidth: .infinity).padding(.vertical, 16).background(RQ.accent.opacity(0.10), in: .rect(cornerRadius: 16))
@@ -224,9 +262,20 @@ private struct JamPanel: View {
                     else { Text(member.id == store.owner ? "Tú" : "Participante") }
                     Spacer()
                     if room.host_id == member.id { Text("Anfitrión").font(.caption.bold()).foregroundStyle(RQ.hover) }
+                    if store.canManageMember(member.id) {
+                        Menu {
+                            Button("Transferir control", systemImage: "crown") { transferTarget = member }
+                                .disabled(store.round != nil)
+                            Button("Expulsar de la Jam", systemImage: "person.badge.minus", role: .destructive) {
+                                removalTarget = member
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Gestionar a \(name(member))").disabled(store.busy)
+                    }
                 }
             }
-        case "Invitar":
+        case "Invitar" where store.hosting:
             if catalog.social.friends.isEmpty { Text("No hay amigos disponibles.").foregroundStyle(RQ.muted) }
             ForEach(catalog.social.friends) { person in
                 let here = store.roster.members.contains { $0.id == person.id }
@@ -261,7 +310,7 @@ private struct JamPanel: View {
             Text("La cola está vacía. También puedes sugerir canciones desde el menú de cada pista.")
                 .font(.subheadline).foregroundStyle(RQ.muted)
         }
-        ForEach(store.roster.queue) { entry in
+        ForEach(Array(store.roster.queue.enumerated()), id: \.element.id) { index, entry in
             if let song = entry.track.song {
                 HStack(spacing: 8) {
                     Art(url: song.cover_url).frame(width: 42, height: 42)
@@ -276,7 +325,29 @@ private struct JamPanel: View {
                         Button { store.use(entry, play: true) } label: { Icon("Play", 18, filled: true).frame(width: 36, height: 44) }
                             .accessibilityLabel("Reproducir \(song.title)")
                     }
-                    if store.hosting || entry.suggested_by == store.owner {
+                    if store.canManage && store.roster.queue.count > 1 {
+                        Menu {
+                            if index > 0 {
+                                Button("Subir", systemImage: "arrow.up") { store.move(entry, to: index - 1) }
+                            }
+                            if index + 1 < store.roster.queue.count {
+                                Button("Bajar", systemImage: "arrow.down") { store.move(entry, to: index + 1) }
+                            }
+                            if index > 1 {
+                                Button("Mover al principio", systemImage: "arrow.up.to.line") { store.move(entry, to: 0) }
+                            }
+                            if index + 2 < store.roster.queue.count {
+                                Button("Mover al final", systemImage: "arrow.down.to.line") {
+                                    store.move(entry, to: store.roster.queue.count - 1)
+                                }
+                            }
+                            Button("Quitar de la cola", systemImage: "minus.circle", role: .destructive) {
+                                store.use(entry, play: false)
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis").frame(width: 40, height: 44)
+                        }.accessibilityLabel("Ordenar \(song.title)")
+                    } else if store.hosting || entry.suggested_by == store.owner {
                         Button { store.use(entry, play: false) } label: { Icon("X", 16).frame(width: 36, height: 44) }
                             .accessibilityLabel("Quitar \(song.title)")
                     }

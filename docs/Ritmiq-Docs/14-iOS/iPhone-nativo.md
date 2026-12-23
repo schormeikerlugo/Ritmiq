@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.5: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, avisos dentro de la aplicación y Jam. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.6: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, avisos dentro de la aplicación, mando de TV y gestión de Jam. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -66,7 +66,16 @@ La presencia solo se publica con el perfil cargado, `show_activity` activo y una
 
 En **Amigos → Jam** se puede crear una sesión sincronizada o de altavoz, o unirse con seis caracteres o con un enlace de `ritmiq.app/jam/`. El anfitrión comparte el enlace, invita amigos y puede reproducir o retirar sugerencias. El menú de las canciones permite sugerir una pista. El canal `jam:<id>` intercambia `prepare`, `ready`, `start`, `control` y `speaker-state` con la PWA. El invitado en modo sincronizado conserva su cola personal en pausa hasta salir. En modo altavoz solo reproduce el anfitrión. Si el mando y la TV usan la misma cuenta, el mando conserva la fila de anfitrión de la TV.
 
-Las sesiones usan el canal público de la PWA. El código facilita la entrada y no garantiza privacidad. Los mensajes de control por broadcast no autentican individualmente al emisor. En modo altavoz, otros clientes del canal pueden controlar el audio. Usar con participantes de confianza y finalizar la sala al terminar. La visibilidad de la actividad entre amigos es independiente de la música compartida en una Jam. Quedan pendientes los controles de transferencia de anfitrión, expulsión y reordenación de sugerencias en iOS.
+Las sesiones usan el canal público de la PWA. El código facilita la entrada y no garantiza privacidad. Los mensajes de control por broadcast no autentican individualmente al emisor. En modo altavoz, otros clientes del canal pueden controlar el audio. Usar con participantes de confianza y finalizar la sala al terminar. La visibilidad de la actividad entre amigos es independiente de la música compartida en una Jam.
+
+### Gestión de la sala
+
+Las herramientas de administración aparecen en el dispositivo anfitrión. Si la TV creó la sala, el iPhone conserva el papel de mando aunque utilice la misma cuenta.
+
+- **Personas → … → Transferir control**: el servidor cambia el anfitrión y ambos roles mediante `jam_transfer_host`. En modo sincronizado el iPhone mantiene la pista actual. Si un mando de iPhone se convierte en altavoz, queda en pausa hasta que se pulse reproducir.
+- **Personas → … → Expulsar de la Jam**: registra el veto en `jam_bans` y retira al usuario de `jam_participants`. Si falla la segunda petición, se indica que hay que comprobar de nuevo la lista. El veto bloquea la reincorporación con el código actual. El canal público sigue teniendo las limitaciones descritas arriba.
+- **Cambiar código** (flechas junto al código): invalida el enlace anterior, conserva a los participantes y limpia los vetos mediante el trigger de Supabase. Se cancelan las invitaciones pendientes enviadas por el anfitrión actual con el código anterior.
+- **Cola → …** permite subir, bajar, mover al principio, mover al final o retirar una sugerencia. `JamManagement.swift` calcula posiciones intermedias, comprueba la posición anterior al guardar y actualiza la lista ante cambios simultáneos. Si hay posiciones empatadas, la operación puede requerir varias escrituras.
 
 ### Mando de TV desde iPhone
 
@@ -96,7 +105,10 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 
 `testTVLiveActivity` despliega el centro de notificaciones del simulador, interactúa con la tarjeta de WidgetKit y comprueba la pausa, reanudación, siguiente, anterior y retirada de la tarjeta al salir. El altavoz es simulado; la comprobación física requiere una TV encendida y el iPhone bloqueado.
 
+`JamManagementTests.swift` comprueba permisos, cambios de rol, orden con empates, escrituras REST aisladas y conservación de la cola personal. `testJamHostDemoOnly` utiliza `-ritmiq-host-test` con dos invitados ficticios. Falta verificar el traspaso entre dispositivos con cuentas reales autorizadas.
+
 ## Notas / Changelog
+- 2026-12-23: versión 1.6.0, transferencia de control, expulsión, cambio de código y orden de la cola compartida.
 - 2026-12-23: versión 1.5.2, mando interactivo de Jam en la pantalla bloqueada mediante ActivityKit, WidgetKit y App Intents.
 - 2026-12-23: versión 1.5.1, detección de TV de la cuenta, reproductor remoto y controles de bloqueo.
 - 2026-12-23: versión 1.5, actividad en vivo, avisos internos, Jam sincronizada y modo altavoz.
