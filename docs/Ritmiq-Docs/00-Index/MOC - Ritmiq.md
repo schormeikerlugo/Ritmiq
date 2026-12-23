@@ -13,6 +13,8 @@ tags: [moc, raiz]
 
 ## Submapas
 
+- [[iPhone-nativo]] — SwiftUI, AVPlayer, Rust y pruebas de la cola.
+
 - [[MOC - Desktop]] — 13 notas: Electron main, preload, renderer.
 - [[MOC - PWA]] — 7 notas: bootstrap, manifest, Service Worker, push, splash iOS, `/api/mark-installed`, Edge Middleware OG.
 - [[MOC - UI Compartida]] — 115 notas: 47 componentes + 2 primitives + 19 hooks + 28 helpers + 19 stores.

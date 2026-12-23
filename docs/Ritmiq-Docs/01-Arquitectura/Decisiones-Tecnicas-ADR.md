@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-12
+ultima-revision: 2026-12-22
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -414,5 +414,9 @@ Cada decisión sigue el formato:
 ## ADR-047 — Lista local y caché de imágenes (2026-12-12)
 
 La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabase. Realtime entrega actualizaciones de perfil y `friend_changes` corrige avisos perdidos. Las fotos nuevas tienen rutas únicas y dos tamaños. La PWA usa cachés acotadas y caducidad para proveedores externos que no emiten avisos. Ver [[social]] y [[use-social-realtime]].
+
+## ADR-048 — iPhone nativo (2026-12-22)
+
+[[iPhone-nativo]] comparte los contratos de Supabase y del servidor con la PWA. SwiftUI presenta la biblioteca; Swift controla AVPlayer y el ciclo de vida de iOS. Rust calcula las transiciones de la cola. El puente C pasa valores de tamaño fijo sin compartir memoria ni requerir un generador de enlaces.
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

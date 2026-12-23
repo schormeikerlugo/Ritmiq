@@ -1,0 +1,271 @@
+import AVFoundation
+import MediaPlayer
+import SwiftUI
+
+struct PlaybackQueue {
+    private(set) var songs: [Song] = []
+    private var state = RQQueue()
+    var index: Int { Int(state.index) }
+    var current: Song? { songs.indices.contains(index) ? songs[index] : nil }
+    var shuffled: Bool { state.shuffle != 0 }
+    var mode: Int { Int(state.repeat_mode) }
+    var seconds: Double { Double(state.position_ms) / 1000 }
+
+    struct Snapshot: Codable {
+        let ids: [String]
+        let index: Int
+        let seconds: Double
+        let mode: Int
+        let shuffled: Bool
+    }
+
+    var snapshot: Snapshot {
+        Snapshot(ids: songs.map(\.id), index: index, seconds: seconds, mode: mode, shuffled: shuffled)
+    }
+
+    mutating func replace(_ list: [Song], at offset: Int) {
+        songs = list
+        state.count = UInt32(clamping: list.count)
+        state.index = UInt32(clamping: offset)
+        state.position_ms = 0
+        state = rq_restore(state)
+    }
+
+    mutating func restore(_ saved: Snapshot, from library: Library) {
+        guard saved.ids.indices.contains(saved.index),
+              library.lookup[saved.ids[saved.index]] != nil else { return }
+        let prefix = saved.ids.prefix(saved.index).compactMap { library.lookup[$0] }
+        replace(saved.ids.compactMap { library.lookup[$0] }, at: prefix.count)
+        state.shuffle = saved.shuffled ? 1 : 0
+        state.repeat_mode = UInt32(clamping: saved.mode)
+        state = rq_restore(state)
+        update(saved.seconds)
+    }
+
+    mutating func update(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        state.position_ms = UInt64(min(max(seconds, 0), 86_400_000) * 1000)
+    }
+    mutating func toggleShuffle() { state.shuffle ^= 1 }
+    mutating func cycleRepeat() { state.repeat_mode = (state.repeat_mode + 1) % 3 }
+    mutating func advance(back: Bool) -> Bool {
+        let next = back ? rq_previous(state) : rq_next(state, UInt32.random(in: .min ... .max))
+        state.position_ms = 0
+        guard next < state.count else { return false }
+        state.index = next
+        return true
+    }
+}
+
+@MainActor
+final class Player: ObservableObject {
+    let client = Client()
+    private let audio = AVPlayer()
+    private let session = AVAudioSession.sharedInstance()
+    private var observations: [NSObjectProtocol] = []
+    private var status: NSKeyValueObservation?
+    private var clock: Any?
+    private var resumeAfterInterruption = false
+    private var savedAt = 0
+    private var storageKey: String?
+    @Published private(set) var queue = PlaybackQueue()
+    @Published private(set) var playing = false
+    @Published private(set) var buffering = false
+    @Published private(set) var duration: Double = 0
+    @Published var problem: String?
+
+    init() {
+        observeAudio()
+        installCommands()
+        clock = audio.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+                                               queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+    }
+
+    func restore(_ library: Library, owner: String) {
+        storageKey = "ritmiq.ios.queue.v1.\(owner)"
+        guard let key = storageKey, let data = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONDecoder().decode(PlaybackQueue.Snapshot.self, from: data) else { return }
+        queue.restore(saved, from: library)
+        duration = queue.current?.duration_seconds ?? 0
+    }
+
+    func persist() {
+        guard let key = storageKey, queue.current != nil else { return }
+        UserDefaults.standard.set(try? JSONEncoder().encode(queue.snapshot), forKey: key)
+        savedAt = Int(queue.seconds)
+    }
+
+    func clear() {
+        pause()
+        status = nil
+        audio.replaceCurrentItem(with: nil)
+        queue = PlaybackQueue()
+        storageKey = nil
+        problem = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func start(_ songs: [Song], at index: Int) {
+        guard songs.indices.contains(index) else { return }
+        queue.replace(songs, at: index)
+        load()
+    }
+
+    func shuffle() { queue.toggleShuffle(); persist() }
+    func repeatMode() { queue.cycleRepeat(); persist() }
+    func step(back: Bool = false) {
+        if queue.advance(back: back) { load() }
+        else {
+            pause()
+            status = nil
+            audio.replaceCurrentItem(with: nil)
+            seek(0)
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
+    }
+
+    private func load() {
+        status = nil
+        audio.pause()
+        audio.replaceCurrentItem(with: nil)
+        problem = nil
+        guard let song = queue.current, let url = client.source(song) else { fail(); return }
+        duration = song.duration_seconds ?? 0
+        let item = AVPlayerItem(url: url)
+        status = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
+            Task { @MainActor in
+                guard let self, self.audio.currentItem === observed else { return }
+                if observed.status == .failed { self.fail() }
+                if observed.status == .readyToPlay { self.tick(); self.publish() }
+            }
+        }
+        audio.replaceCurrentItem(with: item)
+        if queue.seconds > 0 { seek(queue.seconds) }
+        persist()
+        play()
+    }
+
+    func play() {
+        guard queue.current != nil else { return }
+        if audio.currentItem == nil || problem != nil { load(); return }
+        do {
+            try session.setCategory(.playback, mode: .default)
+            try session.setActive(true)
+            playing = true
+            audio.play()
+            publish()
+        } catch { fail() }
+    }
+
+    func pause() {
+        resumeAfterInterruption = false
+        audio.pause()
+        playing = false
+        buffering = false
+        persist()
+        publish()
+    }
+    func toggle() { if playing { pause() } else { play() } }
+
+    func seek(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        queue.update(duration > 0 ? min(seconds, duration) : seconds)
+        audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600))
+        persist()
+        publish()
+    }
+    private func fail() {
+        pause()
+        problem = "La pista no se pudo reproducir. Comprueba la conexión o el acceso al servidor."
+    }
+    private func tick() {
+        guard let item = audio.currentItem else { return }
+        if item.duration.seconds.isFinite { duration = item.duration.seconds }
+        let waiting = playing && audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
+        if waiting != buffering { buffering = waiting; publish() }
+        guard playing, item.status == .readyToPlay, !waiting else { return }
+        queue.update(item.currentTime().seconds)
+        if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
+    }
+
+    private func publish() {
+        guard let current = queue.current else { return }
+        var metadata: [String: Any] = [
+            MPMediaItemPropertyTitle: current.title,
+            MPMediaItemPropertyArtist: current.artist ?? "Ritmiq",
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: queue.seconds,
+            MPNowPlayingInfoPropertyPlaybackRate: playing && !buffering ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyPlaybackQueueIndex: queue.index,
+            MPNowPlayingInfoPropertyPlaybackQueueCount: queue.songs.count
+        ]
+        if duration > 0 { metadata[MPMediaItemPropertyPlaybackDuration] = duration }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = metadata
+    }
+
+    // One instance for the lifetime of the app, independent of SwiftUI screens.
+    private func installCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        func bind(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
+            command.isEnabled = true
+            command.addTarget { [weak self] _ in
+                Task { @MainActor in if let self { action(self) } }
+                return .success
+            }
+        }
+        bind(center.playCommand) { $0.play() }
+        bind(center.pauseCommand) { $0.pause() }
+        bind(center.togglePlayPauseCommand) { $0.toggle() }
+        bind(center.nextTrackCommand) { $0.step() }
+        bind(center.previousTrackCommand) { $0.step(back: true) }
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let seconds = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else {
+                return .commandFailed
+            }
+            Task { @MainActor in self?.seek(seconds) }
+            return .success
+        }
+    }
+
+    private func observeAudio() {
+        let center = NotificationCenter.default
+        for name in [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification] {
+            observations.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard let item = note.object as? AVPlayerItem else { return }
+                Task { @MainActor in
+                    guard let self, item === self.audio.currentItem else { return }
+                    if name == AVPlayerItem.didPlayToEndTimeNotification { self.step() } else { self.fail() }
+                }
+            })
+        }
+        observations.append(center.addObserver(forName: AVAudioSession.interruptionNotification,
+                                               object: session, queue: .main) { [weak self] note in
+            let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            Task { @MainActor in
+                guard let self else { return }
+                if type == AVAudioSession.InterruptionType.began.rawValue {
+                    let active = self.playing
+                    self.pause()
+                    self.resumeAfterInterruption = active
+                } else if type == AVAudioSession.InterruptionType.ended.rawValue {
+                    let resume = self.resumeAfterInterruption
+                    self.resumeAfterInterruption = false
+                    if resume && AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
+                        self.play()
+                    }
+                }
+            }
+        })
+        observations.append(center.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: session, queue: .main) { [weak self] note in
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                Task { @MainActor in self?.pause() }
+            }
+        })
+    }
+}
