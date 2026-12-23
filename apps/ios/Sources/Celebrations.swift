@@ -74,7 +74,8 @@ extension Celebration {
 
 struct CelebrationLayer: View {
     @ObservedObject var store: StreakStore
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.motion) private var motion
+    private var reduce: Bool { motion.reduced }
     @Environment(\.scenePhase) private var phase
     @State private var entered = false
     var body: some View {
@@ -86,7 +87,7 @@ struct CelebrationLayer: View {
                     Color.black.opacity(entered ? 0.53 : 0).ignoresSafeArea()
                         .onTapGesture { store.dismiss(item.id) }.accessibilityHidden(true)
                 }
-                if !reduce && [.fanfare, .legend, .bloom].contains(item.variant) {
+                if motion.loops && [.fanfare, .legend, .bloom].contains(item.variant) {
                     TrophyParticles(item: item).ignoresSafeArea().allowsHitTesting(false)
                 }
                 Group {
@@ -155,16 +156,16 @@ struct CelebrationLayer: View {
 private struct BadgeIcon: View {
     let item: Celebration
     let size: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.motion) private var motion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduce)) { tick in
-            let t = reduce ? 0 : tick.date.timeIntervalSinceReferenceDate
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !motion.loops)) { tick in
+            let t = motion.loops ? tick.date.timeIntervalSinceReferenceDate : 0
             ZStack {
                 Circle().fill(item.tint.opacity(0.2)).shadow(color: item.tint, radius: 12)
                 Icon(item.symbol, size * 0.58, filled: item.variant != .hours)
                     .foregroundStyle(item.tint).scaleEffect(1 + 0.08 * sin(t * 5))
                     .shadow(color: item.tint.opacity(0.6), radius: 6)
-                if !reduce {
+                if motion.loops {
                     ForEach(0..<8, id: \.self) { i in
                         let u = (t / 1.6 + Double(i) / 8).truncatingRemainder(dividingBy: 1)
                         let a = Double(i) * 2.4 + u

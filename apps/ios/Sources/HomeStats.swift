@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct HomeStats: View {
+    @Environment(\.motion) private var motion
     @ObservedObject var store: StreakStore
     @State private var confirm: RepairOffer?
     @State private var countingDown = false
@@ -68,6 +69,7 @@ struct HomeStats: View {
                         .foregroundStyle(urgent ? RQ.warning : RQ.muted).lineLimit(2).minimumScaleFactor(0.85)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(value)").font(.system(size: 22, weight: .bold)).contentTransition(.numericText())
+                            .animation(motion.emphasized(), value: value)
                         Text(unit).font(.system(size: 13, weight: .medium)).foregroundStyle(RQ.muted)
                     }.lineLimit(1).minimumScaleFactor(0.8)
                     Text(detail).font(.system(size: phase == .lastHour ? 13 : 11).monospacedDigit())
@@ -111,8 +113,7 @@ private struct ActivityCardBackground: View {
 
 private struct ActivityIcon: View {
     let phase: StreakStatus.Phase?
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.scenePhase) private var scene
+    @Environment(\.motion) private var motion
     private var color: Color {
         switch phase {
         case nil: Color(rgb: 0xc4b5fd, light: 0x6844e1)
@@ -124,7 +125,7 @@ private struct ActivityIcon: View {
     }
 
     var body: some View {
-        let moving = !reduce && scene == .active && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        let moving = motion.loops
         let cold = phase == .danger || phase == .urgent || phase == .lastHour
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !moving)) { tick in
             let t = moving ? tick.date.timeIntervalSinceReferenceDate : 0

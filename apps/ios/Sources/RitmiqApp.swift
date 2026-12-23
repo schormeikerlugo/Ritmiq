@@ -10,6 +10,7 @@ struct RitmiqApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(MotionSettings())
                 .environmentObject(player)
                 .preferredColorScheme(theme.scheme)
                 .tint(RQ.accent)

@@ -5,7 +5,7 @@ const ui = createRequire(new URL('../../packages/ui/package.json', import.meta.u
 const icons = ui('lucide-react');
 const { createElement } = ui('react');
 const { renderToStaticMarkup } = ui('react-dom/server');
-const names = 'Home Search Library Users Settings Music Music2 Heart Play Pause SkipBack SkipForward Shuffle Repeat Repeat1 ChevronDown ArrowLeft ListMusic MoreHorizontal Download CircleCheck Plus X Sparkles User Headphones Disc3 Radio ArrowDownToLine Flame Trophy Star Crown Award CalendarDays ListChecks ListPlus'.split(' ');
+const names = 'Home Search Library Users Settings Music Music2 Heart Play Pause SkipBack SkipForward Shuffle Repeat Repeat1 ChevronDown ChevronRight ArrowLeft ListMusic MoreHorizontal Download CircleCheck Plus X Sparkles User Headphones Disc3 Radio ArrowDownToLine Flame Trophy Star Crown Award CalendarDays ListChecks ListPlus'.split(' ');
 const svg = {};
 for (const name of names) {
   for (const filled of [false, true]) {

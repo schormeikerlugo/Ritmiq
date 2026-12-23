@@ -29,7 +29,7 @@ struct AccessView: View {
     @State private var username = ""
     @State private var name = ""
     @State private var info: String?
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.motion) private var motion
 
     var body: some View {
         ScrollView {
@@ -37,8 +37,8 @@ struct AccessView: View {
                 VStack(spacing: 20) {
                     Image("RitmiqLogo").renderingMode(.original).resizable().scaledToFit()
                         .frame(width: 170, height: 64).accessibilityLabel("Ritmiq")
-                    TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduce)) { context in
-                        let t = context.date.timeIntervalSinceReferenceDate
+                    TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !motion.loops)) { context in
+                        let t = motion.loops ? context.date.timeIntervalSinceReferenceDate : 0
                         LinearGradient(colors: [RQ.accent, Color(rgb: 0x5cd0ff), Color(rgb: 0xff5d8f), RQ.success],
                                        startPoint: .leading, endPoint: .trailing)
                             .mask {
@@ -70,6 +70,7 @@ struct AccessView: View {
                     }.foregroundStyle(RQ.muted).font(.subheadline)
                 }
             }.padding(.horizontal, 24).padding(.bottom, 28).disabled(busy)
+                .animation(motion.standard(), value: mode)
         }.scrollDismissesKeyboard(.interactively)
     }
 

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryView: View {
+    @Environment(\.motion) private var motion
     @EnvironmentObject private var catalog: Catalog
     @Binding var filter: String
     let account: () -> Void
@@ -43,10 +44,12 @@ struct LibraryView: View {
                 }
                 if searching {
                     SearchBox(text: $query, prompt: "Buscar en tu biblioteca").focused($searchFocused)
+                        .transition(.opacity)
                         .onAppear { searchFocused = true }
                 }
                 FilterChips(labels: ["Playlists", "Artistas", "Descargados"], selected: $filter)
             }.padding(.horizontal, 12).padding(.top, 28).padding(.bottom, 8)
+                .animation(motion.standard(0.12), value: searching)
             if filter == "Descargados" {
                 DownloadScreen(query: query)
             } else {
@@ -115,18 +118,26 @@ struct PlaylistRow: View {
     @EnvironmentObject private var player: Player
     let list: Playlist
     var body: some View {
+        let queue = player.queue
+        let active = queue.current != nil && !player.controllingTV && player.jam?.following != true
+            && queue.songs.count == list.playlist_tracks.count
+            && queue.songs.elementsEqual(list.songs(in: catalog.library.lookup), by: { $0.identity == $1.identity })
         HStack(spacing: 12) {
-            Button { player.start(list.songs(in: catalog.library.lookup), at: 0) } label: {
+            Button {
+                if active { player.toggle() }
+                else { player.start(list.songs(in: catalog.library.lookup), at: 0) }
+            } label: {
                 Art(url: list.cover_url, icon: list.is_favorites ? "Heart" : "Music", radius: 8)
                     .frame(width: 56, height: 56)
-                    .overlay { Icon("Play", 14, filled: true).foregroundStyle(.white).frame(width: 26, height: 26).background(.black.opacity(0.5), in: Circle()) }
-            }.disabled(list.playlist_tracks.isEmpty).accessibilityLabel("Reproducir \(list.name)")
+                    .overlay { PlaylistPlayIcon(active: active) }
+            }.disabled(list.playlist_tracks.isEmpty)
+                .accessibilityLabel(active ? (player.playing ? "Pausar \(list.name)" : "Reanudar \(list.name)") : "Reproducir \(list.name)")
             NavigationLink(value: Destination.playlist(list.id)) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(list.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
                     Text(list.is_favorites ? "Playlist · Tus favoritas" : "Playlist").font(.system(size: 13)).foregroundStyle(RQ.muted)
                 }.frame(maxWidth: .infinity, minHeight: 72, alignment: .leading).contentShape(Rectangle())
-            }.accessibilityLabel(list.name)
+            }.accessibilityLabel(list.name).buttonStyle(PressStyle(scale: 0.995))
         }.buttonStyle(PressStyle())
     }
 }
@@ -149,6 +160,7 @@ struct ArtistRow: View {
 }
 
 struct PlaylistView: View {
+    @Environment(\.motion) private var motion
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var downloads: Downloads
@@ -223,8 +235,7 @@ struct PlaylistView: View {
                         if currentList { player.toggle() }
                         else { player.start(visible, at: player.queue.shuffled ? visible.indices.randomElement() ?? 0 : 0) }
                     } label: {
-                        Icon(currentList && player.playing ? "Pause" : "Play", 24, filled: true)
-                            .foregroundStyle(.white).frame(width: 56, height: 56).background(RQ.accent, in: Circle())
+                        PlaylistPlayIcon(active: currentList, large: true)
                     }.disabled(visible.isEmpty)
                         .accessibilityLabel(currentList ? (player.playing ? "Pausar playlist" : "Reanudar playlist") : "Reproducir playlist")
                         .accessibilityIdentifier("playlist.transport")
@@ -238,7 +249,9 @@ struct PlaylistView: View {
         .coordinateSpace(name: "playlist.viewport")
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if selecting { selectionBar(visible) }
+            ZStack {
+                if selecting { selectionBar(visible).transition(motion.rise) }
+            }.animation(motion.emphasized(0.2), value: selecting)
         }
         .overlay(alignment: .topLeading) {
             HStack(spacing: 12) {
@@ -256,11 +269,16 @@ struct PlaylistView: View {
                 }
             }.padding(.horizontal, 12).padding(.vertical, compactHeader ? 6 : 12)
                 .background { if compactHeader { RQ.nav.ignoresSafeArea(edges: .top) } }
+                .animation(motion.standard(0.18), value: compactHeader)
         }
         .background(LinearGradient(colors: [color ?? RQ.accent.opacity(0.38), RQ.base], startPoint: .top,
                                    endPoint: .init(x: 0.5, y: 0.55)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: cover) { color = await Artwork.shared.dominant(cover) }
+        .task(id: cover) {
+            let next = await Artwork.shared.dominant(cover)
+            guard !Task.isCancelled else { return }
+            withAnimation(motion.standard(0.6)) { color = next }
+        }
         .sheet(isPresented: $sharing) { ShareMusicSheet(music: .init(playlist: playlist, songs: songs)) }
     }
 

@@ -28,7 +28,6 @@ enum RQ {
     static let success = Color(rgb: 0x3ddc97)
     static let warning = Color(rgb: 0xffb547)
     static let cover = LinearGradient(colors: [accent, Color(rgb: 0x5cd0ff)], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let transition = Animation.easeOut(duration: 0.18)
 }
 
 enum Theme: String, CaseIterable {
@@ -50,15 +49,17 @@ struct Icon: View {
 }
 
 struct PressStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.motion) private var motion
+    var scale: CGFloat = 0.96
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed && !reduce ? 0.96 : 1)
+        configuration.label.scaleEffect(configuration.isPressed && motion.effects ? scale : 1)
             .opacity(configuration.isPressed ? 0.8 : 1)
-            .animation(reduce ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+            .animation(motion.standard(configuration.isPressed ? 0.08 : 0.12), value: configuration.isPressed)
     }
 }
 
 struct FilterChips: View {
+    @Environment(\.motion) private var motion
     let labels: [String]
     @Binding var selected: String
     var social = false
@@ -72,6 +73,7 @@ struct FilterChips: View {
                             .padding(.horizontal, social ? 16 : 14).frame(height: 34)
                             .foregroundStyle(active ? (social ? Color.white : RQ.base) : (social ? RQ.muted : RQ.text))
                             .background(active ? (social ? RQ.accent : RQ.text) : (social ? .clear : RQ.card), in: Capsule())
+                            .animation(motion.standard(0.12), value: active)
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(PressStyle()).accessibilityAddTraits(active ? .isSelected : [])
                         .accessibilityIdentifier(social ? "friends.\(label)" : label)
@@ -105,6 +107,9 @@ struct Art: View {
     var radius: CGFloat = 4
     var colorful = false
     var square = true
+    var vinyl: Bool? = nil
+    var fade = false
+    @Environment(\.motion) private var motion
     @State private var artwork: UIImage?
     @ViewBuilder private var backdrop: some View {
         if square { Rectangle().fill(RQ.card).aspectRatio(1, contentMode: .fit) }
@@ -113,7 +118,9 @@ struct Art: View {
     var body: some View {
         backdrop
             .overlay {
-                if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
+                if let artwork, let vinyl {
+                    Vinyl(image: artwork, spinning: vinyl && motion.loops)
+                } else if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }
                 else {
                     if colorful { RQ.cover }
                     else if icon == "Heart" {
@@ -126,11 +133,13 @@ struct Art: View {
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: radius)).accessibilityHidden(true)
+            .clipShape(.rect(cornerRadius: vinyl != nil && artwork != nil ? 20 : radius)).accessibilityHidden(true)
             .task(id: url) {
                 artwork = nil
                 let result = await Artwork.shared.image(url, pixels: pixels)
-                if !Task.isCancelled { artwork = result }
+                guard !Task.isCancelled else { return }
+                if fade { withAnimation(motion.standard(0.32)) { artwork = result } }
+                else { artwork = result }
             }
     }
 }

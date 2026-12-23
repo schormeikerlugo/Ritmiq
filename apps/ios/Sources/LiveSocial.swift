@@ -203,7 +203,12 @@ final class LiveSocial {
 
 struct SocialBanner: View {
     @EnvironmentObject private var catalog: Catalog
+    @Environment(\.motion) private var motion
     var body: some View {
+        ZStack { banner }.animation(motion.emphasized(0.24), value: catalog.liveBanner)
+    }
+
+    @ViewBuilder private var banner: some View {
         if let message = catalog.liveBanner {
             HStack(spacing: 12) {
                 Icon("Users", 20).foregroundStyle(RQ.hover)
@@ -215,6 +220,7 @@ struct SocialBanner: View {
                 .background(RQ.nav, in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(RQ.accent.opacity(0.55)))
                 .shadow(color: .black.opacity(0.25), radius: 12).padding(16)
+                .transition(.opacity.combined(with: .offset(y: -8)))
         }
     }
 }

@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.7: interfaz SwiftUI basada en la PWA móvil, con historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.8: interfaz SwiftUI basada en la PWA móvil, con animaciones nativas, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -42,6 +42,14 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `Downloads.swift`: `URLSession` de fondo, dos conexiones por host y reintento manual. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
 - `Player.swift`: una instancia de `AVPlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
+
+## Animación y accesibilidad
+
+`Motion.swift` comparte las curvas de `tokens.css`: 80 ms al pulsar y 120 ms al soltar, 200 ms para cambios de pestaña y hasta 320 ms para entradas. Favoritas responde al toque con un pulso y un impacto ligero. El corazón cambia de color cuando se actualiza la biblioteca. Desde iOS 18, el reproductor se expande desde el mini con la transición de zoom de iOS. En iOS 17 o con «Reducir movimiento» se usa la presentación estándar.
+
+Cuando hay imagen, Core Animation gira la carátula del mini una vez cada 16 segundos y conserva el ángulo al pausar. El halo del reproductor completa un ciclo cada 4 segundos. Las barras animadas y el visualizador indican reproducción; su ritmo es decorativo. El botón de la portada de Biblioteca pausa o reanuda si la cola local coincide en orden y contenido con la playlist. En el mando y al seguir a un anfitrión se mantienen las reglas de Jam.
+
+«Reducir movimiento», el modo de bajo consumo y la salida de primer plano detienen los efectos decorativos continuos. El halo y el visualizador también se detienen al quedar por encima de la vista al leer la letra. La barra interpola los avances normales durante un máximo de 200 ms y muestra directamente los saltos grandes. El motor de audio mantiene su frecuencia de actualización.
 
 ## Biblioteca y listas de canciones
 
@@ -119,6 +127,8 @@ Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. E
 
 `NavigationTests.swift` recorre las cinco pestañas en modo de prueba, captura pantallas, cambia el tema, crea una playlist y comprueba la navegación de acceso sin enviar formularios. `PlaybackTests.swift` incluye casos de historial, saludo, recomendaciones, letras, descargas y cola.
 
+`MotionTests.swift` comprueba la política de movimiento, las pausas del vinilo y la interpolación del progreso. En simulador, `-ritmiq-reduce-motion-test` permite probar los controles con el movimiento reducido sin cambiar los ajustes del sistema. `testRepeatedPlayerPresentation` mide CPU y memoria al abrir el reproductor, avanzar una pista y cerrarlo. Para evaluar batería, respuesta háptica y fluidez con ProMotion hace falta el dispositivo físico.
+
 `StreakTests.swift` cubre umbrales, pausas, saltos, duplicados, cambios de hora y de día, subida tardía, recuperación y prioridad de avisos. En simulador, `NavigationTests.swift` comprueba la primera escucha local y, con `-ritmiq-streak-test`, una racha ficticia de ocho días con trofeos. Para validar con una cuenta autorizada, comparar el día y el récord con la PWA, escuchar una descarga en modo avión y comprobar el historial al recuperar conexión. Evitar gastar intentos de recuperación en pruebas.
 
 `SocialTests.swift` comprueba las peticiones mediante un transporte local de `URLSession`, sin credenciales de producción. En simulador `-ritmiq-demo-test -ritmiq-social-test` habilita amigos ficticios en la sesión de prueba. `testSocialDemoOnly` recorre solicitudes, búsqueda, copia de playlist y selección de destinatarios. Falta validar el intercambio entre dos cuentas autorizadas.
@@ -136,6 +146,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.8.0, transiciones nativas, vinilo, halo y barras de reproducción. Se incorporó el icono de flecha que faltaba en «Conectar a mi TV».
 - 2026-12-23: versión 1.7.1, icono de Spotify de la PWA, selección de canciones, Favoritas en cada fila y espacio reservado para los controles inferiores.
 - 2026-12-23: versión 1.7.0, importación pública de Spotify, artistas y discografía, recomendaciones híbridas, mejoras de rendimiento y preparación de APNs.
 - 2026-12-23: versión 1.6.0, transferencia de control, expulsión, cambio de código y orden de la cola compartida.

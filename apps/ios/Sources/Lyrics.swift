@@ -30,6 +30,7 @@ struct Lyrics: Decodable {
 }
 
 struct LyricsPanel: View {
+    @Environment(\.motion) private var motion
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var player: Player
     let song: Song
@@ -44,6 +45,7 @@ struct LyricsPanel: View {
                 Button { if let seconds = lines[i].seconds { player.seek(seconds) } } label: {
                     Text(lines[i].text).font(.title3.bold()).multilineTextAlignment(.leading)
                         .foregroundStyle(active == i ? RQ.text : RQ.muted)
+                        .animation(motion.standard(), value: active == i)
                 }.disabled(lines[i].seconds == nil)
             }
         }.task {

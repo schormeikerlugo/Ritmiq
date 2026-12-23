@@ -9,7 +9,7 @@ final class NavigationTests: XCTestCase {
     }
 
     @MainActor private func launch(streak: Bool = false, social: Bool = false, tv: Bool = false, host: Bool = false,
-                                   music: Bool = false, scroll: Bool = false) -> XCUIApplication {
+                                   music: Bool = false, scroll: Bool = false, reduced: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
@@ -19,9 +19,74 @@ final class NavigationTests: XCTestCase {
         if host { app.launchArguments += ["-ritmiq-host-test"] }
         if music { app.launchArguments += ["-ritmiq-music-test"] }
         if scroll { app.launchArguments += ["-ritmiq-scroll-test"] }
+        if reduced { app.launchArguments += ["-ritmiq-reduce-motion-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testPlayingIndicatorsAndPlayerTransition() {
+        let app = launch(scroll: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Reproducir Recorrido"].tap()
+        XCTAssertTrue(app.buttons["Pausar Recorrido"].waitForExistence(timeout: 4))
+        capture("PulsoBiblioteca", app)
+        app.buttons["Pausar Recorrido"].tap()
+        XCTAssertEqual(app.buttons["mini.transport"].label, "Reproducir")
+        app.buttons["Reanudar Recorrido"].tap()
+        app.buttons["Recorrido"].tap()
+        XCTAssertTrue(app.buttons["Pausar Pista 1"].waitForExistence(timeout: 4))
+        capture("PulsoLista", app)
+        app.buttons["mini.open"].tap()
+        XCTAssertTrue(app.buttons["player.transport"].waitForExistence(timeout: 4))
+        capture("HaloActivo", app)
+        app.buttons["Siguiente"].tap()
+        app.buttons["Siguiente"].tap()
+        app.buttons["player.transport"].tap()
+        XCTAssertTrue(app.staticTexts["Pista 3"].firstMatch.waitForExistence(timeout: 4))
+        capture("HaloPausa", app)
+        app.buttons["Cerrar"].tap()
+        XCTAssertTrue(app.buttons["Reanudar Pista 3"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("Pista 3"))
+    }
+
+    @MainActor func testReducedMotionKeepsPlaybackAndFavoriteControls() {
+        let app = launch(scroll: true, reduced: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Recorrido"].tap()
+        app.buttons["Reproducir Pista 1"].tap()
+        XCTAssertTrue(app.buttons["Pausar Pista 1"].waitForExistence(timeout: 4))
+        capture("MovimientoReducido", app)
+        app.buttons["mini.open"].tap()
+        app.buttons["Favoritas"].firstMatch.tap()
+        XCTAssertEqual(app.buttons["Favoritas"].firstMatch.value as? String, "Sí")
+        app.buttons["Visualizador"].tap()
+        capture("ReproductorReducido", app)
+        app.buttons["Visualizador"].tap()
+        app.buttons["player.transport"].tap()
+        app.buttons["Cerrar"].tap()
+        XCTAssertTrue(app.buttons["Reanudar Pista 1"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Quitar Pista 1 de Favoritas"].exists)
+    }
+
+    @MainActor func testRepeatedPlayerPresentation() {
+        let app = launch(scroll: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Reproducir Recorrido"].tap()
+        XCTAssertTrue(app.buttons["mini.open"].waitForExistence(timeout: 4))
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTCPUMetric(application: app), XCTMemoryMetric(application: app)], options: options) {
+            app.buttons["mini.open"].tap()
+            XCTAssertTrue(app.buttons["player.transport"].waitForExistence(timeout: 4))
+            app.buttons["Siguiente"].tap()
+            app.buttons["Cerrar"].tap()
+            XCTAssertTrue(app.buttons["mini.open"].waitForExistence(timeout: 4))
+        }
+        XCTAssertEqual(app.buttons["mini.transport"].label, "Pausar")
     }
 
     @MainActor func testLongPlaylistAndBottomClearance() {

@@ -43,10 +43,13 @@ struct SongDetails: View {
 }
 
 struct SelectionMark: View {
+    @Environment(\.motion) private var motion
     let selected: Bool
     var body: some View {
         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
             .font(.system(size: 22)).foregroundStyle(selected ? RQ.trackAccent : RQ.muted)
+            .contentTransition(motion.effects ? .symbolEffect(.replace) : .identity)
+            .animation(motion.standard(0.12), value: selected)
             .frame(width: 32, height: 44).accessibilityHidden(true)
     }
 }
@@ -68,7 +71,7 @@ struct SongRows: View {
 }
 
 private struct SongRow: View {
-    @EnvironmentObject private var catalog: Catalog
+    @Environment(\.motion) private var motion
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var downloads: Downloads
     let song: Song
@@ -96,7 +99,6 @@ private struct SongRow: View {
     }
 
     var body: some View {
-        let favorite = catalog.library.isFavorite(song)
         let offline = downloads.contains(song)
         HStack(spacing: 0) {
             Button(action: tap) {
@@ -106,6 +108,7 @@ private struct SongRow: View {
                             if active && selection == nil {
                                 RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.54))
                                 if player.buffering { ProgressView().tint(.white) }
+                                else if player.playing && motion.loops { PlaybackBars(size: 18).foregroundStyle(.white) }
                                 else {
                                     Icon(player.playing ? "Pause" : "Play", 18, filled: true).foregroundStyle(.white)
                                 }
@@ -115,23 +118,21 @@ private struct SongRow: View {
                                 active: selection == nil && active, downloaded: offline)
                     if selection != nil { SelectionMark(selected: selected) }
                 }.padding(.vertical, 8).frame(minHeight: 60).contentShape(Rectangle())
-            }.buttonStyle(PressStyle())
+            }.buttonStyle(PressStyle(scale: 0.99))
                 .accessibilityLabel("\(action) \(song.title)")
                 .accessibilityValue([song.artist, song.duration_seconds.map(time), offline ? "Descargada" : nil]
                     .compactMap { $0 }.joined(separator: ", "))
                 .accessibilityAddTraits(selected ? .isSelected : [])
             if selection == nil {
-                Button { catalog.toggleFavorite(song) } label: {
-                    Icon("Heart", 19, filled: favorite).foregroundStyle(favorite ? RQ.trackAccent : RQ.muted)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.disabled(catalog.working).buttonStyle(PressStyle())
-                    .accessibilityLabel(favorite ? "Quitar \(song.title) de Favoritas" : "Añadir \(song.title) a Favoritas")
+                FavoriteButton(song: song)
                 SongMenu(song: song)
             }
         }
         .padding(.leading, 8).padding(.trailing, selection == nil ? 0 : 6)
         .background((selection == nil ? active : selected) ? RQ.accent.opacity(0.15) : Color.clear,
                     in: .rect(cornerRadius: 8))
+        .animation(motion.standard(0.18), value: active)
+        .animation(motion.standard(0.12), value: selected)
     }
 }
 

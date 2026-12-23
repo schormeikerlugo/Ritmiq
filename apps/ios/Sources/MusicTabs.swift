@@ -24,6 +24,8 @@ struct MusicTabs: View {
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var player: Player
     @Environment(\.scenePhase) private var phase
+    @Environment(\.motion) private var motion
+    @Namespace private var playerTransition
     @State private var tab = MusicTab.home
     @State private var path: [Destination] = []
     @State private var expanded = false
@@ -33,7 +35,7 @@ struct MusicTabs: View {
 
     private var screens: some View {
         NavigationStack(path: $path) {
-            Group {
+            ZStack {
                 switch tab {
                 case .home:
                     HomeScreen {
@@ -46,6 +48,7 @@ struct MusicTabs: View {
                 case .settings: SettingsScreen(signOut: signOut)
                 }
             }
+            .animation(motion.standard(0.2), value: tab)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Destination.self) { target in
                 switch target {
@@ -68,8 +71,12 @@ struct MusicTabs: View {
         // height (tabs alone, or tabs + player), including after a queue change.
         VStack(spacing: 0) {
             screens.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transformEnvironment(\.motion) { if expanded { $0.active = false } }
             VStack(spacing: 6) {
                 MiniPlayer(expanded: $expanded)
+                    .animation(motion.emphasized(0.24), value: player.queue.current != nil)
+                    .transformEnvironment(\.motion) { if expanded { $0.active = false } }
+                    .playerSource(playerTransition)
                 HStack(spacing: 0) {
                     ForEach(MusicTab.allCases, id: \.self) { item in
                         let active = tab == item && path.isEmpty
@@ -94,8 +101,9 @@ struct MusicTabs: View {
                             }
                             .frame(maxWidth: .infinity).frame(height: 60).contentShape(Rectangle())
                             .foregroundStyle(active ? RQ.text : RQ.muted)
+                            .animation(motion.standard(0.12), value: active)
                         }
-                        .buttonStyle(PressStyle()).accessibilityLabel(item.rawValue)
+                        .buttonStyle(PressStyle(scale: 0.94)).accessibilityLabel(item.rawValue)
                         .accessibilityIdentifier("tab.\(item.icon)").accessibilityAddTraits(active ? .isSelected : [])
                     }
                 }
@@ -113,6 +121,7 @@ struct MusicTabs: View {
             NowPlaying().overlay(alignment: .top) { SocialBanner() }
                 .modifier(JamPresenter(store: catalog.jam, enabled: true))
                 .overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
+                .playerDestination(playerTransition, zoom: !motion.reduced)
         }
         .catalogFeedback(enabled: !expanded)
         .onChange(of: player.queue.current == nil) { _, empty in if empty { expanded = false } }
@@ -155,6 +164,18 @@ private struct Feedback: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder fileprivate func playerSource(_ namespace: Namespace.ID) -> some View {
+        if #available(iOS 18.0, *) {
+            matchedTransitionSource(id: "player", in: namespace)
+        } else { self }
+    }
+
+    @ViewBuilder fileprivate func playerDestination(_ namespace: Namespace.ID, zoom: Bool) -> some View {
+        if #available(iOS 18.0, *), zoom {
+            navigationTransition(.zoom(sourceID: "player", in: namespace))
+        } else { self }
+    }
+
     func catalogFeedback(enabled: Bool = true) -> some View { modifier(Feedback(enabled: enabled)) }
     func musicBackground() -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
