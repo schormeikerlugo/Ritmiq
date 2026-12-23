@@ -20,6 +20,47 @@ final class NavigationTests: XCTestCase {
         return app
     }
 
+    @MainActor func testTVLiveActivity() {
+        let app = launch(social: true, tv: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Users"].tap()
+        app.buttons["Abrir Jam"].tap()
+        app.buttons["jam.tv.TV1234"].tap()
+        XCTAssertTrue(app.buttons["Pausar Jam"].waitForExistence(timeout: 5))
+        capture("TVStatus", app)
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func showNotifications() {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.001))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.92)))
+        }
+        showNotifications()
+        let pause = system.buttons["Pausar"].firstMatch
+        let found = system.staticTexts["Luz de noche"].firstMatch.waitForExistence(timeout: 5)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "TVLock"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertTrue(found)
+        pause.tap()
+        XCTAssertTrue(system.buttons["Reproducir"].firstMatch.waitForExistence(timeout: 5))
+        system.buttons["Reproducir"].firstMatch.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        system.buttons["Siguiente"].firstMatch.tap()
+        XCTAssertTrue(system.staticTexts["Horizonte"].firstMatch.waitForExistence(timeout: 5))
+        system.buttons["Anterior"].firstMatch.tap()
+        XCTAssertTrue(system.staticTexts["Luz de noche"].firstMatch.waitForExistence(timeout: 5))
+        system.swipeUp()
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Luz de noche"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Salir de la Jam"].tap()
+        app.buttons["Salir"].tap()
+        XCTAssertTrue(app.buttons["Iniciar Jam"].waitForExistence(timeout: 5))
+        showNotifications()
+        XCTAssertFalse(system.staticTexts["Luz de noche"].firstMatch.exists)
+        system.swipeUp()
+        app.activate()
+    }
+
     @MainActor func testTVRemoteDemoOnly() {
         let app = launch(social: true, tv: true)
         app.buttons["Probar con tres pistas locales"].tap()

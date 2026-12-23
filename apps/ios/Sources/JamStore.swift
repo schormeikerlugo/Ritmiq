@@ -27,6 +27,7 @@ final class JamStore: ObservableObject {
     @Published private(set) var round: JamRound?
     @Published var warning: String?
     @Published private(set) var lockControls = false
+    let tvActivity = TVLiveControls()
     @Published private(set) var speakers = [JamRoom]()
     @Published private(set) var discoveryFailed = false
     private var hostedKey: String { "ritmiq.ios.hostedSpeakers.\(owner)" }
@@ -44,6 +45,7 @@ final class JamStore: ObservableObject {
     func attach(_ player: Player) {
         self.player = player
         player.jam = self
+        if remote && tvActivity.status != .dismissed && !lockControls { tvActivity.begin(self) }
         if room != nil { scheduleReload() }
     }
 
@@ -109,6 +111,7 @@ final class JamStore: ObservableObject {
             connected = true
             roster.members = [JamMember(user_id: owner, role: "host")]
             player?.beginRemote(speaker)
+            tvActivity.begin(self)
             return
         }
         #endif
@@ -177,6 +180,7 @@ final class JamStore: ObservableObject {
         commands?.cancel()
         commands = nil
         hasSpeakerUpdate = false
+        tvActivity.stop()
         TVLockControls.shared.clear()
         lockControls = false
         revision += 1
@@ -206,7 +210,10 @@ final class JamStore: ObservableObject {
         room = session
         self.hosting = hosting
         if following { player?.beginFollowing() }
-        if remote { player?.beginRemote(session) }
+        if remote {
+            player?.beginRemote(session)
+            tvActivity.begin(self)
+        }
         let socket = LiveChannel(client: client, owner: owner, name: "jam:\(session.id)", subscriptions: [
             .init(table: "jam_sessions", filter: "id=eq.\(session.id)"),
             .init(table: "jam_participants", filter: "session_id=eq.\(session.id)"),
@@ -282,19 +289,23 @@ final class JamStore: ObservableObject {
                         hosting = latest.host_id == owner
                         self.room = latest
                         if wasGuest && hosting {
+                            tvActivity.stop()
                             TVLockControls.shared.clear()
                             lockControls = false
                             player?.endFollowing()
                         }
                         if !wasGuest && following { player?.beginFollowing() }
-                        if !wasGuest && remote { player?.beginRemote(latest) }
+                        if !wasGuest && remote {
+                            player?.beginRemote(latest)
+                            tvActivity.begin(self)
+                        }
                         catchUp = true
                     }
                     // The TV persists track changes but only broadcasts pause and seek.
                     // A slower REST snapshot must not undo newer broadcast controls.
                     if catchUp, !hosting, round == nil, !remote || !hasSpeakerUpdate {
                         self.room = latest
-                        if remote { player?.mirror(latest) }
+                        if remote { player?.mirror(latest); tvActivity.update(latest) }
                         if following, let song = latest.current_track?.song {
                             player?.prepareGuest(song, position: latest.position_seconds)
                             if latest.is_playing { player?.play() }
@@ -432,7 +443,7 @@ final class JamStore: ObservableObject {
         send("speaker-state", ["currentTrack": track.map { $0.jamFields as Any } ?? NSNull(),
             "isPlaying": player.playing, "positionSeconds": player.progress.seconds])
     }
-    func control(_ action: String, seconds: Double? = nil, song: Song? = nil) {
+    func control(_ action: String, seconds: Double? = nil, song: Song? = nil, fromLockScreen: Bool = false) {
         if remote, let room {
             var fields: [String: Any] = ["action": action, "speaker": true]
             fields["seconds"] = seconds
@@ -440,7 +451,7 @@ final class JamStore: ObservableObject {
                 guard let song, song.yt_id?.isEmpty == false else { warning = JamError.unavailable.localizedDescription; return }
                 fields["track"] = SharedTrack(song).jamFields
             }
-            sendRemote(fields, room: room)
+            sendRemote(fields, room: room, fromLockScreen: fromLockScreen)
         } else if hosting {
             switch action {
             case "play": player?.play()
@@ -454,13 +465,22 @@ final class JamStore: ObservableObject {
         }
     }
 
-    private func sendRemote(_ fields: [String: Any], room: JamRoom) {
+    private func sendRemote(_ fields: [String: Any], room: JamRoom, fromLockScreen: Bool) {
         let previous = commands
         let version = revision
         let action = fields["action"] as? String ?? ""
+        #if targetEnvironment(simulator)
+        if demo, action == "next" || action == "prev" {
+            let next = action == "next"
+            receive("speaker-state", ["currentTrack": ["title": next ? "Horizonte" : "Luz de noche",
+                "ytId": next ? "television2" : "television", "artist": "Ritmiq", "durationSeconds": 240],
+                "isPlaying": true, "positionSeconds": 0.0])
+            return
+        }
+        #endif
         let repeatable = ["play", "pause", "seek"].contains(action)
         let expected = repeatable || action == "play-now" ? speakerRevision + 1 : nil
-        let background = UIApplication.shared.applicationState != .active
+        let background = fromLockScreen || UIApplication.shared.applicationState != .active
         let taskID = background ? UIApplication.shared.beginBackgroundTask(withName: "Ritmiq TV") : .invalid
         commands = Task { [weak self] in
             defer { if taskID != .invalid { UIApplication.shared.endBackgroundTask(taskID) } }
@@ -510,6 +530,7 @@ final class JamStore: ObservableObject {
         hasSpeakerUpdate = true
         room = state
         player?.mirror(state)
+        tvActivity.update(state)
     }
 
     func receive(_ event: String, _ fields: [String: Any]) {

@@ -21,7 +21,7 @@ bash prepare.sh
 open Ritmiq.xcodeproj
 ```
 
-El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila para simulador y dispositivo. Repetir tras editar Rust, `project.yml` o configuración. Elegir el equipo de firma en Xcode o definir `RITMIQ_TEAM` antes de generar el proyecto. El identificador es `org.ritmiq.ios` y requiere su propio perfil de desarrollo.
+El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila para simulador y dispositivo. Repetir tras editar Rust, `project.yml` o configuración. Elegir el equipo de firma en Xcode o definir `RITMIQ_TEAM` antes de generar el proyecto. La aplicación `org.ritmiq.ios` y la extensión WidgetKit `org.ritmiq.ios.jam` requieren perfiles de desarrollo independientes del mismo equipo.
 
 `resources.py` usa `packages/ui/src/assets/logotipo.png` y `lucide.json` para generar los recursos de Xcode y la licencia de Lucide. Para renovar los iconos ejecutar `node export-icons.mjs` desde `apps/ios` con las dependencias de `packages/ui` instaladas, guardar el JSON en Git y repetir la preparación. El binario usa imágenes vectoriales, sin dependencias de JavaScript en ejecución.
 
@@ -74,7 +74,9 @@ Con Ritmiq abierto en la TV, ir a **Amigos → Jam → Conectar a mi TV**. Igual
 
 El minirreproductor, el reproductor ampliado y `MPNowPlayingInfoCenter` reflejan la música de la TV. El icono de TV abre la sala. El iPhone envía las órdenes a `jam:<id>` y toma como referencia los mensajes `speaker-state` del altavoz. Mientras actúa como mando, conserva la cola personal en pausa y evita registrar escuchas o publicar actividad duplicada. Al salir restaura la cola y la posición local.
 
-Con el teléfono bloqueado, las órdenes de `MPRemoteCommandCenter` se envían por HTTPS si iOS suspende el WebSocket. iOS puede ocultar los controles multimedia cuando el iPhone no emite audio. En la sala, **Activar mando en pantalla bloqueada** solicita permiso para mostrar un aviso local sin sonido. Mantener pulsado el aviso para pausar, reproducir o pasar de canción. La opción se limita a la Jam actual y requiere que Ritmiq conserve la sesión; si se cierra el proceso, hay que reconectar. No requiere APNs.
+Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. En la pantalla bloqueada aparece «Ritmiq · TV» con título, artista y botones de anterior, pausa o reproducción y siguiente. La primera vez, pulsar **Permitir** cuando iOS pregunte si se permiten actividades de Ritmiq. Si están desactivadas, entrar en **Ajustes → Apps → Ritmiq → Actividades en vivo**. Tras descartar la tarjeta, se puede recuperar desde la sala con **Mostrar mando en la pantalla bloqueada**. Como alternativa, se puede activar un aviso local y mantenerlo pulsado para ver los botones.
+
+`TVLiveControls.swift` gestiona el ciclo de vida de ActivityKit y actualiza la tarjeta cuando cambia la canción o el estado de reproducción. La extensión `RitmiqJam` comparte los tipos de `JamActivity/` con la app. Cada `LiveActivityIntent` se procesa en la app, comprueba el identificador aleatorio de la conexión y envía la orden por HTTPS aunque el WebSocket esté suspendido. La extensión no recibe credenciales ni el código de la sala. La tarjeta se retira al salir de la Jam. Si iOS suspende la app, los cambios iniciados en la TV pueden tardar en reflejarse hasta que la app reciba el siguiente `speaker-state`. Si el proceso termina, hay que reconectar. Los botones locales no requieren APNs.
 
 ## Verificación
 
@@ -92,7 +94,10 @@ Con el teléfono bloqueado, las órdenes de `MPRemoteCommandCenter` se envían p
 
 En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. Descargar una playlist, activar modo avión, volver a iniciar y escuchar desde Biblioteca → Descargados. Las descargas previas de la PWA permanecen en el navegador.
 
+`testTVLiveActivity` despliega el centro de notificaciones del simulador, interactúa con la tarjeta de WidgetKit y comprueba la pausa, reanudación, siguiente, anterior y retirada de la tarjeta al salir. El altavoz es simulado; la comprobación física requiere una TV encendida y el iPhone bloqueado.
+
 ## Notas / Changelog
+- 2026-12-23: versión 1.5.2, mando interactivo de Jam en la pantalla bloqueada mediante ActivityKit, WidgetKit y App Intents.
 - 2026-12-23: versión 1.5.1, detección de TV de la cuenta, reproductor remoto y controles de bloqueo.
 - 2026-12-23: versión 1.5, actividad en vivo, avisos internos, Jam sincronizada y modo altavoz.
 - 2026-12-23: versión 1.4, búsqueda de personas, solicitudes de amistad, envío y recepción de canciones y playlists.

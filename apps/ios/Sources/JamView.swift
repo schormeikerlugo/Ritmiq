@@ -206,15 +206,7 @@ private struct JamPanel: View {
                     .accessibilityLabel("Siguiente")
             }.frame(maxWidth: .infinity).disabled(!store.connected && !store.remote)
         }
-        if store.remote && !store.demo {
-            Button { Task { await store.toggleLockControls() } } label: {
-                Label(store.lockControls ? "Desactivar aviso de mando" : "Activar mando en pantalla bloqueada",
-                      systemImage: store.lockControls ? "checkmark.circle.fill" : "lock")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }.font(.subheadline.bold()).foregroundStyle(RQ.hover)
-            Text("Si iOS oculta el reproductor, mantén pulsado el aviso de Ritmiq para pausar o reanudar la TV durante esta Jam.")
-                .font(.caption).foregroundStyle(RQ.muted)
-        }
+        if store.remote { LockStatus(store: store, live: store.tvActivity) }
         if store.hosting, let round = store.round, !round.started {
             Button("Esperando a \(round.waiting.count) · Iniciar ahora") { store.startIfReady(force: true) }
                 .font(.subheadline.bold()).foregroundStyle(RQ.hover)
@@ -291,5 +283,40 @@ private struct JamPanel: View {
                 }.disabled(store.busy)
             }
         }
+    }
+}
+
+private struct LockStatus: View {
+    @ObservedObject var store: JamStore
+    @ObservedObject var live: TVLiveControls
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if live.status == .active {
+                Label("Mando activo en la pantalla bloqueada", systemImage: "lock.fill")
+                    .accessibilityIdentifier("jam.lock.active")
+            } else {
+                if live.status == .disabled {
+                    Text("Para ver el mando al bloquear, activa Actividades en vivo para Ritmiq en Ajustes.")
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        Link("Abrir Ajustes", destination: url).foregroundStyle(RQ.hover)
+                    }
+                } else {
+                    Button("Mostrar mando en la pantalla bloqueada") {
+                        Task {
+                            if store.lockControls { await store.toggleLockControls() }
+                            live.begin(store)
+                        }
+                    }.foregroundStyle(RQ.hover)
+                }
+                if !store.demo {
+                    Button(store.lockControls ? "Desactivar aviso de mando" : "Usar un aviso con controles") {
+                        Task { await store.toggleLockControls() }
+                    }.foregroundStyle(RQ.hover)
+                    if store.lockControls { Text("Mantén pulsado el aviso de Ritmiq para ver los botones.") }
+                }
+            }
+        }.font(.subheadline).foregroundStyle(RQ.muted).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
     }
 }

@@ -5,17 +5,21 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5.1"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "1.5.2"
+    CURRENT_PROJECT_VERSION: "9"
 targets:
   Ritmiq:
     type: application
     platform: iOS
     sources:
       - Sources
+      - JamActivity
       - path: Generated/Resources
         buildPhase: resources
       - path: Generated/Assets.xcassets
+    dependencies:
+      - target: RitmiqJam
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.ritmiq.ios
@@ -32,10 +36,33 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+  RitmiqJam:
+    type: app-extension
+    platform: iOS
+    sources:
+      - JamActivity
+      - JamWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.ritmiq.ios.jam
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: "${RITMIQ_TEAM}"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Generated/JamInfo.plist
+      properties:
+        CFBundleDisplayName: Ritmiq Jam
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
   RitmiqTests:
     type: bundle.unit-test
     platform: iOS

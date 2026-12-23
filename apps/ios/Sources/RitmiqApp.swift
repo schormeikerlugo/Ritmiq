@@ -75,6 +75,7 @@ private struct RootView: View {
         .task {
             guard restoring else { return }
             defer { restoring = false }
+            await TVLiveControls.removeOrphans()
             #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("-ritmiq-demo-test") { return }
             #endif
