@@ -117,6 +117,7 @@ final class Player: ObservableObject {
         if controllingTV { return "TV" }
         guard let url = currentURL else { return "Sin pista" }
         if url.isFileURL { return "iPhone" }
+        if url.host == MusicEndpoint.home.url.host && url.port == MusicEndpoint.home.url.port { return "Red local" }
         if let local = client.routes.link?.url, local.host == url.host, local.port == url.port { return "Mi ordenador" }
         return "Servidor 24/7"
     }
@@ -538,8 +539,7 @@ final class Player: ObservableObject {
     }
     private func streamFailed() {
         if !retried, playing, jam?.room == nil, let url = currentURL, !url.isFileURL,
-           client.routes.alternate != nil {
-            client.routes.failed(url)
+           client.routes.connected, client.routes.retryAfterFailure(url) {
             load(retry: true)
         } else { fail() }
     }

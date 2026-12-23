@@ -33,7 +33,8 @@ struct StoragePreferences: View {
         }.task { await update() }
         PreferenceGroup("Descargas") {
             Toggle("Descargar solo por Wi-Fi", isOn: $wifiOnly)
-            Text("Se aplica a las nuevas descargas. No cambia el uso de datos al escuchar en streaming.").preferenceHint()
+                .onChange(of: wifiOnly) { _, _ in downloads.preferencesChanged() }
+            Text("Sin Wi-Fi, la cola espera hasta recuperar la conexión. La reproducción en streaming mantiene sus propios ajustes.").preferenceHint()
             NavigationLink("Gestionar canciones descargadas", value: Destination.downloads).frame(minHeight: 44)
             if !catalog.demo {
                 Button("Eliminar todas las descargas", role: .destructive) { confirm = true }

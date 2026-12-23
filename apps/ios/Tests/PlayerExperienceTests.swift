@@ -42,6 +42,54 @@ final class PlayerExperienceTests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    @MainActor func testDownloadBatchOverLoopback() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try makeTone(url)
+        let server = try AudioFixture(data: Data(contentsOf: url))
+        defer { server.listener.cancel() }
+        let ready = expectation(description: "download server")
+        server.start { ready.fulfill() }
+        await fulfillment(of: [ready], timeout: 5)
+        let port = try XCTUnwrap(server.listener.port)
+        let owner = UUID().uuidString
+        let client = Client(testSession: URLSession(configuration: .ephemeral), owner: owner)
+        let endpoint = MusicEndpoint(url: URL(string: "http://127.0.0.1:\(port.rawValue)")!, token: "loopback")
+        let original = UserDefaults.standard.object(forKey: "ritmiq.wifiOnly")
+        defer { UserDefaults.standard.set(original, forKey: "ritmiq.wifiOnly") }
+        UserDefaults.standard.set(true, forKey: "ritmiq.wifiOnly")
+        client.routes.configure(server: endpoint, link: nil)
+        client.routes.select(.remote)
+        client.routes.networkChanged(wifi: false, cellular: true, connected: true)
+        let downloads = Downloads.shared
+        downloads.activate(owner, client: client)
+        defer {
+            downloads.activate("demo")
+            try? FileManager.default.removeItem(at: LocalMusic.folder(owner))
+        }
+        let songs = (0..<12).map { Song(id: "id\($0)", title: "Test", artist: nil, cover_url: nil,
+                                        yt_id: "video\($0)", duration_seconds: 4) }
+        downloads.start(songs + songs, client: client)
+        downloads.togglePause()
+        downloads.prioritize(songs[6])
+        downloads.cancel(songs[3])
+        XCTAssertEqual(downloads.transfers.count, 11)
+        XCTAssertEqual(downloads.phase(songs[0]), .paused)
+        downloads.togglePause()
+        for _ in 0..<50 where downloads.status.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(downloads.status, "Esperando Wi-Fi")
+        XCTAssertTrue(downloads.files.isEmpty)
+        client.routes.networkChanged(wifi: true, cellular: false, connected: true)
+        for _ in 0..<200 where !downloads.transfers.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(downloads.transfers.isEmpty)
+        XCTAssertTrue(downloads.failed.isEmpty)
+        XCTAssertEqual(downloads.files.count, 11)
+        XCTAssertFalse(downloads.contains(songs[3]))
+        XCTAssertEqual(downloads.batch.saved, 11)
+        XCTAssertGreaterThan(downloads.rate.bytesPerSecond, 0)
+        XCTAssertEqual(downloads.files["video6"], Int64(server.data.count))
+    }
+
     @MainActor func testEqualizerChangesDecodedAudioWithoutVisibleArtwork() async throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".m4a")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -199,6 +247,12 @@ private final class AudioFixture {
             client.receive(minimumIncompleteLength: 1, maximumLength: 8192) { request, _, _, _ in
                 guard let request else { client.cancel(); return }
                 let text = String(decoding: request, as: UTF8.self).lowercased()
+                if text.hasPrefix("get /shared-cache/check") {
+                    let json = Data(#"{"cached":["video6","video7","video8","video9","video10","video11"]}"#.utf8)
+                    let header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(json.count)\r\nConnection: close\r\n\r\n"
+                    client.send(content: Data(header.utf8) + json, completion: .contentProcessed { _ in client.cancel() })
+                    return
+                }
                 let range = text.components(separatedBy: "range: bytes=").dropFirst().first?
                     .prefix(while: { $0.isNumber || $0 == "-" }).split(separator: "-").compactMap { Int($0) }
                 let first = range?.first ?? 0

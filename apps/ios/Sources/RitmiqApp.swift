@@ -16,6 +16,14 @@ struct RitmiqApp: App {
                 .tint(RQ.accent)
                 .onChange(of: phase) { _, value in
                     if value != .active { player.persist() }
+                    if value == .background { Downloads.shared.setBackground(true) }
+                    if value == .active {
+                        player.client.routes.refreshIfNeeded()
+                        Downloads.shared.setBackground(false)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+                    Downloads.shared.preferencesChanged()
                 }
         }
     }
@@ -39,6 +47,7 @@ private struct RootView: View {
                     catalog.live.stop()
                     catalog.jam.stop()
                     player.clear()
+                    Downloads.shared.activate("")
                     Task {
                         if !catalog.demo {
                             let cleanup = Task {
@@ -95,7 +104,7 @@ private struct RootView: View {
 
     private func open(_ library: Library, _ owner: String) {
         failure = nil
-        Downloads.shared.activate(owner)
+        Downloads.shared.activate(owner, client: owner == "demo" ? nil : player.client)
         #if targetEnvironment(simulator)
         if owner == "demo", ProcessInfo.processInfo.arguments.contains("-ritmiq-scroll-test") {
             let transfers = ProcessInfo.processInfo.arguments.contains("-ritmiq-download-test")

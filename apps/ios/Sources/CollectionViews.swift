@@ -277,6 +277,11 @@ struct PlaylistView: View {
                     HStack(spacing: 8) {
                         Text("\(ready) de \(downloadable.count) descargadas").monospacedDigit()
                         Spacer()
+                        if transferring && !catalog.demo {
+                            NavigationLink(value: Destination.downloads) {
+                                Label("Ver cola", systemImage: "arrow.down.circle").font(.footnote.bold())
+                            }.buttonStyle(.borderless).foregroundStyle(RQ.trackAccent)
+                        }
                         if failed > 0 {
                             Button("Reintentar (\(failed))") {
                                 downloads.start(downloadable.filter { downloads.failed[$0.identity] != nil }, client: catalog.client)

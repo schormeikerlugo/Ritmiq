@@ -194,6 +194,7 @@ final class Client {
         settings = file.flatMap { try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) } ?? [:]
         credentials = Keychain.read().flatMap { try? JSONDecoder().decode(Credentials.self, from: $0) }
         configureRoutes()
+        routes.monitorNetwork()
     }
     #if targetEnvironment(simulator)
     init(testSession: URLSession, owner: String) {
@@ -651,7 +652,7 @@ final class Client {
     }
     private func musicRequest<T: Decodable>(_ path: String, param: URLQueryItem) async throws -> T {
         let original = generation
-        routes.refreshIfNeeded()
+        await routes.prepare()
         guard let first = routes.current else { throw ClientError.pending }
         for endpoint in [first, routes.alternate].compactMap({ $0 }) {
             try Task.checkCancellation()
@@ -659,7 +660,7 @@ final class Client {
             var url = endpoint.url.appending(path: path).appending(queryItems: [param])
             if let fixed = URL(string: url.absoluteString.replacingOccurrences(of: "+", with: "%2B")) { url = fixed }
             var req = URLRequest(url: url, timeoutInterval: 20)
-            req.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
+            endpoint.authorize(&req)
             do {
                 let (data, response) = try await http.data(for: req, delegate: RejectRedirect())
                 try Task.checkCancellation()
@@ -789,14 +790,13 @@ final class Client {
         return updated
     }
     func downloadRequest(_ song: Song) throws -> URLRequest {
-        routes.refreshIfNeeded()
         guard let endpoint = routes.current,
-              !song.temporary, let yt = song.yt_id else { throw ClientError.download }
+              !song.temporary, let yt = LocalMusic.key(song) else { throw ClientError.download }
         let url = endpoint.url.appending(path: "download").appending(component: song.id)
             .appending(queryItems: [.init(name: "yt", value: yt)])
         var request = URLRequest(url: url)
-        request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
         request.allowsCellularAccess = !UserDefaults.standard.bool(forKey: "ritmiq.wifiOnly")
+        endpoint.authorize(&request)
         return request
     }
     func source(_ song: Song) -> URL? {
@@ -804,7 +804,7 @@ final class Client {
         if let owner, let file = LocalMusic.existing(song, owner: owner) { return file }
         routes.refreshIfNeeded()
         guard let endpoint = routes.current else { return nil }
-        var query = [URLQueryItem(name: "token", value: endpoint.token)]
+        var query = endpoint.isHome ? [] : [URLQueryItem(name: "token", value: endpoint.token)]
         if let yt = song.yt_id { query.append(.init(name: "yt", value: yt)) }
         return endpoint.url.appending(path: "stream").appending(component: song.id).appending(queryItems: query)
     }

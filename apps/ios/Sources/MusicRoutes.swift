@@ -1,8 +1,21 @@
 import SwiftUI
+import Network
 
 struct MusicEndpoint: Codable, Equatable {
     let url: URL
     let token: String
+    // Same service as ritmiq.org on the home network. Only the server's
+    // public LAN media routes are used; never forward a persistent token.
+    static let home = MusicEndpoint(url: URL(string: "http://192.168.50.10:3939")!, token: "")
+    var isHome: Bool { url == Self.home.url }
+    func authorize(_ request: inout URLRequest) {
+        if isHome {
+            request.allowsCellularAccess = false
+            request.httpShouldHandleCookies = false
+        } else if !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+    }
 
     static func address(_ input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -31,20 +44,62 @@ final class RejectRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 @MainActor final class MusicRoutes: ObservableObject {
-    enum Mode: String, CaseIterable { case auto = "Automático", pc = "Priorizar mi PC", fast = "Más rápido" }
+    enum Mode: String, CaseIterable {
+        case auto = "Automático", local = "Solo local", remote = "Solo remoto", pc = "Priorizar mi PC", fast = "Más rápido"
+    }
     @Published private(set) var link: MusicEndpoint?
     @Published private(set) var mode = Mode.auto
     @Published private(set) var usingPC = false
     @Published private(set) var serverMS: Int?
     @Published private(set) var pcMS: Int?
+    @Published private(set) var homeMS: Int?
+    @Published private(set) var usingHome = false
+    @Published private(set) var cellular = false
+    @Published private(set) var connected = true
+    private(set) var wifi = true
+    var onChange: (() -> Void)?
+    private var monitor: NWPathMonitor?
+    private var preparation: Task<Void, Never>?
+    private var preparationID = UUID()
+    private var wifiBlockedUntil = Date.distantPast
     private var server: MusicEndpoint?
     private var lastTest = Date.distantPast
     private var revision = UUID()
     private let http: URLSession
     init(http: URLSession) { self.http = http }
-    var name: String { usingPC ? "Mi ordenador" : "Servidor 24/7" }
-    var current: MusicEndpoint? { usingPC ? link : server }
-    var alternate: MusicEndpoint? { usingPC ? server : link }
+    deinit { monitor?.cancel() }
+    var hasHome: Bool { server?.url.host == "ritmiq.org" }
+    var name: String { usingHome ? "Red local" : usingPC ? "Mi ordenador" : mode == .local ? "Local sin conexión" : "Servidor 24/7" }
+    var current: MusicEndpoint? {
+        if usingHome { return .home }
+        if mode == .local { return nil }
+        return usingPC ? link : server
+    }
+    var alternate: MusicEndpoint? {
+        guard mode != .remote, mode != .local else { return nil }
+        return usingPC || usingHome ? server : link
+    }
+    var remoteHost: String { server?.url.host ?? "—" }
+    func monitorNetwork() {
+        guard monitor == nil else { return }
+        let monitor = NWPathMonitor()
+        self.monitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor [weak self] in
+                self?.networkChanged(wifi: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet),
+                                     cellular: path.usesInterfaceType(.cellular), connected: path.status == .satisfied)
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "org.ritmiq.routes"))
+    }
+    func networkChanged(wifi: Bool, cellular: Bool, connected: Bool) {
+        self.wifi = wifi
+        self.cellular = cellular
+        self.connected = connected
+        wifiBlockedUntil = .distantPast
+        select(mode)
+        if connected { refreshIfNeeded() }
+    }
     func configure(server: MusicEndpoint?, link: MusicEndpoint?) {
         guard server != self.server || link != self.link else { return }
         revision = UUID()
@@ -52,31 +107,79 @@ final class RejectRedirect: NSObject, URLSessionTaskDelegate {
         self.link = link
         serverMS = nil
         pcMS = nil
+        homeMS = nil
+        wifiBlockedUntil = .distantPast
         select(Mode(rawValue: UserDefaults.standard.string(forKey: "ritmiq.route") ?? "") ?? .auto)
     }
     func select(_ mode: Mode) {
         revision = UUID()
+        preparation?.cancel()
+        preparation = nil
+        wifiBlockedUntil = .distantPast
         self.mode = mode
+        usingHome = false
         usingPC = link != nil && (mode == .pc || server == nil)
         lastTest = .distantPast
+        onChange?()
     }
     func refreshIfNeeded() {
-        guard link != nil, Date().timeIntervalSince(lastTest) > 45 else { return }
-        lastTest = Date()
-        Task { _ = await probe() }
+        guard (link != nil || hasHome), Date().timeIntervalSince(lastTest) > 45 else { return }
+        Task { await prepare() }
+    }
+    // Wait for a single shared decision, including when a playlist is
+    // submitted at the same time as the path monitor reports a change.
+    func prepare() async {
+        if let preparation { await preparation.value; return }
+        guard connected, mode != .remote, Date().timeIntervalSince(lastTest) > 45 else { return }
+        let version = revision
+        let id = UUID()
+        preparationID = id
+        let job = Task { @MainActor in
+            guard version == revision, !Task.isCancelled else { return }
+            if mode == .fast || mode == .pc || (!hasHome && link != nil) {
+                _ = await probe()
+                return
+            }
+            let result = await Self.ping(homeAddress, http: http)
+            guard version == revision, !Task.isCancelled else { return }
+            homeMS = result
+            usingHome = result != nil
+            usingPC = false
+            lastTest = Date()
+        }
+        preparation = job
+        await job.value
+        if preparationID == id { preparation = nil }
+    }
+    private var homeAddress: URL? {
+        guard hasHome, wifi, !cellular, connected, mode != .remote, Date() >= wifiBlockedUntil else { return nil }
+        return MusicEndpoint.home.url
     }
     func failed(_ url: URL) {
         guard let active = current, alternate != nil, url.host == active.url.host,
               url.port == active.url.port, url.scheme == active.url.scheme else { return }
-        usingPC.toggle()
+        if usingHome {
+            usingHome = false
+            wifiBlockedUntil = Date().addingTimeInterval(45)
+        } else { usingPC.toggle() }
         lastTest = Date()
         revision = UUID()
+    }
+    // Several tasks may fail on the same route together. Only the first
+    // failure should switch routes; its siblings can use that same retry.
+    func retryAfterFailure(_ url: URL) -> Bool {
+        if !connected { return true }
+        failed(url)
+        guard let active = current?.url else { return false }
+        return active.host != url.host || active.port != url.port || active.scheme != url.scheme
     }
     private nonisolated static func ping(_ url: URL?, http: URLSession) async -> Int? {
         struct Health: Decodable { let ok: Bool; let service: String }
         guard let url else { return nil }
         let start = ProcessInfo.processInfo.systemUptime
-        let req = URLRequest(url: url.appending(path: "health"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        var req = URLRequest(url: url.appending(path: "health"), cachePolicy: .reloadIgnoringLocalCacheData,
+                             timeoutInterval: url == MusicEndpoint.home.url ? 1.2 : 3)
+        if url == MusicEndpoint.home.url { MusicEndpoint.home.authorize(&req) }
         guard let (data, response) = try? await http.data(for: req, delegate: RejectRedirect()),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let result = try? JSONDecoder().decode(Health.self, from: data), result.ok, result.service == "ritmiq" else { return nil }
@@ -84,16 +187,39 @@ final class RejectRedirect: NSObject, URLSessionTaskDelegate {
     }
     func probe() async -> String? {
         let version = revision
-        let cloud = server?.url, pc = link?.url
+        wifiBlockedUntil = .distantPast
+        let cloud = mode == .local ? nil : server?.url
+        let pc = mode == .remote || mode == .local ? nil : link?.url
+        let home = homeAddress
         async let a = Self.ping(cloud, http: http)
         async let b = Self.ping(pc, http: http)
-        let (first, second) = await (a, b)
+        async let c = Self.ping(home, http: http)
+        let (first, second, direct) = await (a, b, c)
         guard version == revision, !Task.isCancelled else { return nil }
         serverMS = first
         pcMS = second
+        homeMS = direct
         lastTest = Date()
-        usingPC = second != nil && (first == nil || mode == .pc || (mode == .fast && (second ?? .max) < (first ?? .max)))
+        let previous = current
+        usingHome = direct != nil && (mode == .fast
+            ? (direct ?? .max) <= min(first ?? .max, second ?? .max)
+            : mode != .pc || second == nil)
+        usingPC = !usingHome && second != nil && (first == nil || mode == .pc || (mode == .fast && (second ?? .max) < (first ?? .max)))
+        if previous != current { onChange?() }
+        if usingHome { return direct.map { "\($0) ms" } }
         return (usingPC ? second : first).map { "\($0) ms" }
+    }
+    func cachedIDs(_ ids: [String], at endpoint: MusicEndpoint, wifiOnly: Bool = false) async throws -> Set<String> {
+        struct Response: Decodable { let cached: [String] }
+        guard !ids.isEmpty, ids.count <= 100, endpoint == current else { throw ClientError.connection }
+        let url = endpoint.url.appending(path: "shared-cache/check")
+            .appending(queryItems: [.init(name: "yt", value: ids.joined(separator: ","))])
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
+        request.allowsCellularAccess = !wifiOnly
+        endpoint.authorize(&request)
+        let (data, response) = try await http.data(for: request, delegate: RejectRedirect())
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ClientError.connection }
+        return Set(try JSONDecoder().decode(Response.self, from: data).cached).intersection(ids)
     }
     struct Pending {
         let url: URL
@@ -104,7 +230,7 @@ final class RejectRedirect: NSObject, URLSessionTaskDelegate {
         struct Reply: Decodable { let status: String; let deviceToken: String? }
         let version = revision
         let url = pending.url
-        guard MusicEndpoint.address(url.absoluteString) == url, url != server?.url else { throw ClientError.connection }
+        guard MusicEndpoint.address(url.absoluteString) == url, url != server?.url, url != MusicEndpoint.home.url else { throw ClientError.connection }
         var request: URLRequest
         if checking {
             request = URLRequest(url: url.appending(path: "pair/status").appending(queryItems: [.init(name: "device_id", value: pending.id)]))
@@ -170,6 +296,7 @@ struct NetworkPreferences: View {
 
 private struct RouteControls: View {
     @EnvironmentObject private var catalog: Catalog
+    @EnvironmentObject private var downloads: Downloads
     @ObservedObject var routes: MusicRoutes
     @StateObject private var nearby = NearbyComputers()
     @State private var address = ""
@@ -179,21 +306,38 @@ private struct RouteControls: View {
     @State private var confirm = false
     @State private var youtube = ""
     var body: some View {
-        PreferenceGroup("Conexión") {
-            LabeledContent("Ruta preferida", value: routes.name)
+        PreferenceGroup("Servidor de Ritmiq") {
+            HStack(spacing: 12) {
+                Image(systemName: routes.usingHome ? "wifi" : "network")
+                    .font(.title2).foregroundStyle(RQ.trackAccent)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(routes.connected ? routes.name : "Sin conexión").font(.headline)
+                    Text(routes.usingHome ? "Acceso directo por Wi-Fi" : "Ruta para nuevas solicitudes").preferenceHint()
+                }
+            }
+            Divider()
             Picker("Modo", selection: Binding(get: { routes.mode }, set: { mode in
                 UserDefaults.standard.set(mode.rawValue, forKey: "ritmiq.route")
                 routes.select(mode)
                 probe()
             })) {
-                ForEach(MusicRoutes.Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(MusicRoutes.Mode.allCases.filter { mode in
+                    (mode != .pc || routes.link != nil || routes.mode == .pc) && (mode != .local || routes.hasHome)
+                }, id: \.self) { Text($0.rawValue).tag($0) }
             }.disabled(busy)
-            Text("Automático prioriza el servidor 24/7. El modo más rápido compara la latencia de ambos. Las descargas del iPhone siempre van primero.").preferenceHint()
-            LabeledContent("Servidor 24/7", value: routes.serverMS.map { "\($0) ms" } ?? "—")
+            Text("Automático intenta primero la red local y usa la conexión remota fuera de casa. Solo local y Solo remoto fijan la ruta.").preferenceHint()
+            if routes.hasHome {
+                LabeledContent("192.168.50.10:3939", value: routes.homeMS.map { "\($0) ms" } ?? "—")
+                Text("La ruta local usa HTTP sin cifrar. En redes que no sean de confianza, elige Solo remoto.").preferenceHint()
+            }
+            LabeledContent(routes.remoteHost, value: routes.serverMS.map { "\($0) ms" } ?? "—")
             if routes.link != nil { LabeledContent("Mi ordenador", value: routes.pcMS.map { "\($0) ms" } ?? "—") }
+            if downloads.rate.bytesPerSecond > 0 {
+                LabeledContent("Última velocidad", value: downloads.rate.speedLabel)
+            }
             Button("Probar conexión") { probe() }.disabled(busy)
-        }
-        PreferenceGroup("Mi ordenador") {
+        }.task { if !busy { _ = await routes.probe() } }
+        PreferenceGroup("Otro ordenador") {
             if let link = routes.link {
                 Text(link.url.absoluteString).textSelection(.enabled)
                 Button("Desvincular de este iPhone", role: .destructive) {
@@ -213,7 +357,11 @@ private struct RouteControls: View {
                 TextField("192.168.1.10:3939 o URL HTTPS", text: $address).keyboardType(.URL)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
                 Text("Usa la dirección de Ritmiq Desktop o su túnel HTTPS. El servidor debe admitir vinculación por PIN.").preferenceHint()
-                Button("Vincular ordenador") { confirm = true }.disabled(MusicEndpoint.address(address) == nil)
+                if MusicEndpoint.address(address) == MusicEndpoint.home.url {
+                    Text("Esta dirección ya está incluida en Automático. No requiere otro PIN.").preferenceHint()
+                }
+                Button("Vincular ordenador") { confirm = true }
+                    .disabled(MusicEndpoint.address(address) == nil || MusicEndpoint.address(address) == MusicEndpoint.home.url)
                     .confirmationDialog("¿Confías en este ordenador?", isPresented: $confirm, titleVisibility: .visible) {
                         Button("Solicitar vinculación") {
                             if let url = MusicEndpoint.address(address) { nearby.stop(); pair(.init(url: url), checking: false) }

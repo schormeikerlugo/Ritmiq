@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.11: interfaz SwiftUI basada en la PWA móvil, con ajustes de cuenta, servidores, sonido, descargas y reproducción. Incluye orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 051).
+Versión 1.12: interfaz SwiftUI basada en la PWA móvil, con selección de ruta por red y cola de descargas por cuenta. Incluye orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 052).
 
 ## Compilación
 
@@ -39,7 +39,7 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
 - `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
 - `Artwork.swift`: caché de respuestas HTTP (120 MB en disco) y de miniaturas decodificadas (32 MB en memoria). Comparte la carátula de 1080 px entre reproductor y controles del sistema.
-- `Downloads.swift`: `URLSession` de fondo, dos conexiones por host y reintento manual. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
+- `Downloads.swift` y `DownloadQueue.swift`: sesiones de primer y segundo plano, prioridad por disponibilidad y control de concurrencia. Comprueba HTTP, longitud cuando está disponible y que AVFoundation abra el audio antes de moverlo a Application Support. La carpeta se excluye de las copias de seguridad y se separa por usuario. Eliminar una descarga conserva la canción en la biblioteca.
 - `Player.swift`: `AVQueuePlayer`, eventos de audio, controles del sistema y restauración en pausa por cuenta. Guarda los identificadores y la posición cada diez segundos y al salir de primer plano.
 - `crates/ritmiq-playback/src/lib.rs` y `Bridge/Playback.h`: `rq_restore`, `rq_next` y `rq_previous`. El índice igual al tamaño indica fin. La lista ordenada de pistas vive en Swift.
 
@@ -51,7 +51,9 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 
 `MusicRoutes.swift` admite un ordenador por cuenta activa, con descubrimiento Bonjour `_ritmiq._tcp` o dirección manual. HTTP se limita a IPv4 privada y nombres `.local` en redes de confianza; carece de cifrado. Para un túnel se requiere HTTPS. El primer acceso a la aplicación mantiene la autorización habitual en el servidor principal. El segundo destino debe permitir `/pair` por PIN sin JWT de Supabase. Tras comparar el PIN en el ordenador, pulsar **Comprobar autorización**. El identificador y el token del servidor principal se mantienen separados del pareo local. Olvidar el ordenador elimina su credencial de Keychain; el administrador puede revocarla en el ordenador.
 
-El modo automático prioriza el servidor 24/7. También se puede priorizar el ordenador o comparar tiempos de `/health`. Las canciones descargadas tienen prioridad. La búsqueda y el inicio de reproducción personal admiten un reintento por la otra ruta. **YouTube** consulta `has_cookies` del dispositivo en `/devices/mine` del servidor 24/7; la PWA tiene otra identidad. La resolución y las sesiones permanecen en el servidor.
+Para `ritmiq.org`, **Automático** comprueba la ruta directa `http://192.168.50.10:3939` por Wi-Fi y utiliza HTTPS fuera de casa. `NWPathMonitor` invalida la decisión al cambiar de red. La comprobación de `/health` confirma que el servicio responde, sin autenticar la identidad del servidor. La dirección doméstica usa las rutas públicas de compatibilidad que ya ofrece esta instalación. No recibe credenciales permanentes del servidor ni la sesión de Supabase. El audio, los identificadores y las búsquedas por HTTP viajan en claro. En redes de terceros conviene elegir **Solo remoto**. El permiso de red local de Ritmiq es independiente de Safari. **Solo local** fija la ruta de música; las funciones de cuenta siguen usando HTTPS. La vinculación por PIN se reserva para otro ordenador.
+
+También se puede priorizar el ordenador o comparar tiempos de `/health`. Las canciones descargadas tienen prioridad. La búsqueda y el inicio de reproducción personal admiten un reintento por la otra ruta en los modos automáticos. **YouTube** consulta `has_cookies` del dispositivo en `/devices/mine` del servidor 24/7; la PWA tiene otra identidad. La resolución y las sesiones permanecen en el servidor.
 
 ### Alcance del motor de YouTube
 
@@ -86,6 +88,10 @@ Deslizar sobre la carátula hacia la izquierda avanza; hacia la derecha solicita
 Entre archivos locales, el fundido de 0,5 a 8 segundos usa dos reproductores y se limita por el tiempo restante. Con fundido desactivado se puede precargar la pista siguiente con `AVQueuePlayer`. El formato y los silencios propios del archivo influyen en la continuidad. El streaming y Jam mantienen el cambio convencional. El temporizador solo pausa la reproducción personal y se cancela al entrar en una sala.
 
 ## Descargas
+
+Al pedir una playlist se descartan los archivos locales y las tareas duplicadas por `yt_id`. La cola espera la selección de ruta y consulta `/shared-cache/check` por lotes de hasta 100 identificadores. El índice es orientativo: `/download` verifica la presencia efectiva del archivo. Se atiende primero la prioridad manual y luego la caché en orden de la lista. Se limitan las preparaciones simultáneas a dos y el total de tareas nuevas a seis por LAN, cuatro por HTTPS, dos por datos y una o dos en bajo consumo. Son límites superiores; iOS y el servidor pueden reducir el paralelismo.
+
+**Biblioteca → Descargados** muestra el progreso por canción, la velocidad medida y una estimación a partir de tamaños conocidos que puede cambiar mientras se prepara el audio. La pausa suspende las transferencias. La cola pendiente se guarda en `downloads.json` junto al catálogo de la cuenta, sin autorizaciones ni URLs de descarga. Se usa una sesión efímera con la app abierta y una de fondo al salir. Si se agota el tiempo concedido por iOS o cambia la ruta, una pista parcial puede reiniciarse. Los archivos terminados se conservan.
 
 Las filas distinguen espera, progreso conocido, progreso sin tamaño anunciado, verificación, éxito y error. **Biblioteca → Descargados** muestra los porcentajes, permite cancelar antes de la verificación y reintentar errores. El indicador de Biblioteca señala transferencias pendientes. La playlist muestra el total disponible sin conexión y permite reintentar solo los fallos. El primer paquete y los umbrales del 5 al 95 % actualizan cada transferencia por separado; la marca verde requiere que el archivo validado esté guardado.
 
@@ -167,6 +173,10 @@ Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. E
 
 ## Verificación
 
+`DownloadQueueTests.swift` cubre prioridad, límites, pausa, velocidad, cambio de Wi-Fi a datos y separación de credenciales mediante transporte aislado. `testDownloadBatchOverLoopback` usa un servidor HTTP en el simulador con M4A generado, caché mixta y pistas duplicadas. Para medir el rendimiento real, comparar el mismo conjunto de archivos ya disponibles en el servidor por red local y remota. Registrar por separado latencia, espera hasta el primer byte y velocidad sostenida. La latencia de `/health` no equivale a la velocidad de transferencia.
+
+La prueba opcional `testHomeNetworkWhenRequested` requiere `RITMIQ_TEST_HOME=1` en el proceso de pruebas del simulador, dentro de la red doméstica. Consulta `/health` y `/shared-cache/check` con 100 identificadores ficticios por cada ruta, sin credenciales. No solicita audio ni cambia el contenido de la caché.
+
 `PreferenceTests.swift` simula el pareo y el cambio de servidor, comprueba cabeceras y restricciones de red, edición del perfil, paginación de actividad y borrado por cuenta. `testNativePreferences` recorre los ajustes de la sesión local. Para validar con un ordenador real, buscarlo desde **Servidor de reproducción** en una red de confianza, cotejar el PIN, probar los tres modos y consultar el origen en **Diagnóstico**. La verificación física requiere autorización del dueño del ordenador.
 
 `testEqualizerChangesDecodedAudioWithoutVisibleArtwork` conecta el procesador antes de mostrar el visualizador y compara la señal de 2,4 kHz con la de referencia, deshaciendo la compresión logarítmica de las barras. `testQueueTransitionsAndSleep` comprueba el avance de la cola y la pausa por temporizador. La medición de continuidad a nivel de muestra y las pruebas de audio durante el bloqueo siguen pendientes en el dispositivo.
@@ -196,6 +206,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.12.0, conexión doméstica directa y descargas con prioridad por caché, pausa y estimación de tiempo.
 - 2026-12-23: versión 1.11.0, Ajustes nativos, perfil, servidores, almacenamiento, diagnóstico, períodos de actividad, ecualización, normalización y transiciones locales.
 - 2026-12-23: versión 1.10.0, orden manual sincronizado, cabeceras translúcidas y navegación desde el borde.
 - 2026-12-23: versión 1.9.0, gestos de carátula, karaoke sincronizado, fondo ambiental, pulso reactivo al audio y estados de descarga.

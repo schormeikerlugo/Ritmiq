@@ -34,10 +34,13 @@ enum LocalMusic {
     }
 
     static func commit(_ temporary: URL, response: URLResponse?, song: Song, owner: String) throws {
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+        guard let http = response as? HTTPURLResponse, [200, 206].contains(http.statusCode),
               let destination = file(song, owner: owner) else { throw ClientError.download }
         let length = try temporary.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        guard length > 0, http.expectedContentLength < 0 || http.expectedContentLength == Int64(length) else {
+        let whole = http.statusCode == 206
+            ? http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int64($0) }
+            : http.expectedContentLength
+        guard length > 0, let whole, whole < 0 || whole == Int64(length) else {
             throw ClientError.download
         }
         let audio = try AVAudioFile(forReading: temporary)
@@ -62,12 +65,14 @@ enum DownloadProgress {
 }
 
 enum DownloadPhase: Equatable {
-    case idle, queued, transferring(Double?), verifying, ready, failed
+    case idle, queued, preparing, paused, transferring(Double?), verifying, ready, failed
 
     var label: String {
         switch self {
         case .idle: ""
         case .queued: "En espera"
+        case .preparing: "Preparando en el servidor"
+        case .paused: "En pausa"
         case .transferring(let value): value.map { "Descargando · \(min(99, Int($0 * 100))) %" } ?? "Descargando"
         case .verifying: "Verificando"
         case .ready: "Descargada"
@@ -119,27 +124,90 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     @Published private(set) var transfers: [String: DownloadTransfer] = [:]
     @Published private(set) var failed: [String: Song] = [:]
     @Published private(set) var files: [String: Int64] = [:]
+    @Published private(set) var batch = DownloadQueue()
+    @Published private(set) var route = ""
+    @Published private(set) var status = ""
+    @Published private(set) var rate = TransferRate()
+    private weak var client: Client?
+    private var restoring = false
+    private var generation = UUID()
+    private var scheduling: Task<Void, Never>?
+    private var retries = Set<String>()
+    private var background = false
+    private var execution: UIBackgroundTaskIdentifier = .invalid
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private var owner = ""
     private var completed: (() -> Void)?
-    private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
-        config.sessionSendsLaunchEvents = true
-        config.httpMaximumConnectionsPerHost = 2
+    private lazy var session = makeSession(background: true)
+    private lazy var interactive = makeSession(background: false)
+    private func makeSession(background: Bool) -> URLSession {
+        let config = background ? URLSessionConfiguration.background(withIdentifier: Self.identifier) : .ephemeral
+        if background {
+            config.sessionSendsLaunchEvents = true
+            config.isDiscretionary = false
+        }
+        config.httpMaximumConnectionsPerHost = 6
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.timeoutIntervalForRequest = 45
         config.timeoutIntervalForResource = 3600
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         return URLSession(configuration: config, delegate: self, delegateQueue: queue)
-    }()
+    }
+
+    func setBackground(_ value: Bool) {
+        background = value
+        if !value { endExecution(); schedule(); return }
+        guard execution == .invalid, !batch.songs.isEmpty,
+              !batch.paused else { return }
+        execution = UIApplication.shared.beginBackgroundTask(withName: "Ritmiq · Descargas") { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.background { self.restartInteractive() }
+                self.endExecution()
+            }
+        }
+    }
+    private var foregroundKeys = Set<String>()
+    private func restartInteractive() {
+        for key in foregroundKeys {
+            tasks.removeValue(forKey: key)?.cancel()
+            transfers[key]?.phase = .queued
+            rate.discard(key)
+        }
+        foregroundKeys.removeAll()
+        launchReady()
+    }
+    private func endExecution() {
+        if execution != .invalid { UIApplication.shared.endBackgroundTask(execution); execution = .invalid }
+    }
 
     func resumeEvents(_ handler: @escaping () -> Void) {
+        background = true
         completed = handler
         _ = session
     }
-    func activate(_ account: String) {
+    func activate(_ account: String, client: Client? = nil) {
+        if owner != account {
+            self.client?.routes.onChange = nil
+            tasks.values.forEach { $0.cancel() }
+            endExecution()
+        }
+        generation = UUID()
+        scheduling?.cancel()
+        scheduling = nil
+        self.client = client
         owner = account
+        retries.removeAll()
+        foregroundKeys.removeAll()
+        batch = DownloadQueue()
+        rate = TransferRate()
+        route = ""; status = ""
         tasks = [:]; transfers = [:]; failed = [:]; files = [:]
-        guard account != "demo" else { return }
+        restoring = false
+        guard UUID(uuidString: account) != nil else { return }
+        client?.routes.onChange = { [weak self] in self?.networkChanged() }
         let directory = LocalMusic.folder(account)
         let urls = (try? FileManager.default.contentsOfDirectory(at: directory,
                             includingPropertiesForKeys: [.fileSizeKey])) ?? []
@@ -148,26 +216,39 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             sizes[url.deletingPathExtension().lastPathComponent] = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         files = sizes
+        batch = DownloadQueue.read(account)
+        batch.songs = batch.songs.filter { !contains($0) && LocalMusic.key($0) != nil }
+        inspected.removeAll()
+        checkedRoute = nil
+        for song in batch.songs { transfers[song.identity] = DownloadTransfer() }
+        restoring = true
+        let savedGeneration = generation
         Task {
             let existing = await session.allTasks
-            guard owner == account else { return }
+            guard owner == account, generation == savedGeneration else { return }
             for case let task as URLSessionDownloadTask in existing {
                 guard let info = Transfer.read(task), info.owner == account,
-                      task.state == .running, !contains(info.song) else { continue }
+                      task.state == .running || task.state == .suspended, !contains(info.song) else { continue }
                 let key = info.song.identity
                 guard tasks[key] == nil else { continue }
                 tasks[key] = task
+                if !batch.songs.contains(where: { $0.identity == key }) { batch.songs.append(info.song) }
+                if batch.paused, task.state == .running { task.suspend() }
+                if !batch.paused, task.state == .suspended { task.resume() }
                 let expected = task.countOfBytesExpectedToReceive
                 let value = expected > 0 ? min(1, Double(task.countOfBytesReceived) / Double(expected)) : nil
                 transfers[key] = DownloadTransfer(task.countOfBytesReceived > 0 ? .transferring(value) : .queued)
             }
+            restoring = false
+            rate.resetWindow()
+            networkChanged()
         }
     }
     func contains(_ song: Song) -> Bool { song.yt_id.map { files[$0] != nil } ?? false }
     func pending(_ song: Song) -> Bool { transfers[song.identity] != nil }
     func phase(_ song: Song) -> DownloadPhase {
         if contains(song) { return .ready }
-        if let transfer = transfers[song.identity] { return transfer.phase }
+        if let transfer = transfers[song.identity] { return batch.paused && transfer.phase != .verifying ? .paused : transfer.phase }
         return failed[song.identity] == nil ? .idle : .failed
     }
 
@@ -179,23 +260,188 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             transfers[song.identity] = DownloadTransfer(state)
         }
         failed[songs[5].identity] = songs[5]
+        batch.songs = Array(songs[1...4])
+        batch.saved = 1
+        batch.cached = Set(batch.songs.prefix(3).map(\.identity))
+        batch.checked = Set(batch.songs.map(\.identity))
+        route = "Red local"
+        rate.resetWindow(now: 0)
+        rate.observe("done", total: 4_000_000, expected: 4_000_000, done: true, now: 1)
     }
     #endif
     func start(_ songs: [Song], client: Client) {
         guard owner == client.owner else { return }
-        for song in songs where !contains(song) && !pending(song) {
+        self.client = client
+        if batch.songs.isEmpty {
+            batch = DownloadQueue()
+            rate = TransferRate()
+            rate.resetWindow()
+            retries.removeAll()
+        }
+        var next = batch
+        var queued = transfers
+        for song in songs where !contains(song) && queued[song.identity] == nil {
             let key = song.identity
-            guard let request = try? client.downloadRequest(song), LocalMusic.key(song) != nil,
-                  let description = Transfer(owner: owner, song: song).description else {
+            guard !song.temporary, LocalMusic.key(song) != nil else {
                 failed[key] = song
                 continue
             }
-            let task = session.downloadTask(with: request)
-            task.taskDescription = description
-            tasks[key] = task
+            next.songs.append(song)
             failed[key] = nil
-            transfers[key] = DownloadTransfer()
+            queued[key] = DownloadTransfer()
+        }
+        batch = next
+        transfers = queued
+        batch.persist(owner)
+        schedule()
+    }
+    private var checkedRoute: URL?
+    private var inspected = Set<String>()
+    private var schedulerID = UUID()
+    private var wifiOnly: Bool { UserDefaults.standard.bool(forKey: "ritmiq.wifiOnly") }
+    private func networkChanged() {
+        scheduling?.cancel()
+        scheduling = nil
+        checkedRoute = nil
+        inspected.removeAll()
+        guard let routes = client?.routes else { return }
+        for (key, task) in tasks where transfers[key]?.phase != .verifying {
+            let home = task.originalRequest?.url?.host == MusicEndpoint.home.url.host
+            if !routes.connected || (wifiOnly && !routes.wifi) ||
+                (home && (!routes.wifi || routes.mode == .remote)) || (!home && routes.mode == .local) ||
+                (routes.cellular && (wifiOnly || task.originalRequest?.allowsCellularAccess == false)) {
+                tasks[key] = nil
+                foregroundKeys.remove(key)
+                task.cancel()
+                rate.discard(key)
+                transfers[key]?.phase = .queued
+            }
+        }
+        schedule()
+    }
+    func preferencesChanged() { networkChanged() }
+    func retryRoute() {
+        guard let routes = client?.routes else { return }
+        routes.select(routes.mode)
+    }
+    func togglePause() {
+        batch.paused.toggle()
+        batch.persist(owner)
+        if batch.paused {
+            scheduling?.cancel()
+            scheduling = nil
+            tasks.values.filter { $0.state == .running }.forEach { $0.suspend() }
+            endExecution()
+        } else {
+            rate.resetWindow()
+            tasks.values.filter { $0.state == .suspended }.forEach { $0.resume() }
+            schedule()
+        }
+    }
+    func prioritize(_ song: Song) {
+        guard pending(song), tasks[song.identity] == nil else { return }
+        batch.priority = song.identity
+        batch.persist(owner)
+        schedule()
+    }
+    func isQueued(_ song: Song) -> Bool { pending(song) && tasks[song.identity] == nil && transfers[song.identity]?.phase == .queued }
+    private func schedule() {
+        guard !restoring, scheduling == nil, !batch.paused, !batch.songs.isEmpty,
+              let client, owner == client.owner else { return }
+        let routes = client.routes
+        guard routes.connected else { status = "Esperando conexión"; return }
+        guard !wifiOnly || routes.wifi else { status = "Esperando Wi-Fi"; return }
+        let id = UUID()
+        schedulerID = id
+        scheduling = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            defer { if !Task.isCancelled, schedulerID == id { scheduling = nil } }
+            if tasks.isEmpty && route.isEmpty { status = "Comprobando conexión…" }
+            await routes.prepare()
+            guard !Task.isCancelled, owner == client.owner else { return }
+            guard let endpoint = routes.current else { status = "Sin conexión local. Vuelve a probar o cambia el modo."; return }
+            if checkedRoute != endpoint.url {
+                checkedRoute = endpoint.url
+                inspected.removeAll()
+                batch.cached.removeAll()
+                batch.checked.removeAll()
+                rate.resetWindow()
+            }
+            if route != routes.name { route = routes.name }
+            if !status.isEmpty { status = "" }
+            while !Task.isCancelled {
+                let candidates = Array(batch.songs.lazy.filter { !self.inspected.contains($0.identity) }.prefix(100))
+                if candidates.isEmpty { break }
+                if tasks.isEmpty { status = "Consultando caché…" }
+                let cached = try? await routes.cachedIDs(candidates.compactMap(\.yt_id), at: endpoint, wifiOnly: wifiOnly)
+                guard !Task.isCancelled, owner == client.owner else { return }
+                if routes.current != endpoint {
+                    scheduling = nil
+                    schedule()
+                    return
+                }
+                if cached == nil, endpoint.isHome, routes.alternate != nil {
+                    routes.failed(endpoint.url)
+                    scheduling = nil
+                    schedule()
+                    return
+                }
+                var copy = batch
+                for song in candidates where pending(song) {
+                    inspected.insert(song.identity)
+                    if let cached, let yt = song.yt_id {
+                        copy.checked.insert(song.identity)
+                        if cached.contains(yt) { copy.cached.insert(song.identity) }
+                    }
+                }
+                batch = copy
+                status = ""
+                launchReady()
+            }
+            launchReady()
+        }
+    }
+    private func launchReady() {
+        guard !batch.paused, let client, owner == client.owner, client.routes.connected,
+              !wifiOnly || client.routes.wifi, let endpoint = client.routes.current, endpoint.url == checkedRoute else { return }
+        let limit = DownloadQueue.limit(local: endpoint.url.scheme == "http", cellular: client.routes.cellular,
+                                        lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        while let song = batch.next(running: Set(tasks.keys), limit: limit) {
+            let key = song.identity
+            guard inspected.contains(key) else { break }
+            if let file = LocalMusic.existing(song, owner: owner), let yt = song.yt_id {
+                files[yt] = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                finish(key, success: true)
+                continue
+            }
+            guard let request = try? client.downloadRequest(song),
+                  let description = Transfer(owner: owner, song: song).description else {
+                failed[key] = song
+                finish(key, success: false)
+                continue
+            }
+            let task = (background ? session : interactive).downloadTask(with: request)
+            if !background { foregroundKeys.insert(key) }
+            task.taskDescription = description
+            task.priority = batch.priority == key ? URLSessionTask.highPriority : URLSessionTask.defaultPriority
+            tasks[key] = task
+            transfers[key]?.advance(batch.checked.contains(key) && !batch.cached.contains(key) ? .preparing : .transferring(nil))
             task.resume()
+        }
+        if foregroundKeys.isEmpty { endExecution() }
+    }
+    private func finish(_ key: String, success: Bool) {
+        if success { batch.saved += 1 }
+        batch.discard(key)
+        inspected.remove(key)
+        retries.remove(key)
+        transfers[key] = nil
+        batch.persist(owner)
+        if batch.songs.isEmpty {
+            scheduling?.cancel()
+            scheduling = nil
+            status = ""
+            endExecution()
         }
     }
     func remove(_ song: Song) {
@@ -221,8 +467,17 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     func cancel(_ song: Song) {
         tasks.removeValue(forKey: song.identity)?.cancel()
-        transfers[song.identity] = nil
+        foregroundKeys.remove(song.identity)
+        rate.discard(song.identity)
+        finish(song.identity, success: false)
         failed[song.identity] = nil
+        schedule()
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                willPerformHTTPRedirection response: HTTPURLResponse,
+                                newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
@@ -238,6 +493,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         DispatchQueue.main.async {
             let key = info.song.identity
             guard self.owner == info.owner, self.tasks[key] === downloadTask else { return }
+            self.rate.observe(key, total: totalBytesWritten, expected: expected)
             self.transfers[key]?.advance(.transferring(value))
         }
     }
@@ -258,19 +514,36 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         let cancelled = (error as? URLError)?.code == .cancelled
         DispatchQueue.main.async {
             let key = info.song.identity
-            guard self.owner == info.owner, self.tasks[key] == nil || self.tasks[key] === task else { return }
+            guard self.owner == info.owner, self.tasks[key] === task else { return }
             self.tasks[key] = nil
-            self.transfers[key] = nil
+            self.foregroundKeys.remove(key)
             if let file = LocalMusic.existing(info.song, owner: info.owner), let yt = info.song.yt_id {
-                self.files[yt] = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-            } else if !cancelled { self.failed[key] = info.song }
+                let size = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                self.files[yt] = size
+                self.rate.observe(key, total: size, expected: size, done: true)
+                self.finish(key, success: true)
+            } else if !cancelled, let routes = self.client?.routes, let url = task.originalRequest?.url,
+                      self.retries.insert(key).inserted, routes.retryAfterFailure(url) {
+                self.transfers[key]?.phase = .queued
+                self.rate.discard(key)
+            } else {
+                if !cancelled { self.failed[key] = info.song }
+                self.finish(key, success: false)
+                self.rate.discard(key)
+            }
+            self.schedule()
         }
     }
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         DispatchQueue.main.async {
             let handler = self.completed
             self.completed = nil
-            handler?()
+            // Let the next batch reach the background session before iOS
+            // suspends the app again after processing these completions.
+            Task { @MainActor in
+                await self.scheduling?.value
+                handler?()
+            }
         }
     }
 }
@@ -283,9 +556,10 @@ struct DownloadScreen: View {
     var body: some View {
         let songs = catalog.library.songs
         let ready = songs.filter { ((catalog.demo && $0.yt_id == nil) || downloads.contains($0)) && $0.matches(query) }
-        let pending = songs.filter { downloads.pending($0) && $0.matches(query) }
+        let pending = downloads.batch.songs.filter { downloads.pending($0) && $0.matches(query) }
         let failed = downloads.failed.values.filter { $0.matches(query) }.sorted { $0.title < $1.title }
         List {
+            if !downloads.batch.songs.isEmpty && query.isEmpty { TransferSummary() }
             if !pending.isEmpty {
                 Section("Descargando · \(pending.count)") {
                     ForEach(pending) { song in

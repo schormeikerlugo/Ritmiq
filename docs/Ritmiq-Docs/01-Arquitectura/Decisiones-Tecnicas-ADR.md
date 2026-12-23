@@ -433,4 +433,8 @@ La lista de amigos se guarda por cuenta y se sincroniza por versiones en Supabas
 
 La cola Rust decide la pista siguiente. AVQueuePlayer prepara las transiciones locales y un segundo reproductor solo interviene durante el fundido. El procesamiento de muestras y el análisis de la carátula comparten un tap, con controles independientes. Los ajustes de sonido son locales; el perfil y la privacidad pertenecen a la cuenta.
 
+## ADR-052 — Acceso doméstico y descargas en iPhone (2026-12-23)
+
+En [[iPhone-nativo]], el servidor 24/7 tiene una ruta privada y una pública. El acceso doméstico no necesita un segundo emparejamiento. La app conserva el token del servidor para el destino HTTPS y limita el uso de la ruta HTTP a los servicios de música compatibles. La selección responde a cambios de red. Para descargar, la app resuelve la ruta antes de crear tareas, usa el índice de caché para ordenar el trabajo y conserva una cola local por cuenta. Esta separación permite cambiar de conexión y retomar el lote sin volver a transferir archivos ya verificados.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.
