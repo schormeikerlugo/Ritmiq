@@ -8,14 +8,59 @@ final class NavigationTests: XCTestCase {
         add(image)
     }
 
-    @MainActor private func launch(streak: Bool = false) -> XCUIApplication {
+    @MainActor private func launch(streak: Bool = false, social: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments += ["-ritmiq-demo-test"]
         if streak { app.launchArguments += ["-ritmiq-streak-test"] }
+        if social { app.launchArguments += ["-ritmiq-social-test"] }
         app.launch()
         XCTAssertTrue(app.buttons["Probar con tres pistas locales"].waitForExistence(timeout: 8))
         return app
+    }
+
+    @MainActor func testSocialDemoOnly() {
+        let app = launch(social: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Users"].tap()
+        app.buttons["friends.Solicitudes"].tap()
+        XCTAssertTrue(app.buttons["Aceptar a Sol"].waitForExistence(timeout: 5))
+        capture("Solicitudes", app)
+        app.buttons["Aceptar a Sol"].tap()
+        XCTAssertTrue(app.staticTexts["No tienes solicitudes pendientes"].waitForExistence(timeout: 4))
+        app.buttons["friends.Solicitudes"].swipeLeft()
+        app.buttons["friends.Buscar"].tap()
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        field.tap()
+        field.typeText("@luna\n")
+        XCTAssertTrue(app.buttons["Añadir a Luna"].waitForExistence(timeout: 4))
+        capture("Personas", app)
+        app.buttons["Añadir a Luna"].tap()
+        XCTAssertTrue(app.staticTexts["Enviada"].waitForExistence(timeout: 4))
+        app.buttons["friends.Compartido"].tap()
+        XCTAssertTrue(app.buttons["save.mix"].waitForExistence(timeout: 4))
+        capture("Compartido", app)
+        app.buttons["save.mix"].tap()
+        XCTAssertTrue(app.staticTexts["Guardado"].waitForExistence(timeout: 4))
+        app.buttons["tab.Library"].tap()
+        XCTAssertTrue(app.buttons["Atardecer"].waitForExistence(timeout: 4))
+        app.buttons["Primer pulso"].tap()
+        app.buttons["Opciones de playlist"].tap()
+        app.buttons["Compartir con amigos"].tap()
+        XCTAssertTrue(app.buttons["Alex"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["share.send"].isEnabled)
+        app.buttons["Alex"].tap()
+        app.buttons["Sol"].tap()
+        capture("EnviarPlaylist", app)
+        app.buttons["share.send"].tap()
+        XCTAssertTrue(app.staticTexts["Enviado"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["share.send"].isEnabled)
+        app.buttons["Listo"].tap()
+        app.buttons["Opciones de Aurora"].tap()
+        app.buttons["Compartir con amigos"].tap()
+        XCTAssertTrue(app.navigationBars["Compartir canción"].waitForExistence(timeout: 4))
+        app.buttons["Listo"].tap()
     }
 
     @MainActor func testStreakWelcomeDailyAndReplay() {

@@ -101,6 +101,7 @@ enum ClientError: String, LocalizedError {
     case storage = "No se pudo guardar la sesión en el llavero del iPhone."
     case connection = "No pudimos conectar con Ritmiq. Revisa la conexión e inténtalo de nuevo."
     case conflict = "La biblioteca cambió en otro dispositivo. Actualiza la lista."
+    case social = "No se pudo confirmar el cambio. Actualiza Amigos antes de volver a intentarlo."
     case download = "No se pudo completar la descarga. Vuelve a intentarlo."
     var errorDescription: String? { rawValue }
 }
@@ -156,17 +157,27 @@ final class Client {
     var email: String? { active?.user.email }
     private var expiry = Date.distantPast
     private var generation = UUID()
-    private let http = URLSession(configuration: .ephemeral)
+    private let http: URLSession
     var owner: String? { credentials?.user }
     var configured: Bool {
         base("VITE_SUPABASE_URL") != nil && base("VITE_SERVER_URL") != nil &&
         !(settings["VITE_SUPABASE_ANON_KEY"] ?? "").isEmpty
     }
     init() {
+        http = URLSession(configuration: .ephemeral)
         let file = Bundle.main.url(forResource: "Client", withExtension: "json")
         settings = file.flatMap { try? JSONDecoder().decode([String: String].self, from: Data(contentsOf: $0)) } ?? [:]
         credentials = Keychain.read().flatMap { try? JSONDecoder().decode(Credentials.self, from: $0) }
     }
+    #if targetEnvironment(simulator)
+    init(testSession: URLSession, owner: String) {
+        http = testSession
+        settings = ["VITE_SUPABASE_URL": "https://ritmiq.invalid", "VITE_SUPABASE_ANON_KEY": "test"]
+        credentials = Credentials(refresh: "", user: owner, device: "test")
+        active = Session(user: .init(id: owner, email: nil), access_token: "test", refresh_token: "", expires_in: nil)
+        expiry = .distantFuture
+    }
+    #endif
     private func base(_ key: String) -> URL? {
         guard let value = settings[key], let url = URL(string: value),
               url.scheme == "https", url.host != nil else { return nil }
@@ -174,21 +185,30 @@ final class Client {
     }
     private func send(_ path: String, params: [String: String] = [:], body: [String: Any]? = nil,
                       jwt: String? = nil, server: Bool = false, method: String? = nil,
-                      prefer: String = "return=representation") async throws -> Data {
+                      prefer: String = "return=representation", rows: [[String: Any]]? = nil) async throws -> Data {
         let original = generation
         guard let url = base(server ? "VITE_SERVER_URL" : "VITE_SUPABASE_URL") else { throw ClientError.setup }
         let items = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        var req = URLRequest(url: url.appending(path: path).appending(queryItems: items))
+        var target = url.appending(path: path).appending(queryItems: items)
+        if path == "functions/v1/search-users", var parts = URLComponents(url: target, resolvingAgainstBaseURL: false) {
+            // URLSearchParams on the server interprets an unescaped + in an email as a space.
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+            target = parts.url ?? target
+        }
+        var req = URLRequest(url: target)
         req.timeoutInterval = 20
         if !server { req.setValue(settings["VITE_SUPABASE_ANON_KEY"], forHTTPHeaderField: "apikey") }
         if let jwt { req.setValue("Bearer \(jwt)", forHTTPHeaderField: "Authorization") }
-        if let body {
+        let payload: Any? = rows.map { $0 as Any } ?? body.map { $0 as Any }
+        if let payload {
             req.httpMethod = "POST"
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            req.httpBody = try JSONSerialization.data(withJSONObject: payload)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         if let method { req.httpMethod = method }
-        if path.hasPrefix("rest/v1/"), body != nil { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        if path.hasPrefix("rest/v1/"), body != nil || rows != nil || method == "DELETE" {
+            req.setValue(prefer, forHTTPHeaderField: "Prefer")
+        }
         let (data, response) = try await http.data(for: req)
         try Task.checkCancellation()
         guard generation == original else { throw CancellationError() }
@@ -365,17 +385,96 @@ final class Client {
             body: ["p_known": [String: String]()], jwt: session.access_token)
         return response.changed.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
-    func requests() async throws -> [Profile] {
-        struct Invite: Decodable { let requester: UUID }
+    private func socialToken(_ owner: String) async throws -> String {
+        guard owner == self.owner else { throw CancellationError() }
         let session = try await authenticate()
-        let pending: [Invite] = try await request("rest/v1/friendships", params: [
-            "select": "requester", "addressee": "eq.\(session.user.id)", "status": "eq.pending", "limit": "50"
-        ], jwt: session.access_token)
-        guard !pending.isEmpty else { return [] }
-        let ids = pending.map { $0.requester.uuidString }.joined(separator: ",")
-        return try await request("rest/v1/profiles", params: [
-            "select": "user_id,username,display_name,avatar_url", "user_id": "in.(\(ids))"
-        ], jwt: session.access_token)
+        guard session.user.id == owner, self.owner == owner else { throw CancellationError() }
+        return session.access_token
+    }
+    func unreadCount(owner: String) async throws -> Int {
+        let token = try await socialToken(owner)
+        async let pending: [[String: String]] = request("rest/v1/friendships", params: [
+            "select": "id", "status": "eq.pending", "addressee": "eq.\(owner)", "limit": "10"
+        ], jwt: token)
+        async let unread: [[String: String]] = request("rest/v1/shared_items", params: [
+            "select": "id", "read_at": "is.null", "receiver_id": "eq.\(owner)", "limit": "10"
+        ], jwt: token)
+        return try await pending.count + unread.count
+    }
+    func community(owner: String) async throws -> CommunityState {
+        let token = try await socialToken(owner)
+        async let people = friends()
+        async let listening = presence()
+        async let items = inbox()
+        let pending: [Invitation] = try await request("rest/v1/friendships", params: [
+            "select": "id,requester,addressee", "or": "(requester.eq.\(owner),addressee.eq.\(owner))",
+            "status": "eq.pending", "order": "created_at.desc"
+        ], jwt: token)
+        var state = try await CommunityState(friends: people, incoming: pending.filter { $0.addressee == owner },
+            outgoing: pending.filter { $0.requester == owner }, inbox: items)
+        for friend in state.friends { state.profiles[friend.id] = friend }
+        let ids = Array(Set(state.incoming.map(\.requester) + state.outgoing.map(\.addressee) + state.inbox.map(\.sender_id))
+            .subtracting(state.profiles.keys))
+        for start in stride(from: 0, to: ids.count, by: 60) {
+            let batch = ids.dropFirst(start).prefix(60).joined(separator: ",")
+            let rows: [Profile] = try await request("rest/v1/profiles", params: [
+                "select": "user_id,username,display_name,avatar_url", "user_id": "in.(\(batch))"
+            ], jwt: token)
+            for profile in rows { state.profiles[profile.id] = profile }
+        }
+        let active = try await listening
+        let friendIDs = Set(state.friends.map(\.id))
+        state.activity = active.filter { friendIDs.contains($0.user_id) }
+        return state
+    }
+    func searchPeople(_ query: String, owner: String) async throws -> [PersonResult] {
+        struct Results: Decodable { let users: [PersonResult] }
+        let token = try await socialToken(owner)
+        let result: Results = try await request("functions/v1/search-users", params: ["q": query, "limit": "20"], jwt: token)
+        return result.users.filter { $0.id != owner && $0.friendshipStatus != "blocked" }
+    }
+    func friendship(_ action: FriendshipAction, owner: String) async throws -> String {
+        struct Receipt: Decodable { let id: String; let status: String }
+        struct Response: Decodable { let friendship: Receipt }
+        let token = try await socialToken(owner)
+        let filter: [String: String]
+        switch action {
+        case .invite(let person):
+            let result: Response = try await request("functions/v1/send-friend-request",
+                body: ["addresseeId": person.id], jwt: token)
+            guard result.friendship.status == "pending" else { throw ClientError.social }
+            return result.friendship.id
+        case .accept(let row), .reject(let row):
+            let accept: Bool
+            if case .accept = action { accept = true } else { accept = false }
+            let result: Response = try await request("functions/v1/respond-friend-request",
+                body: ["friendshipId": row.id, "action": accept ? "accept" : "reject"], jwt: token)
+            guard result.friendship.id == row.id, result.friendship.status == (accept ? "accepted" : "rejected")
+                else { throw ClientError.social }
+            return result.friendship.id
+        case .cancel(let row):
+            filter = ["id": "eq.\(row.id)", "requester": "eq.\(owner)", "status": "eq.pending"]
+        case .remove(let person):
+            filter = ["status": "eq.accepted", "or": "(and(requester.eq.\(owner),addressee.eq.\(person.id)),and(requester.eq.\(person.id),addressee.eq.\(owner)))"]
+        }
+        let bytes = try await send("rest/v1/friendships", params: filter, jwt: token, method: "DELETE")
+        guard let receipt = try JSONDecoder().decode([Receipt].self, from: bytes).first else { throw ClientError.social }
+        return receipt.id
+    }
+    func share(_ music: MusicShare, to receiver: String, message: String, owner: String) async throws {
+        struct Sent: Decodable { struct Item: Decodable { let id: UUID }; let item: Item }
+        let token = try await socialToken(owner)
+        let _: Sent = try await request("functions/v1/send-share", body: music.payload(to: receiver, message: message), jwt: token)
+    }
+    func markShared(_ item: SharedItem, saved: Bool, owner: String) async throws {
+        let token = try await socialToken(owner)
+        let now = ISO8601DateFormatter().string(from: Date())
+        var fields = ["read_at": item.read_at ?? now]
+        if saved { fields["saved_at"] = now }
+        let bytes = try await send("rest/v1/shared_items", params: ["id": "eq.\(item.id)",
+            "receiver_id": "eq.\(owner)", "select": "id"], body: fields, jwt: token, method: "PATCH")
+        guard try JSONDecoder().decode([[String: String]].self, from: bytes).first?["id"] == item.id
+            else { throw ClientError.social }
     }
     func presence() async throws -> [Presence] {
         let session = try await authenticate()
@@ -385,11 +484,17 @@ final class Client {
         ], jwt: session.access_token)
     }
     func inbox() async throws -> [SharedItem] {
+        struct Entry: Decodable {
+            let value: SharedItem?
+            init(from decoder: Decoder) { value = try? SharedItem(from: decoder) }
+        }
         let session = try await authenticate()
-        return try await request("rest/v1/shared_items", params: [
-            "select": "id,title,artist,yt_id,cover_url,playlist_name,read_at", "receiver_id": "eq.\(session.user.id)",
+        let rows: [Entry] = try await request("rest/v1/shared_items", params: [
+            "select": "id,sender_id,kind,title,artist,yt_id,cover_url,duration_seconds,playlist_name,playlist_snapshot,message,read_at,saved_at", "receiver_id": "eq.\(session.user.id)",
             "limit": "50", "order": "created_at.desc"
         ], jwt: session.access_token)
+        // A malformed legacy snapshot must not prevent loading friends and pending requests.
+        return rows.compactMap(\.value)
     }
     func search(_ query: String) async throws -> SearchResponse {
         guard let token = credentials?.token else { throw ClientError.pending }
@@ -425,6 +530,23 @@ final class Client {
         }
         guard let result = rows.first else { throw ClientError.conflict }
         return result
+    }
+    func importPlaylist(name: String, id: String, tracks: [Song], owner: String) async throws -> Playlist {
+        let token = try await socialToken(owner)
+        // The same import ID survives an interrupted copy. Never toggle membership on retry.
+        _ = try await send("rest/v1/playlists", params: ["on_conflict": "id"],
+            body: ["name": name, "user_id": owner, "id": id], jwt: token, prefer: "resolution=ignore-duplicates,return=minimal")
+        let rows: [[String: Any]] = tracks.enumerated().map { index, song in
+            ["playlist_id": id, "track_id": song.id, "position": index]
+        }
+        _ = try await send("rest/v1/playlist_tracks", params: ["on_conflict": "playlist_id,track_id"], jwt: token,
+                           prefer: "resolution=ignore-duplicates,return=minimal", rows: rows)
+        let lists: [Playlist] = try await request("rest/v1/playlists", params: [
+            "select": "id,name,cover_url,is_favorites,playlist_tracks(track_id,position)", "id": "eq.\(id)", "user_id": "eq.\(owner)"
+        ], jwt: token)
+        guard let list = lists.first, Set(tracks.map(\.id)).isSubset(of: list.playlist_tracks.map(\.track_id))
+            else { throw ClientError.conflict }
+        return list
     }
     func createPlaylist(_ name: String, favorites: Bool = false) async throws -> Playlist {
         struct Row: Decodable { let id: String; let name: String; let cover_url: String? }

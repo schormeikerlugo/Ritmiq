@@ -126,6 +126,7 @@ struct PlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var color: Color?
+    @State private var sharing = false
     let playlist: Playlist
     let songs: [Song]
 
@@ -152,6 +153,9 @@ struct PlaylistView: View {
                         Icon("Shuffle", 22).foregroundStyle(player.queue.shuffled ? RQ.accent : RQ.text).frame(width: 44, height: 44)
                     }.accessibilityLabel("Aleatorio")
                     Menu {
+                        if catalog.socialAvailable && (!downloadable.isEmpty || catalog.demo && !songs.isEmpty) {
+                            Button("Compartir con amigos", systemImage: "paperplane") { sharing = true }
+                        }
                         Button("Añadir a la cola") { player.append(visible) }.disabled(visible.isEmpty)
                         Button("Reproducir descargadas") {
                             player.start(visible.filter { catalog.demo || downloads.contains($0) }, at: 0)
@@ -175,5 +179,6 @@ struct PlaylistView: View {
                                    endPoint: .init(x: 0.5, y: 0.55)).ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: cover) { color = await Artwork.shared.dominant(cover) }
+        .sheet(isPresented: $sharing) { ShareMusicSheet(music: .init(playlist: playlist, songs: songs)) }
     }
 }

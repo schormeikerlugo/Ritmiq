@@ -10,7 +10,7 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.3: interfaz SwiftUI basada en la PWA móvil, con historial de escuchas, rachas y celebraciones. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
+Versión 1.4: interfaz SwiftUI basada en la PWA móvil, con historial de escuchas, rachas, celebraciones y música compartida entre amigos. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 050).
 
 ## Compilación
 
@@ -33,7 +33,7 @@ El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila pa
 - `AccessView.swift`: acceso, registro y solicitud de recuperación usando Supabase. Los enlaces del correo siguen el retorno web configurado. No se modifican las reglas de autorización del servidor.
 - `Home.swift`: saludo, accesos, cola actual, historial de hasta 500 eventos, canciones incompletas, clasificación de 30 días, mezclas de la función `recommendations`, artistas presentes en la biblioteca y descargas. La selección aún no combina los resultados con `yt-recs`.
 - `SearchScreen.swift`, `CollectionViews.swift` y `SongViews.swift`: 14 categorías, búsqueda de canciones en el servidor al confirmar y filtros de artistas y playlists locales. Portadas, búsqueda dentro de una playlist, descarga y cola. Se mantiene la creación de playlist con el botón +; falta la importación de Spotify en iOS.
-- `Community.swift`: consultar amigos con `friend_changes`, presencia, solicitudes entrantes y música compartida al entrar o refrescar. La búsqueda filtra amigos existentes. Jam abre la web externa. El perfil permite editar nombre y visibilidad. Pendientes las acciones de solicitudes, la presencia en tiempo real, las notificaciones y el motor de Jam nativo.
+- `Community.swift`, `Social.swift` y `Sharing.swift`: amigos, actividad de escucha, búsqueda de personas, solicitudes, envíos y bandeja. El perfil permite editar nombre y visibilidad. Jam abre la web externa. Pendientes la presencia en tiempo real, las notificaciones de actividad, push y el motor de Jam nativo.
 - `NowPlaying.swift` y `Lyrics.swift`: minirreproductor de 64 puntos, controles a pantalla completa, fondo por saturación de la portada, cola y visualizador decorativo. Se consultan `track_lyrics` y la función `lyrics`; las marcas LRC permiten saltar a una línea. No se fuerza la generación de letras en el servidor.
 - `Library.swift`: REST de Supabase bajo la sesión del usuario, `/pair` del servidor, credenciales en Keychain y `/stream` con token de dispositivo. No registrar URL de reproducción. `/yt/search` y `/download` reciben la autorización en el encabezado. La búsqueda reutiliza canciones por `yt_id`; un conflicto al insertar se resuelve buscando el registro propio.
 - `Catalog.swift`: lista local por cuenta, recarga al iniciar y al deslizar en Inicio o Biblioteca. Las escrituras requieren conexión; para Favoritas se reutiliza `ensure_favorites()` si falta la playlist. El modo de prueba no sincroniza.
@@ -50,6 +50,14 @@ Supabase calcula la [[Racha]] al insertar en `play_history`. El iPhone consulta 
 
 Inicio → **Tu actividad** permite ver el récord y repetir las animaciones de los trofeos obtenidos. Los logros nuevos tienen prioridad. Al iniciar, si ya hay trofeos, puede aparecer uno de bienvenida cada 24 horas por cuenta en ese iPhone. El aviso diario requiere una escucha del día y dura siete segundos. Se respeta `last_daily_celebrated_date` del servidor; como `user_streaks` solo permite lectura al cliente, el acuse del iPhone queda en el dispositivo y el aviso podría repetirse en otro. No hay suscripción en tiempo real.
 
+## Amigos y música compartida
+
+En **Amigos → Buscar**, confirmar un prefijo de usuario o un correo exacto para consultar `search-users`. El servicio de correo busca en la página de usuarios que devuelve `listUsers()`; una cuenta fuera de esa página puede no aparecer. Se puede usar su `@usuario`. Las solicitudes se envían y responden mediante `send-friend-request` y `respond-friend-request`. Rechazar, retirar una solicitud enviada o eliminar una amistad requiere confirmación. La retirada solo afecta a una fila propia pendiente y la eliminación solo a una amistad aceptada.
+
+El contador se consulta al volver a primer plano. Al abrir o refrescar Amigos, se consultan `friend_changes`, `friendships`, `presence`, los últimos 50 elementos de `shared_items` y los perfiles correspondientes. En **Compartido** se puede reproducir, marcar como leído o guardar. Las canciones recibidas conservan el identificador temporal `yt:` hasta guardarlas. Al copiar una playlist se reutilizan canciones ya guardadas, se omiten repeticiones del mismo vídeo y se conserva el orden. Si se corta la transferencia pueden quedar canciones guardadas. Se conserva un identificador de importación por cuenta y envío para reanudar la misma copia en ese iPhone.
+
+Desde **… → Compartir con amigos**, elegir uno o varios destinatarios y, si se desea, escribir un mensaje de hasta 280 unidades UTF-16. `send-share` valida cada amistad. Las playlists incluyen una copia de las pistas con identificador de YouTube. Se informa cuántas se pueden enviar. Los destinatarios confirmados quedan deshabilitados durante ese envío. Las operaciones sociales requieren conexión.
+
 ## Verificación
 
 `cargo test --locked --manifest-path crates/ritmiq-playback/Cargo.toml` funciona en Linux. Con Swift instalado, `bash apps/ios/check-bridge.sh` comprueba la sintaxis y enlaza el motor Rust con los modelos y la cola en Swift. No ejecuta los servicios de iOS. `.github/workflows/ios.yml` compila sin firma y ejecuta XCTest en macOS.
@@ -58,9 +66,13 @@ Inicio → **Tu actividad** permite ver el récord y repetir las animaciones de 
 
 `StreakTests.swift` cubre umbrales, pausas, saltos, duplicados, cambios de hora y de día, subida tardía, recuperación y prioridad de avisos. En simulador, `NavigationTests.swift` comprueba la primera escucha local y, con `-ritmiq-streak-test`, una racha ficticia de ocho días con trofeos. Para validar con una cuenta autorizada, comparar el día y el récord con la PWA, escuchar una descarga en modo avión y comprobar el historial al recuperar conexión. Evitar gastar intentos de recuperación en pruebas.
 
+`SocialTests.swift` comprueba las peticiones mediante un transporte local de `URLSession`, sin credenciales de producción. En simulador `-ritmiq-demo-test -ritmiq-social-test` habilita amigos ficticios en la sesión de prueba. `testSocialDemoOnly` recorre solicitudes, búsqueda, copia de playlist y selección de destinatarios. Falta validar el intercambio entre dos cuentas autorizadas.
+
 En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auriculares y desconectarlos. Comprobar pausa, reanudación, interrupciones y restauración. Repetir con una cuenta autorizada durante 30 minutos por Wi-Fi y datos. Descargar una playlist, activar modo avión, volver a iniciar y escuchar desde Biblioteca → Descargados. Las descargas previas de la PWA permanecen en el navegador.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.4, búsqueda de personas, solicitudes de amistad, envío y recepción de canciones y playlists.
+- 2026-12-23: versión 1.3.1, bordes y resplandor de las tarjetas de escucha y día cumplido.
 - 2026-12-23: versión 1.3, registro de escuchas, cola de sincronización, racha, recuperación manual y avisos animados de bienvenida, días y horas.
 - 2026-12-23: versión 1.2, estructura móvil de la PWA, temas, reproductor, perfiles, historial, letras y navegación de acceso. Comparación de capturas con datos de prueba en iPhone 13 Pro Max simulado. Pendiente comprobar los servicios con una sesión real.
 - 2026-12-22: versión 1.1, navegación nativa, búsqueda remota, gestión de playlists y cola, persistencia y pruebas de interfaz en simulador.

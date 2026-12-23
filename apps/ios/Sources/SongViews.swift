@@ -58,6 +58,7 @@ struct SongMenu: View {
     @EnvironmentObject private var downloads: Downloads
     @EnvironmentObject private var player: Player
     @State private var creating = false
+    @State private var sharing: MusicShare?
     let song: Song
     var body: some View {
         let saved = catalog.library.saved(song)
@@ -85,6 +86,9 @@ struct SongMenu: View {
                 player.enqueue(saved ?? song, next: true)
             }
             Button("Añadir a la cola", systemImage: "text.append") { player.enqueue(saved ?? song, next: false) }
+            if catalog.socialAvailable && (catalog.demo || song.yt_id?.isEmpty == false) {
+                Button("Compartir con amigos", systemImage: "paperplane") { sharing = MusicShare(playlist: nil, songs: [song]) }
+            }
             if !catalog.demo && song.yt_id != nil {
                 Divider()
                 if downloads.contains(song) {
@@ -105,6 +109,7 @@ struct SongMenu: View {
         }
         .accessibilityLabel("Opciones de \(song.title)").menuStyle(.borderlessButton)
         .newPlaylist(isPresented: $creating, song: song)
+        .sheet(item: $sharing) { ShareMusicSheet(music: $0) }
     }
 }
 

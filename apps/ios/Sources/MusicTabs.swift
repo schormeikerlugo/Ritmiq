@@ -101,6 +101,7 @@ struct MusicTabs: View {
         }
         .catalogFeedback(enabled: !expanded)
         .task { if !catalog.working { await catalog.loadPersonalization() } }
+        .task(id: phase) { if phase == .active && tab != .friends { await catalog.refreshBadge() } }
         .onChange(of: phase, initial: true) { _, value in catalog.streaks.setActive(value == .active) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
             catalog.streaks.refresh()

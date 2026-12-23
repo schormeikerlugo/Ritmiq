@@ -73,6 +73,7 @@ struct FilterChips: View {
                             .background(active ? (social ? RQ.accent : RQ.text) : (social ? .clear : RQ.card), in: Capsule())
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(PressStyle()).accessibilityAddTraits(active ? .isSelected : [])
+                        .accessibilityIdentifier(social ? "friends.\(label)" : label)
                 }
             }
         }

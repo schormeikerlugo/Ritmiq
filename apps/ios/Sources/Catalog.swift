@@ -21,13 +21,20 @@ final class Catalog: ObservableObject {
     @Published private(set) var summary = ListeningSummary()
     @Published private(set) var mixes = [Mix]()
     private var mixSeed: String?
-    @Published private(set) var friends = [Profile]()
-    @Published private(set) var incoming = [Profile]()
-    @Published private(set) var inbox = [SharedItem]()
-    @Published private(set) var activity = [Presence]()
+    @Published private(set) var social = CommunityState()
+    @Published private(set) var socialBusy = false
+    @Published private(set) var sharing = false
+    private var socialRevision = 0
     @Published private(set) var socialError = false
     @Published private(set) var loadingFriends = false
-    var badge: Int { incoming.count + inbox.filter { $0.read_at == nil }.count }
+    @Published private var unreadCount: Int?
+    var badge: Int { unreadCount ?? social.badge }
+    var socialAvailable: Bool {
+        #if targetEnvironment(simulator)
+        if demo { return ProcessInfo.processInfo.arguments.contains("-ritmiq-social-test") }
+        #endif
+        return !demo && client.owner == owner
+    }
     var name: String { profile?.name ?? (demo ? "Demo" : "Ritmiq") }
     let owner: String
     let client: Client
@@ -41,6 +48,9 @@ final class Catalog: ObservableObject {
         self.client = client
         self.streaks = StreakStore(owner: owner, client: client)
         streaks.historyChanged = { [weak self] in await self?.loadHistory() }
+        #if targetEnvironment(simulator)
+        if demo && socialAvailable { social = .fixture }
+        #endif
         cache()
     }
 
@@ -129,18 +139,130 @@ final class Catalog: ObservableObject {
         guard !demo, owner == client.owner else { return }
         perform { self.profile = try await self.client.editProfile(name: name, sharing: sharing) }
     }
+    func refreshBadge() async {
+        guard !demo, socialAvailable, !loadingFriends, !socialBusy else { return }
+        let revision = socialRevision
+        if let count = try? await client.unreadCount(owner: owner), revision == socialRevision, socialAvailable {
+            unreadCount = count
+        }
+    }
     func loadSocial() async {
-        guard !demo, owner == client.owner, !loadingFriends else { return }
+        guard !demo, socialAvailable, !loadingFriends, !socialBusy else { return }
+        let revision = socialRevision
         loadingFriends = true
         defer { loadingFriends = false }
         socialError = false
         do {
-            friends = try await client.friends()
-            let ids = Set(friends.map(\.id))
-            activity = try await client.presence().filter { ids.contains($0.user_id) }
-            incoming = try await client.requests()
-            inbox = try await client.inbox()
+            let result = try await client.community(owner: owner)
+            guard revision == socialRevision, socialAvailable else { return }
+            socialRevision += 1
+            unreadCount = nil
+            social = result
         } catch { if !Task.isCancelled { socialError = true } }
+    }
+    func searchPeople(_ term: String) async throws -> [PersonResult] {
+        let query = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard socialAvailable, query.count >= 2 else { return [] }
+        #if targetEnvironment(simulator)
+        if demo { return CommunityState.directory.filter { "@\($0.username ?? "")".localizedStandardContains(query) } }
+        #endif
+        return try await client.searchPeople(query, owner: owner)
+    }
+    func friendship(_ action: FriendshipAction) async -> Bool {
+        guard socialAvailable, !socialBusy, action.allowed(in: social, owner: owner) else { return false }
+        socialBusy = true
+        socialRevision += 1
+        defer { socialBusy = false }
+        do {
+            let id = demo ? UUID().uuidString : try await client.friendship(action, owner: owner)
+            guard socialAvailable else { return false }
+            unreadCount = nil
+            social.apply(action, owner: owner, receipt: id)
+            return true
+        } catch {
+            message = ClientError.social.localizedDescription
+            return false
+        }
+    }
+    func sendShare(_ music: MusicShare, to recipients: Set<String>, message: String) async -> Set<String> {
+        guard socialAvailable, !sharing, !recipients.isEmpty else { return [] }
+        sharing = true
+        defer { sharing = false }
+        var sent = Set<String>()
+        for id in recipients.sorted() {
+            guard socialAvailable, !Task.isCancelled else { break }
+            guard id != owner, social.friends.contains(where: { $0.id == id }) else { continue }
+            do {
+                if !demo { try await client.share(music, to: id, message: message, owner: owner) }
+                sent.insert(id)
+            } catch { continue }
+        }
+        return sent
+    }
+    func markShared(_ item: SharedItem, saved: Bool = false) async {
+        guard socialAvailable, saved || item.read_at == nil else { return }
+        do {
+            if !demo { try await client.markShared(item, saved: saved, owner: owner) }
+            guard socialAvailable, let i = social.inbox.firstIndex(where: { $0.id == item.id }) else { return }
+            socialRevision += 1
+            unreadCount = nil
+            let now = ISO8601DateFormatter().string(from: Date())
+            social.inbox[i].read_at = now
+            if saved { social.inbox[i].saved_at = now }
+        } catch {
+            message = saved ? "La música se guardó, pero no pudimos actualizar el estado de la bandeja." :
+                              "No pudimos marcar el envío como leído."
+        }
+    }
+    func saveShared(_ item: SharedItem) {
+        guard socialAvailable, item.saved_at == nil, !item.songs.isEmpty else { return }
+        perform {
+            let tracks = try await self.materialize(item.songs)
+            if item.isPlaylist {
+                let key = "ritmiq.import.\(self.owner).\(item.id)"
+                let id = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString.lowercased()
+                if self.demo {
+                    self.update(Playlist(id: id, name: item.name, cover_url: nil, is_favorites: false,
+                        playlist_tracks: tracks.enumerated().map { .init(track_id: $0.element.id, position: $0.offset) }))
+                } else {
+                    UserDefaults.standard.set(id, forKey: key)
+                    let list = try await self.client.importPlaylist(name: item.name, id: id, tracks: tracks, owner: self.owner)
+                    self.update(list)
+                }
+                await self.markShared(item, saved: true)
+                if !self.demo, self.social.inbox.contains(where: { $0.id == item.id && $0.saved_at != nil }) {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+                return
+            }
+            await self.markShared(item, saved: true)
+        }
+    }
+    private func materialize(_ songs: [Song]) async throws -> [Song] {
+        var seen = Set<String>()
+        var tracks = [Song]()
+        var added = [Song]()
+        // Publish and cache once, including rows already confirmed if the transfer stops.
+        defer {
+            if !added.isEmpty && socialAvailable {
+                library = Library(songs: added + library.songs, playlists: library.playlists)
+                cache()
+            }
+        }
+        for song in songs where seen.insert(song.identity).inserted {
+            guard socialAvailable else { throw CancellationError() }
+            if demo {
+                guard let id = song.yt_id, let local = library.lookup[id] else { throw ClientError.social }
+                tracks.append(local)
+            } else if let saved = library.saved(song) {
+                tracks.append(saved)
+            } else {
+                let saved = try await client.save(song)
+                added.append(saved)
+                tracks.append(saved)
+            }
+        }
+        return tracks
     }
     func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !working else { return }
