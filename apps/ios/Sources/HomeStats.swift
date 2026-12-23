@@ -75,10 +75,37 @@ struct HomeStats: View {
                 }.frame(maxWidth: .infinity, minHeight: 65, alignment: .leading)
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(RQ.text.opacity(0.04), in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(RQ.text.opacity(0.06)))
+            .background { ActivityCardBackground(phase: phase) }
         }.buttonStyle(PressStyle()).accessibilityLabel("\(label), \(value) \(unit), \(detail)")
             .accessibilityIdentifier(phase == nil ? "stats.hours" : "stats.streak")
+    }
+}
+
+private struct ActivityCardBackground: View {
+    let phase: StreakStatus.Phase?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        if phase == nil || phase == .fulfilled {
+            let dark = scheme == .dark
+            let glow = phase == nil ? RQ.accent : Color(rgb: 0xff791e, light: 0xef6c12)
+            let edge = phase == nil && dark ? RQ.hover : glow
+            let origin = UnitPoint(x: 0.18, y: 0.5)
+            shape.fill(RQ.nav)
+                .shadow(color: glow.opacity(dark ? 0.17 : 0.10), radius: 8)
+                .overlay {
+                    shape.fill(RadialGradient(colors: [glow.opacity(dark ? 0.22 : 0.13), glow.opacity(0.035)],
+                                              center: origin, startRadius: 0, endRadius: 146))
+                }
+                .overlay {
+                    shape.strokeBorder(LinearGradient(colors: [edge.opacity(0.66), edge.opacity(0.28)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                }
+        } else {
+            shape.fill(RQ.text.opacity(0.04))
+                .overlay(shape.strokeBorder(RQ.text.opacity(0.06)))
+        }
     }
 }
 
