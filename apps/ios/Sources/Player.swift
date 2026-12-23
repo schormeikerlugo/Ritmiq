@@ -498,7 +498,7 @@ final class Player: ObservableObject {
         retried = retry
         resetTransition()
         let url = queue.current.flatMap { client.source($0) }
-        let remaining = (audio.currentItem?.duration.seconds ?? 0) - lyricPosition
+        let remaining = duration - lyricPosition
         let fade = min(sound.fade, remaining, (queue.current?.duration_seconds ?? 16)/2)
         let mix = playing && !prepareOnly && !retry && jam?.room == nil && personalQueue == nil &&
             currentURL?.isFileURL == true && url?.isFileURL == true && remaining.isFinite && fade > 0.08
@@ -602,7 +602,11 @@ final class Player: ObservableObject {
     private func tick() {
         promoteIfNeeded()
         guard let item = audio.currentItem else { return }
-        let length = item.duration.seconds
+        let measured = item.duration.seconds
+        let length = DashDuration.effective(measured, catalog: queue.current?.duration_seconds)
+        if measured.isFinite, measured > length, length > 0, !item.forwardPlaybackEndTime.isValid {
+            item.forwardPlaybackEndTime = CMTime(seconds: length, preferredTimescale: 44100)
+        }
         if length.isFinite && length > 0 && duration != length { duration = length }
         let waiting = playing && audio.timeControlStatus == .waitingToPlayAtSpecifiedRate
         if waiting != buffering { buffering = waiting; publish() }
@@ -614,7 +618,7 @@ final class Player: ObservableObject {
             streaks?.record(song, heard: heard, duration: duration)
         }
         if abs(Int(queue.seconds) - savedAt) >= 10 { persist() }
-        if length.isFinite { transition(remaining: length - queue.seconds) }
+        if measured.isFinite && length > 0 { transition(remaining: length - queue.seconds) }
     }
 
     var nowPlayingMetadata: [String: Any]? {

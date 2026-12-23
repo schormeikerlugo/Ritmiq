@@ -22,6 +22,7 @@
 import { open, rename, unlink } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
+import { dashDurationOffset, HEADER_BYTES } from './dash-duration.js';
 
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -78,6 +79,17 @@ export function createProgressiveAudio({ dir, firstByteTimeoutMs = 4000, onCompl
   async function run(entry, onUpstreamDead) {
     const fh = await open(entry.partPath, 'w');
     try {
+      // Do not advertise any bytes until the initialization segment is
+      // consistent. All concurrent ranges and the saved file see the same data.
+      let header = null;
+      let buffered = 0;
+      async function append(chunk) {
+        if (!chunk.length) return;
+        const { bytesWritten } = await fh.write(chunk, 0, chunk.length, entry.written);
+        if (bytesWritten !== chunk.length) throw new Error('escritura incompleta');
+        entry.written += bytesWritten;
+        entry.events.emit('progress');
+      }
       let retriedDead = false;
       while (entry.total === null || entry.written < entry.total) {
         const start = entry.written;
@@ -109,6 +121,7 @@ export function createProgressiveAudio({ dir, firstByteTimeoutMs = 4000, onCompl
             throw new Error('upstream sin tamaño total');
           }
           entry.total = total;
+          header = Buffer.alloc(Math.min(total, HEADER_BYTES));
           const ct = resp.headers.get('content-type');
           if (ct && ct.startsWith('audio/')) entry.contentType = ct;
           entry._readyResolve();
@@ -116,11 +129,19 @@ export function createProgressiveAudio({ dir, firstByteTimeoutMs = 4000, onCompl
         kick();
         for await (const chunk of resp.body) {
           kick();
-          await fh.write(chunk, 0, chunk.length, entry.written);
-          entry.written += chunk.length;
-          entry.events.emit('progress');
+          if (!header) { await append(chunk); continue; }
+          const take = Math.min(header.length - buffered, chunk.length);
+          header.set(chunk.subarray(0, take), buffered);
+          buffered += take;
+          if (buffered < header.length) continue;
+          const offset = dashDurationOffset(header, entry.total);
+          if (offset != null) header.writeUInt32BE(0, offset);
+          await append(header);
+          header = null;
+          await append(chunk.subarray(take));
         }
         stop();
+        if (header || entry.written === start) throw new Error(`incompleto ${entry.written}/${entry.total}`);
         if (resp.status === 200) break;
       }
       if (entry.written !== entry.total) {

@@ -43,6 +43,7 @@ enum LocalMusic {
         guard length > 0, let whole, whole < 0 || whole == Int64(length) else {
             throw ClientError.download
         }
+        try DashDuration.normalizeDownload(temporary)
         let audio = try AVAudioFile(forReading: temporary)
         guard audio.length > 0 else { throw ClientError.download }
         _ = try prepare(owner)
@@ -130,6 +131,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     @Published private(set) var rate = TransferRate()
     private weak var client: Client?
     private var restoring = false
+    private var migration: Task<Void, Never>?
     private var generation = UUID()
     private var scheduling: Task<Void, Never>?
     private var retries = Set<String>()
@@ -189,6 +191,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         _ = session
     }
     func activate(_ account: String, client: Client? = nil) {
+        migration?.cancel()
         if owner != account {
             self.client?.routes.onChange = nil
             tasks.values.forEach { $0.cancel() }
@@ -216,6 +219,9 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             sizes[url.deletingPathExtension().lastPathComponent] = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         files = sizes
+        if client != nil {
+            migration = Task.detached(priority: .utility) { DashDuration.migrate(directory, files: urls) }
+        }
         batch = DownloadQueue.read(account)
         batch.songs = batch.songs.filter { !contains($0) && LocalMusic.key($0) != nil }
         inspected.removeAll()

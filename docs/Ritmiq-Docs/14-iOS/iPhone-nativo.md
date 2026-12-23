@@ -89,6 +89,10 @@ Entre archivos locales, el fundido de 0,5 a 8 segundos usa dos reproductores y s
 
 ## Descargas
 
+Desde 1.12.1, `DashDuration.swift` corrige el doble cómputo de tiempo de ciertos archivos M4A fragmentados. Al abrir la biblioteca, revisa las descargas por cuenta en una tarea de baja prioridad. Verifica la estructura, el índice de segmentos y la longitud de audio de la copia antes de intercambiarla de forma atómica. El comprobante `dash-duration-v1.json` guarda solo los recuentos y evita repetir un recorrido completado. Las descargas nuevas se comprueban antes de guardarlas.
+
+Si una fuente antigua todavía declara casi el doble de lo que figura en la biblioteca, el reproductor ajusta la duración y `forwardPlaybackEndTime` para que el progreso, el bloqueo y las transiciones respeten el final de la pista. La tolerancia al comparar la mitad del tiempo con el catálogo es el menor valor entre 1,5 segundos y el 5 %. Véase [[Cache-y-Rendimiento]] para la corrección en el servidor.
+
 Al pedir una playlist se descartan los archivos locales y las tareas duplicadas por `yt_id`. La cola espera la selección de ruta y consulta `/shared-cache/check` por lotes de hasta 100 identificadores. El índice es orientativo: `/download` verifica la presencia efectiva del archivo. Se atiende primero la prioridad manual y luego la caché en orden de la lista. Se limitan las preparaciones simultáneas a dos y el total de tareas nuevas a seis por LAN, cuatro por HTTPS, dos por datos y una o dos en bajo consumo. Son límites superiores; iOS y el servidor pueden reducir el paralelismo.
 
 **Biblioteca → Descargados** muestra el progreso por canción, la velocidad medida y una estimación a partir de tamaños conocidos que puede cambiar mientras se prepara el audio. La pausa suspende las transferencias. La cola pendiente se guarda en `downloads.json` junto al catálogo de la cuenta, sin autorizaciones ni URLs de descarga. Se usa una sesión efímera con la app abierta y una de fondo al salir. Si se agota el tiempo concedido por iOS o cambia la ruta, una pista parcial puede reiniciarse. Los archivos terminados se conservan.
@@ -206,6 +210,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-23: versión 1.12.1, corrección del tiempo duplicado de M4A DASH en el servidor y en descargas locales.
 - 2026-12-23: versión 1.12.0, conexión doméstica directa y descargas con prioridad por caché, pausa y estimación de tiempo.
 - 2026-12-23: versión 1.11.0, Ajustes nativos, perfil, servidores, almacenamiento, diagnóstico, períodos de actividad, ecualización, normalización y transiciones locales.
 - 2026-12-23: versión 1.10.0, orden manual sincronizado, cabeceras translúcidas y navegación desde el borde.

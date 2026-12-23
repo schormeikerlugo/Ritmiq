@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { Bonjour } from 'bonjour-service';
 import { dataSubdir } from './host.js';
 import { getStreamUrl, getMetadata, search, downloadAudio, isNativeM4aUrl } from '@ritmiq/yt/ytdlp';
+import { normalizeDashFile } from './dash-duration.js';
 import { translateYtdlpError } from '@ritmiq/yt';
 import { resolveStreamUrlInnertube } from '@ritmiq/yt/innertube';
 import {
@@ -842,6 +843,7 @@ export async function startLanServer({
         format: 'm4a',
       });
       const finalPath = `${outBase}.m4a`;
+      await normalizeDashFile(finalPath);
       let size = 0;
       try { size = statSync(finalPath).size; } catch {}
       registerSharedAudio(db, {

@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-23
 archivo: packages/server-core/src/lan-server.js
 tags:
   [
@@ -23,6 +23,14 @@ tags:
 > Cómo el servidor minimiza el tiempo de respuesta (buscar → sonar) sacando
 > `yt-dlp` del camino crítico mediante caché y prewarm. Meta: bajar de ~8s a
 > <1-2s en el caso común.
+
+## Duración de M4A fragmentado en Apple
+
+En algunos archivos DASH, AVFoundation suma la duración de la pista de inicialización vacía y la de los fragmentos. `dash-duration.js` verifica una única pista de audio con tabla temporal vacía, índice `sidx` completo y coincidencia exacta de escala, duración y tamaño. Solo entonces pone a cero los cuatro bytes de `mdhd.duration`. Conserva la duración de la película, cada paquete AAC, los tamaños registrados y los rangos HTTP.
+
+`progressive-audio.js` reúne hasta 16 KiB antes de publicar los primeros bytes para que todas las lecturas vean la misma cabecera. `downloadSharedAudio` aplica la corrección al archivo terminado antes de registrarlo. La operación se puede repetir sin alterar archivos ya reparados.
+
+Para mantenimiento, `node packages/server-core/src/repair-dash.mjs /data/shared-audio` recibe por entrada estándar un arreglo JSON de identificadores seleccionados. Por defecto solo cuenta los archivos elegibles. Añadir `--apply /data/respaldo-nuevo` crea un directorio de respaldo en el mismo volumen, guarda los originales mediante enlaces físicos, comprueba las copias y sustituye cada archivo con un cambio de nombre atómico. Para revertir, restaurar los originales del respaldo en sus rutas correspondientes.
 
 ## Diagnóstico (medido en el servidor)
 
