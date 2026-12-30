@@ -3,7 +3,7 @@ tipo: guia
 capa: cliente
 plataforma: iOS
 estado: en-desarrollo
-ultima-revision: 2026-12-23
+ultima-revision: 2026-12-30
 archivo: apps/ios/project.yml
 tags: [ios, swiftui, rust, avplayer]
 ---
@@ -22,6 +22,18 @@ open Ritmiq.xcodeproj
 ```
 
 El proyecto generado requiere iOS 17 y se dirige al iPhone. El script compila para simulador y dispositivo. Repetir tras editar Rust, `project.yml` o configuración. Elegir el equipo de firma en Xcode o definir `RITMIQ_TEAM` antes de generar el proyecto. La aplicación `org.ritmiq.ios` y la extensión WidgetKit `org.ritmiq.ios.jam` requieren perfiles de desarrollo independientes del mismo equipo.
+
+### Renovación de la instalación personal
+
+`apps/ios/renew.py` se ejecuta en la sesión gráfica de la Mac mediante el LaunchAgent `org.ritmiq.ios.renovar`. Comprueba la vigencia al iniciar sesión y cada seis horas. El plazo se calcula a partir del primero de los dos perfiles que caduque. Al quedar cuatro días o menos, comprueba el dispositivo, la instalación y la huella del proyecto antes de compilar en Release. Solo instala si los dos perfiles tienen más de cuatro días de vigencia y se amplía la fecha límite. Para evitar interrumpir la reproducción, aplaza la instalación si Ritmiq tiene un proceso activo o el iPhone necesita desbloquearse. Los intentos pendientes generan un aviso en la Mac.
+
+La carpeta privada `~/Library/Application Support/RitmiqFirma/` contiene la copia de `ios/` con el proyecto generado, los recursos y las bibliotecas, `estado.json` y `renew.py`. El agente comparte el bloqueo de firma con Kepler, recupera el estado original del llavero y solo aparta temporalmente los perfiles registrados de Ritmiq para solicitar otros a Xcode. Las cuentas se gestionan desde Xcode; el registro del agente no contiene contraseñas. Diagnóstico en `~/Library/Logs/RitmiqFirma.log`.
+
+En cada despliegue manual, actualizar la copia de `ios/` y ejecutar `renew.py --register <ruta-a-Ritmiq.app> --udid <UDID> --team <equipo> --keychain <ruta-llavero> --unlock-file <ruta-privada>` con el binario instalado y el teléfono conectado. El registro escribe el plist. En el primer alta cargarlo con `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/org.ritmiq.ios.renovar.plist`. Un cambio de versión o ruta instalada exige volver a registrar para evitar sobrescribir un despliegue reciente. `--connection` comprueba el transporte y `--test` compila y valida la firma disponible sin instalar. Esta última comprobación puede reutilizar perfiles locales. Las pruebas aisladas se ejecutan con `python3 -B apps/ios/Checks/test_renew.py`.
+
+El 30 de diciembre de 2026, Matrix 1 respondió a Tailscale con datos móviles, pero CoreDevice indicó `unavailable` y no reconoció la IP ni el nombre DNS de la VPN. Al volver al Wi-Fi de casa, CoreDevice recuperó `localNetwork`. La instalación requiere que Xcode detecte el teléfono por red local o USB.
+
+La comprobación con perfiles disponibles pasó con una compilación limpia de la app y de Jam. La compilación incremental podía conservar la firma anterior de la extensión al cambiar `embedded.mobileprovision`. Al solicitar perfiles sin caché, `xcodebuild -allowProvisioningUpdates` informó `No Accounts` incluso en la sesión gráfica. La instalación actual sigue vigente, pero la emisión desatendida de nuevos perfiles queda pendiente de validar. Revisar **Xcode → Settings → Apple Accounts** tras reiniciar Xcode. No restablecer llaveros ni revocar certificados para corregir este aviso.
 
 `resources.py` usa `packages/ui/src/assets/logotipo.png`, `Spotify.svg` y `lucide.json` para generar los recursos de Xcode y la licencia de Lucide. Para renovar los iconos ejecutar `node export-icons.mjs` desde `apps/ios` con las dependencias de `packages/ui` instaladas, guardar el JSON y el SVG en Git y repetir la preparación. El SVG de Spotify conserva el trazado y color originales de `SpotifyIcon.jsx`. El binario usa imágenes vectoriales, sin dependencias de JavaScript en ejecución.
 
@@ -210,6 +222,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-30: renovación de firma para la app y Jam, comprobación del transporte y prueba remota con Tailscale.
 - 2026-12-23: versión 1.12.1, corrección del tiempo duplicado de M4A DASH en el servidor y en descargas locales.
 - 2026-12-23: versión 1.12.0, conexión doméstica directa y descargas con prioridad por caché, pausa y estimación de tiempo.
 - 2026-12-23: versión 1.11.0, Ajustes nativos, perfil, servidores, almacenamiento, diagnóstico, períodos de actividad, ecualización, normalización y transiciones locales.
