@@ -42,7 +42,9 @@ def run(*args, timeout=60):
     if result.returncode:
         details = result.stderr + result.stdout
         if any(s in details for s in (b"No Accounts", b"Unable to log in", b"Xcode-Token")):
-            raise Pending("Revisa la sesión en Xcode → Settings → Accounts.")
+            raise Pending("Revisa la sesión en Xcode → Settings → Apple Accounts.")
+        if b"Your team has no devices" in details or b"Unable to find a device matching" in details:
+            raise Pending("Comprueba que Xcode reconoce el iPhone registrado como destino de firma.")
         if b"No profiles for" in details:
             raise Pending("Xcode no consiguió los perfiles de Ritmiq. Comprueba Signing & Capabilities.")
         if args[0] == "xcrun":
@@ -176,9 +178,11 @@ def build(state, refresh=False):
             # A cached extension signature can still seal yesterday's profile
             # even after Xcode copies the new embedded.mobileprovision.
             run("xcodebuild", "-quiet", "-project", PROJECT / "Ritmiq.xcodeproj",
-                "-scheme", "Ritmiq", "-configuration", "Release", "-destination", "generic/platform=iOS",
+                "-scheme", "Ritmiq", "-configuration", "Release",
+                "-destination", "platform=iOS,id=" + state["udid"], "-destination-timeout", "40",
                 "-derivedDataPath", ROOT / "build", "-disableAutomaticPackageResolution",
-                "-allowProvisioningUpdates", "DEVELOPMENT_TEAM=" + state["team"],
+                "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration",
+                "DEVELOPMENT_TEAM=" + state["team"],
                 "OTHER_CODE_SIGN_FLAGS=--keychain=" + str(keychain), "clean", "build", timeout=900)
     finally:
         restore_profiles()
@@ -218,7 +222,9 @@ def renew(state, test=False):
     if test:
         return f"Prueba sin instalar ({transport}): app y Jam firmadas hasta " + stamp(expiry(profiles))
     if expiry(profiles) <= max(current, time.time() + WINDOW):
-        profiles = build(state, refresh=True)
+        # A previous build can leave an intermediate profile in Xcode's cache
+        # even when installation was postponed. Refresh what Xcode just used.
+        profiles = build(dict(state, profiles=profiles), refresh=True)
     require(expiry(profiles) > max(current, time.time() + WINDOW),
             "Apple aún no amplió la vigencia de ambos perfiles.")
     check_device(state, idle=True)

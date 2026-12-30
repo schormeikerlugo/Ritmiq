@@ -1,3 +1,4 @@
+import contextlib
 import json
 from pathlib import Path
 import sys
@@ -46,6 +47,28 @@ class RenewalTests(unittest.TestCase):
             self.assertIn("sin instalar", renew.renew(self.state, test=True))
             device.assert_not_called()
             self.assertFalse(renew.STATE.exists())
+
+    def test_build_uses_registered_device_for_provisioning(self):
+        self.state.update(udid="paired-phone", team="team", fingerprint="same")
+        with patch("renew.fingerprint", return_value="same"), \
+                patch("renew.unlocked", return_value=contextlib.nullcontext("keychain")), \
+                patch("renew.run") as run, patch("renew.inspect", return_value=self.state["profiles"]):
+            renew.build(self.state)
+        args = run.call_args.args
+        self.assertEqual(args[args.index("-destination") + 1], "platform=iOS,id=paired-phone")
+        self.assertIn("-allowProvisioningUpdates", args)
+        self.assertIn("-allowProvisioningDeviceRegistration", args)
+        self.assertEqual(args[-2:], ("clean", "build"))
+
+    def test_refresh_uses_current_build_without_changing_installation_record(self):
+        cached = self.profiles(self.due + 500, self.due)
+        previous = self.state["profiles"]
+        with patch("renew.check_device"), patch("renew.build", side_effect=[cached, cached]) as build:
+            with self.assertRaises(renew.Pending):
+                renew.renew(self.state)
+        self.assertEqual(build.call_args.args[0]["profiles"], cached)
+        self.assertTrue(build.call_args.kwargs["refresh"])
+        self.assertEqual(self.state["profiles"], previous)
 
     def test_unreachable_phone_keeps_old_registration(self):
         renew.STATE.write_bytes(b"registered")
