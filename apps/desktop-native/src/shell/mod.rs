@@ -1,4 +1,5 @@
 //! GTK shell. A window owns its controller and all callbacks hold weak references.
+mod access;
 mod account;
 mod art;
 mod catalog;
@@ -46,6 +47,10 @@ pub struct Shell {
     sound: local::Sound,
     mpris: RefCell<Option<mpris::Server>>,
     pub root: gtk::Overlay,
+    frame: gtk::Box,
+    modal: gtk::Overlay,
+    modal_body: gtk::ScrolledWindow,
+    account_slot: gtk::Box,
     pub search: gtk::Entry,
     pub sidebar: gtk::ScrolledWindow,
     pub bar: gtk::Box,
@@ -72,6 +77,7 @@ pub struct Shell {
     unmuted: Cell<i32>,
     covers: [std::cell::OnceCell<gtk::Svg>; 32],
     song_rows: RefCell<Vec<(usize, gtk::Box)>>,
+    playlist_play: glib::WeakRef<gtk::Button>,
     song_ids: RefCell<Vec<usize>>,
     lyrics: RefCell<Vec<gtk::Button>>,
 }
@@ -187,6 +193,8 @@ impl Shell {
         let spacer = row(0);
         spacer.set_hexpand(true);
         bar.append(&spacer);
+        let account_slot = row(0);
+        bar.append(&account_slot);
         middle.append(&bar);
         let main = scroll("main");
         middle.append(&main);
@@ -202,6 +210,24 @@ impl Shell {
         let footer = row(0);
         footer.add_css_class("player");
         frame.append(&footer);
+        let modal = gtk::Overlay::builder()
+            .visible(false)
+            .css_classes(["veil"])
+            .build();
+        let backdrop = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        modal.set_child(Some(&backdrop));
+        let modal_body = gtk::ScrolledWindow::builder()
+            .halign(Align::Center)
+            .valign(Align::Center)
+            .hscrollbar_policy(PolicyType::Never)
+            .vscrollbar_policy(PolicyType::Automatic)
+            .propagate_natural_height(true)
+            .max_content_height(610)
+            .css_classes(["modal-body"])
+            .accessible_role(gtk::AccessibleRole::Dialog)
+            .build();
+        modal.add_overlay(&modal_body);
+        root.add_overlay(&modal);
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         root.add_controller(keys.clone());
@@ -216,6 +242,10 @@ impl Shell {
             sound,
             mpris: RefCell::default(),
             root,
+            frame,
+            modal,
+            modal_body,
+            account_slot,
             search,
             sidebar,
             bar,
@@ -245,15 +275,23 @@ impl Shell {
             volume: Cell::new(75),
             unmuted: Cell::new(75),
             song_rows: RefCell::default(),
+            playlist_play: Default::default(),
             song_ids: RefCell::default(),
             lyrics: RefCell::default(),
             covers: Default::default(),
         });
-        if demo {
-            shell.account();
-        } else {
+        if !demo {
             shell.file_controls();
         }
+        shell.account();
+        let outside = gtk::GestureClick::new();
+        let weak = Rc::downgrade(&shell);
+        outside.connect_released(move |_, _, _, _| {
+            if let Some(s) = weak.upgrade() {
+                s.back();
+            }
+        });
+        backdrop.add_controller(outside);
         shell.events(&sizing, &hint);
         shell.reflow(1280, 840, true);
         shell
@@ -310,6 +348,12 @@ impl Shell {
             return self.cover(art, size).upcast();
         }
         if index != FAVORITES
+            && let Some(url) = self.catalog.borrow().playlist_cover(index)
+            && let Some(image) = self.stored_picture(url, "playlist-covers", size)
+        {
+            return image.upcast();
+        }
+        if index != FAVORITES
             && self.connected()
             && let Some(&id) = self.catalog.borrow().tracks(index).first()
         {
@@ -331,8 +375,14 @@ impl Shell {
     }
 
     fn account(self: &Rc<Self>) {
-        let avatar = self.cover(21, 36);
-        avatar.add_css_class("avatar");
+        clear(&self.account_slot);
+        if !self.demo && !self.connected() {
+            let account = ui::icon_button(Icon::User, "Cuenta y sincronización");
+            self.link(&account, View::Account);
+            self.account_slot.append(&account);
+            return;
+        }
+        let avatar = self.avatar(36);
         let profile = gtk::Overlay::new();
         profile.set_child(Some(&avatar));
         let dot = row(0);
@@ -342,19 +392,49 @@ impl Shell {
         profile.add_overlay(&dot);
         let menu = gtk::MenuButton::builder()
             .child(&profile)
+            .css_classes(["account-menu"])
             .tooltip_text("Cuenta")
             .build();
         menu.update_property(&[Property::Label("Cuenta")]);
         let popup = gtk::Popover::new();
         let choices = column(4);
-        choices.append(&label("Alex Ríos", "track-title"));
-        choices.append(&label("Perfil de muestra · sin audio", "secondary"));
-        for (caption, view) in [
-            ("Mi perfil", View::Profile),
-            ("Ajustes", View::Settings),
-            ("Atajos de teclado", View::Help),
+        choices.set_width_request(232);
+        let display = self.display_name();
+        let handle = self
+            .social
+            .profile
+            .borrow()
+            .as_ref()
+            .map(|p| p.handle())
+            .unwrap_or_default();
+        choices.append(&text(&display, "track-title"));
+        choices.append(&text(
+            if self.demo {
+                "Perfil de muestra · sin audio"
+            } else {
+                &handle
+            },
+            "secondary",
+        ));
+        choices.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        for (caption, view, icon) in [
+            ("Mi perfil", View::Profile, Icon::User),
+            ("Tu actividad", View::Stats, Icon::TrendingUp),
+            ("Cuenta y sincronización", View::Account, Icon::Cloud),
+            ("Ajustes", View::Settings, Icon::Settings),
+            ("Atajos de teclado", View::Help, Icon::Info),
         ] {
-            let button = ui::button(caption, None, ui::Variant::Ghost, ui::Size::Small);
+            if self.demo && view == View::Account {
+                continue;
+            }
+            let line = row(10);
+            line.append(&icon.image(16));
+            line.append(&text(caption, "nav-label"));
+            let button = gtk::Button::builder()
+                .child(&line)
+                .css_classes(["option"])
+                .build();
+            name(&button, caption);
             button.connect_clicked(glib::clone!(
                 #[weak]
                 popup,
@@ -365,10 +445,21 @@ impl Shell {
         }
         popup.set_child(Some(&choices));
         menu.set_popover(Some(&popup));
-        self.bar.append(&menu);
+        self.account_slot.append(&menu);
     }
 
     fn events(self: &Rc<Self>, sizing: &gtk::DrawingArea, hint: &gtk::Label) {
+        self.root.connect_map(|root| {
+            if root
+                .native()
+                .and_then(|n| n.renderer())
+                .is_some_and(|r| r.is::<gtk::gsk::CairoRenderer>())
+            {
+                root.add_css_class("software");
+            } else {
+                root.remove_css_class("software");
+            }
+        });
         let weak = Rc::downgrade(self);
         sizing.connect_resize(move |_, w, h| {
             let weak = weak.clone();
@@ -434,6 +525,15 @@ impl Shell {
     fn shortcut(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> bool {
         use gdk::Key;
         let focus = self.root.root().and_then(|r| r.focus());
+        if self.modal.is_visible() {
+            if key == Key::Escape
+                || (key == Key::Left && state.contains(gdk::ModifierType::ALT_MASK))
+            {
+                self.back();
+                return true;
+            }
+            return false;
+        }
         if focus
             .as_ref()
             .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
@@ -452,7 +552,7 @@ impl Shell {
                 self.select_all();
                 return true;
             }
-            if key != Key::k {
+            if key != Key::k || self.root.has_css_class("access") {
                 return false;
             }
             self.search.grab_focus();
@@ -482,13 +582,15 @@ impl Shell {
             }
             return true;
         }
-        if focus.as_ref().is_some_and(|f| {
-            f.is::<gtk::Text>()
-                || f.is::<gtk::Scale>()
-                || f.is::<gtk::CheckButton>()
-                || f.is::<gtk::DropDown>()
-                || f.ancestor(gtk::DropDown::static_type()).is_some()
-        }) {
+        if self.root.has_css_class("access")
+            || focus.as_ref().is_some_and(|f| {
+                f.is::<gtk::Text>()
+                    || f.is::<gtk::Scale>()
+                    || f.is::<gtk::CheckButton>()
+                    || f.is::<gtk::DropDown>()
+                    || f.ancestor(gtk::DropDown::static_type()).is_some()
+            })
+        {
             return false;
         }
         match key {
@@ -520,6 +622,7 @@ impl Shell {
         }
         drop(history);
         self.show_page();
+        self.animate_page();
     }
 
     pub fn back(self: &Rc<Self>) {
@@ -527,9 +630,27 @@ impl Shell {
         self.browser.replace(browse);
         self.view.replace(view);
         self.show_page();
+        self.animate_page();
+    }
+
+    fn animate_page(&self) {
+        if self.root.has_css_class("motion")
+            && !self.root.has_css_class("access")
+            && !self.modal.is_visible()
+            && let Some(viewport) = self.main.child()
+        {
+            viewport.add_css_class("page-enter");
+            let weak = viewport.downgrade();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                if let Some(view) = weak.upgrade() {
+                    view.remove_css_class("page-enter");
+                }
+            });
+        }
     }
 
     fn show_page(self: &Rc<Self>) {
+        self.access_layout();
         let stale = matches!(*self.view.borrow(),View::Playlist(id)|View::EditList(Some(id),_)|View::AddSongs(id) if !self.catalog.borrow().lists.contains_key(&id));
         if stale {
             self.view.replace(View::Library);
@@ -546,7 +667,9 @@ impl Shell {
             self.search.set_text(query);
         }
         self.updating.set(false);
-        self.navigation();
+        if !self.dialog_view() {
+            self.navigation();
+        }
         self.page(true);
     }
 
@@ -562,6 +685,9 @@ impl Shell {
 
     fn reflow(self: &Rc<Self>, width: i32, height: i32, first: bool) {
         let (old_w, _) = self.dimensions.replace((width, height));
+        self.resize_access(width);
+        self.modal_body
+            .set_max_content_height((height - 64).clamp(340, 720));
         let next = self.panels.borrow().layout(width, height);
         let prev = self.layout.replace(next);
         self.sidebar.set_width_request(next.sidebar);
@@ -638,12 +764,21 @@ impl Shell {
             if list {
                 button.add_css_class("list-link");
             }
-            if *self.view.borrow() == view {
+            if *self.view.borrow() == view
+                || view == View::Friends
+                    && matches!(
+                        *self.view.borrow(),
+                        View::Jam | View::ShareList(_) | View::ShareTrack(_)
+                    )
+            {
                 button.add_css_class("selected");
             }
             name(&button, title);
             if let View::Playlist(id) = view {
                 self.attach_list_drag(&button, id);
+                if !rail && !self.catalog.borrow().tracks(id).is_empty() {
+                    self.quick_play(&line, id, "side-play");
+                }
             }
             self.link(&button, view);
             content.append(&button);

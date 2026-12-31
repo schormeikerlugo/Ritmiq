@@ -713,7 +713,8 @@ impl Shell {
     }
     pub(super) fn jam_page(self: &Rc<Self>, page: &gtk::Box) {
         page.set_spacing(12);
-        page.append(&heading("Jam", 1));
+        page.append(&heading("Jam", 2));
+        page.add_css_class("jam-dialog");
         if !self.connected() {
             self.account_page(page);
             return;
@@ -723,6 +724,10 @@ impl Shell {
         }
         let state = self.jam.active.borrow();
         let Some(a) = state.as_ref() else {
+            let signal = Icon::Radio.image(30);
+            signal.add_css_class("jam-signal");
+            signal.set_halign(Align::Center);
+            page.append(&signal);
             note(
                 page,
                 "Escucha con amigos o controla la reproducción de tu TV. En una Jam sincronizada solo se reproducen canciones de tu biblioteca.",
@@ -733,10 +738,10 @@ impl Shell {
                 ui::Variant::Primary,
                 ui::Size::Medium,
             );
-            create.set_halign(Align::Start);
+            create.set_halign(Align::Fill);
             self.click(&create, |s| s.join_jam(None, None));
             page.append(&create);
-            page.append(&heading("Unirse a una Jam", 2));
+            page.append(&label("Unirse a una Jam", "setting-name"));
             let line = row(8);
             let entry = field(&line, "Código o enlace de la Jam", "", 80);
             let join = button("Unirme", Icon::Headphones);
@@ -748,7 +753,7 @@ impl Shell {
             self.click(&join, move |s| s.join_jam(Some(entry.text().into()), None));
             line.append(&join);
             page.append(&line);
-            page.append(&heading("Control de TV", 2));
+            page.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
             let tv = button("Buscar mis televisores", Icon::Tv);
             tv.set_halign(Align::Start);
             self.click(&tv, |s| {

@@ -224,6 +224,8 @@ impl Shell {
         line.add_css_class("queue-item");
         if i == current {
             line.add_css_class("current");
+        } else if i < current {
+            line.add_css_class("past");
         }
         let song = gtk::Button::builder()
             .child(&self.track(id, 36))
@@ -300,12 +302,16 @@ impl Shell {
                 .overflow(gtk::Overflow::Hidden)
                 .css_classes(["artist-cover"])
                 .build();
-            let image = gtk::Picture::builder()
-                .paintable(self.artwork(23))
-                .content_fit(gtk::ContentFit::Cover)
-                .build();
+            let image = self.artist_picture(if self.demo { 0 } else { id });
             hero.add_overlay(&image);
-            if self.demo {
+            if self.demo || catalog.cloud.tracks.contains_key(&id) {
+                if !self.demo {
+                    hero.add_css_class("artist-gradient");
+                    let fallback = self.cloud_cover(id, 170);
+                    fallback.set_halign(Align::Center);
+                    fallback.set_valign(Align::Center);
+                    hero.set_child(Some(&fallback));
+                }
                 list.append(&hero);
             }
             let artist = gtk::Button::builder()

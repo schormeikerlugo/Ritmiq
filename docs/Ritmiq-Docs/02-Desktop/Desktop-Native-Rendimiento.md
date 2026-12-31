@@ -77,4 +77,6 @@ Antes de reemplazar Electron hay que verificar GPU y audio físicos, cuentas rea
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. La revisión de interfaz posterior sustituye el acceso anterior, mantiene las pruebas de rendimiento históricas y acota la actividad de las partículas.
+
 - 2026-12-31 — 2.0.0-alpha.8. Comparación aislada, preparación de GStreamer bajo demanda, optimización de redibujado y listas virtualizadas.

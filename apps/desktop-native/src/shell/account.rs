@@ -15,12 +15,110 @@ pub(super) struct Cloud {
     pub store: RefCell<Option<Store>>,
     pub session: RefCell<Option<Session>>,
     pub epoch: Cell<u64>,
-    busy: Cell<bool>,
-    status: RefCell<String>,
+    pub busy: Cell<bool>,
+    pub status: RefCell<String>,
+    pub access: access::Access,
     pub transfers: transfers::Transfers,
 }
 
 impl Shell {
+    pub(super) fn display_name(&self) -> String {
+        if self.demo {
+            return "Alex Ríos".into();
+        }
+        if let Some(person) = self.social.profile.borrow().as_ref() {
+            return person.name().to_owned();
+        }
+        self.cloud
+            .session
+            .borrow()
+            .as_ref()
+            .and_then(|s| s.email.split('@').next())
+            .unwrap_or_default()
+            .into()
+    }
+
+    pub(super) fn stored_picture(
+        &self,
+        url: &str,
+        bucket: &'static str,
+        size: i32,
+    ) -> Option<gtk::Image> {
+        let session = self.cloud.session.borrow().clone()?;
+        let url = art::storage(env!("VITE_SUPABASE_URL"), url, bucket)?;
+        let image = if bucket == "avatars" {
+            Icon::User
+        } else {
+            Icon::Music
+        }
+        .image(size / 2);
+        image.set_size_request(size, size);
+        image.set_halign(Align::Center);
+        image.set_valign(Align::Center);
+        image.set_overflow(gtk::Overflow::Hidden);
+        image.add_css_class("cover");
+        let art = Rc::downgrade(&self.cloud.art.borrow());
+        let http = session.api.http.clone();
+        image.connect_map(move |img| {
+            if let Some(art) = art.upgrade() {
+                art.bind_storage(&http, &url, bucket, img)
+            }
+        });
+        image.connect_paintable_notify(move |img| img.set_pixel_size(size));
+        Some(image)
+    }
+
+    pub(super) fn avatar(&self, size: i32) -> gtk::Widget {
+        let image = if self.demo {
+            Some(self.cover(21, size))
+        } else {
+            self.social
+                .profile
+                .borrow()
+                .as_ref()
+                .and_then(|p| p.avatar_url.as_deref())
+                .and_then(|url| self.stored_picture(url, "avatars", size))
+        };
+        if let Some(img) = image {
+            img.add_css_class("avatar");
+            return img.upcast();
+        }
+        let initial = self
+            .display_name()
+            .chars()
+            .next()
+            .unwrap_or('R')
+            .to_uppercase()
+            .to_string();
+        let letter = label(&initial, "initial");
+        letter.set_xalign(0.5);
+        letter.set_valign(Align::Center);
+        letter.set_size_request(size, size);
+        letter.upcast()
+    }
+
+    fn load_identity(self: &Rc<Self>) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        glib::spawn_future_local(async move {
+            let Ok(Ok(person)) = gio::spawn_blocking(move || api.profile()).await else {
+                return;
+            };
+            if let Some(s) = weak.upgrade()
+                && s.cloud.epoch.get() == epoch
+                && s.social.profile.borrow().is_none()
+            {
+                s.social.profile.replace(Some(person));
+                s.account();
+                if matches!(*s.view.borrow(), View::Home) {
+                    s.page(false);
+                }
+            }
+        });
+    }
     pub(super) fn save_appearance(&self) {
         let theme = match self.theme.get() {
             Theme::Light => "light",
@@ -48,6 +146,8 @@ impl Shell {
         image.set_valign(Align::Center);
         image.set_overflow(gtk::Overflow::Hidden);
         image.add_css_class("cover");
+        image.add_css_class("remote-art");
+        image.add_css_class(&format!("tint-{}", id % 5));
         if let Some(session) = self.cloud.session.borrow().as_ref()
             && (!cfg!(test) || session.realtime_url().is_ok())
             && let Some(yt) = self
@@ -191,9 +291,11 @@ impl Shell {
         self.cancel_transfers();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
         self.social.reset();
+        self.cloud.access.reset();
         self.stats.reset();
         self.cloud.art.take();
         self.cloud.session.replace(session);
+        self.account();
         self.catalog.replace(catalog);
         self.history.borrow_mut().clear();
         self.browser.take();
@@ -215,6 +317,7 @@ impl Shell {
             return;
         }
         gio::spawn_blocking(crate::audio::init);
+        self.load_identity();
         if !paths.is_empty() {
             self.open_files(paths);
         }
@@ -236,7 +339,7 @@ impl Shell {
             gio::spawn_blocking(move || session.logout());
         }
     }
-    fn login(self: &Rc<Self>, email: String, password: String, remember: bool) {
+    pub(super) fn login(self: &Rc<Self>, email: String, password: String, remember: bool) {
         if self.cloud.busy.replace(true) {
             return;
         }
@@ -316,7 +419,6 @@ impl Shell {
                     );
                 }
                 let conflicts = c.merge(snapshot, discard)?;
-                s.cloud.art.take();
                 let message = if conflicts > 0 {
                     format!(
                         "{conflicts} playlists cambiaron en ambos equipos. Conservamos tu versión local."
@@ -341,7 +443,11 @@ impl Shell {
             }
             let msg = result.unwrap_or_else(|e| e);
             s.cloud.status.replace(msg.clone());
-            s.notify(&msg);
+            if !matches!(*s.view.borrow(), View::Home)
+                || !msg.starts_with("Sincronización completada")
+            {
+                s.notify(&msg);
+            }
             if !matches!(
                 *s.view.borrow(),
                 View::EditList(..)
@@ -434,98 +540,53 @@ impl Shell {
             self.click(&logout, |s| s.leave());
             form.append(&logout);
         } else {
-            form.append(&heading("Bienvenido de vuelta", 2));
-            let subtitle = label(
-                "Conecta tu cuenta para sincronizar tu biblioteca y reutilizar las descargas de este equipo.",
-                "secondary",
-            );
-            subtitle.set_wrap(true);
-            subtitle.set_max_width_chars(40);
-            form.append(&subtitle);
-            form.append(&message);
-            let email = gtk::Entry::builder()
-                .placeholder_text("Correo electrónico")
-                .input_purpose(gtk::InputPurpose::Email)
-                .build();
-            let pass = gtk::PasswordEntry::builder()
-                .placeholder_text("Contraseña")
-                .show_peek_icon(true)
-                .build();
-            email.update_property(&[Property::Label("Correo electrónico")]);
-            pass.update_property(&[Property::Label("Contraseña")]);
-            let remember = gtk::CheckButton::with_label("Recordarme en el llavero de Linux");
-            let enter = ui::button(
-                "Iniciar sesión",
-                Some(Icon::LogIn),
-                Variant::Primary,
-                Size::Large,
-            );
-            enter.set_sensitive(!busy && self.cloud.store.borrow().is_some());
-            for entry in [
-                email.upcast_ref::<gtk::Widget>(),
-                pass.upcast_ref(),
-                remember.upcast_ref(),
-            ] {
-                entry.set_sensitive(!busy);
-                form.append(entry);
-            }
-            email.connect_activate(glib::clone!(
-                #[weak]
-                pass,
-                move |_| {
-                    pass.grab_focus();
-                }
-            ));
-            pass.connect_activate(glib::clone!(
-                #[weak]
-                enter,
-                move |_| if enter.is_sensitive() {
-                    enter.emit_clicked()
-                }
-            ));
-            self.click(&enter, move |s| {
-                let user = email.text().trim().to_string();
-                if !user.contains('@') || pass.text().is_empty() {
-                    s.notify("Escribe tu correo y contraseña.");
-                    return;
-                }
-                let password = pass.text().to_string();
-                pass.set_text("");
-                s.login(user, password, remember.is_active());
-            });
-            form.append(&enter);
-            let guest = ui::button(
-                "Usar archivos locales",
-                Some(Icon::FolderPlus),
-                Variant::Subtle,
-                Size::Medium,
-            );
-            guest.set_sensitive(!busy);
-            self.link(&guest, View::Home);
-            form.append(&guest);
+            self.login_page(page, busy, &status);
+            return;
         }
         page.append(&form);
     }
 
     pub(super) fn cloud_home(self: &Rc<Self>, page: &gtk::Box, ids: Vec<usize>) {
-        page.append(&heading("Tu música", 1));
-        let cat = self.catalog.borrow();
-        page.append(&label(
-            &format!(
-                "{} canciones · {} playlists · {} descargadas",
-                ids.len(),
-                cat.lists.len(),
-                cat.downloaded.len()
-            ),
-            "secondary",
-        ));
-        let status = text(&self.cloud.status.borrow(), "secondary");
-        page.append(&status);
-        self.account_metrics(page);
+        self.greeting(page);
         self.tiles(page, true);
-        if !ids.is_empty() {
-            page.append(&heading("Últimas canciones", 2));
-            self.songs(page, ids.into_iter().take(12).collect());
+        self.account_metrics(page);
+        if ids.is_empty() {
+            let status = self.cloud.status.borrow();
+            community::note(
+                page,
+                if self.cloud.busy.get() {
+                    "Sincronizando biblioteca…"
+                } else if status.is_empty() || status.starts_with("Sincronización completada") {
+                    "Tu biblioteca está vacía. Abre archivos con Ctrl+O o actualiza tu cuenta."
+                } else {
+                    &status
+                },
+            );
+            return;
+        }
+        let (resume, top) = self.home_history();
+        let saved = ids
+            .iter()
+            .copied()
+            .filter(|id| self.catalog.borrow().downloaded.contains(id))
+            .take(12)
+            .collect();
+        self.shelf(
+            page,
+            "Continúa escuchando",
+            "Retoma donde lo dejaste",
+            resume,
+        );
+        self.shelf(page, "Tus más escuchados", "Últimos 30 días", top);
+        self.shelf(
+            page,
+            "Últimas canciones",
+            "Añadidas a tu biblioteca",
+            ids.into_iter().take(12).collect(),
+        );
+        self.shelf(page, "Descargados", "Disponibles sin conexión", saved);
+        if self.cloud.busy.get() {
+            page.append(&label("Sincronizando biblioteca…", "secondary"));
         }
     }
 }
@@ -583,6 +644,7 @@ mod tests {
             .collect::<Vec<_>>();
         let lists = (0..39)
             .map(|i| List {
+                cover_url: None,
                 id: Uuid::new_v4(),
                 user_id: owner,
                 is_favorites: i == 0,

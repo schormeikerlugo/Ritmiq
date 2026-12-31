@@ -58,19 +58,19 @@
   background: #ffc75c;
   box-shadow: 0 0 6px #ffaa33;
 }
-.ritmiq.motion .month .halo { animation: hours-halo 2800ms ease-in-out infinite; }
-.ritmiq.motion .month .glyph { animation: hours-pulse 2400ms ease-in-out infinite; }
-.ritmiq.motion .fulfilled .core { animation: flame-breathe 3600ms ease-in-out infinite; }
-.ritmiq.motion .fulfilled .glyph { animation: flame-bright 1400ms ease-in-out infinite; }
-.ritmiq.motion .month .particle { animation: note-float 2700ms ease-out infinite; }
+.ritmiq.motion .month.burst .halo { animation: hours-halo 2800ms ease-in-out 2; }
+.ritmiq.motion .month.burst .glyph { animation: hours-pulse 2400ms ease-in-out 2; }
+.ritmiq.motion .fulfilled.burst .core { animation: flame-breathe 3600ms ease-in-out; }
+.ritmiq.motion .fulfilled.burst .glyph { animation: flame-bright 1400ms ease-in-out 4; }
+.ritmiq.motion .month.burst .particle { animation: note-float 2700ms ease-out; }
 .ritmiq.motion .month .p0 { --x: -14px; --y: -18px; }
-.ritmiq.motion .month .p1 { --x: 14px; --y: -12px; animation-delay: 900ms; }
-.ritmiq.motion .month .p2 { --x: -8px; --y: -22px; animation-delay: 1800ms; }
-.ritmiq.motion .fulfilled .particle { animation: warm-spark 2000ms ease-out infinite; }
+.ritmiq.motion .month.burst .p1 { --x: 14px; --y: -12px; animation-delay: 900ms; }
+.ritmiq.motion .month.burst .p2 { --x: -8px; --y: -22px; animation-delay: 1800ms; }
+.ritmiq.motion .fulfilled.burst .particle { animation: warm-spark 2000ms ease-out 2; }
 .ritmiq.motion .fulfilled .p0 { --x: -6px; }
-.ritmiq.motion .fulfilled .p1 { --x: 5px; animation-delay: 500ms; }
-.ritmiq.motion .fulfilled .p2 { --x: -2px; animation-delay: 1000ms; }
-.ritmiq.motion .fulfilled .p3 { --x: 6px; animation-delay: 1500ms; }
+.ritmiq.motion .fulfilled.burst .p1 { --x: 5px; animation-delay: 500ms; }
+.ritmiq.motion .fulfilled.burst .p2 { --x: -2px; animation-delay: 1000ms; }
+.ritmiq.motion .fulfilled.burst .p3 { --x: 6px; animation-delay: 1500ms; }
 @keyframes hours-halo {
   0%, 100% { opacity: 0.55; transform: scale(0.85); }
   50% { opacity: 1; transform: scale(1.15); }

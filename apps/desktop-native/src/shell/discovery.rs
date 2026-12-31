@@ -102,11 +102,10 @@ impl Shell {
             .overflow(gtk::Overflow::Hidden)
             .css_classes(["artist-hero"])
             .build();
-        let cover = gtk::Picture::builder()
-            .paintable(self.artwork(23 + seed))
-            .content_fit(gtk::ContentFit::Cover)
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .build();
+        let cover = self.artist_picture(seed);
+        if !self.demo {
+            hero.add_css_class("artist-gradient");
+        }
         hero.add_overlay(&cover);
         let shade = column(0);
         shade.add_css_class("artist-shade");

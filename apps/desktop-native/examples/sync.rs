@@ -56,10 +56,42 @@ fn main() -> Result<(), Box<dyn Error>> {
             theme::set(&s.root, mode);
             settle(&s.root);
             assert!(s.main.hadjustment().upper() <= s.main.hadjustment().page_size() + 1.);
-            assert!(find::<gtk::Box>(&s.main, "account-form").is_some());
+            let form = find::<gtk::Box>(&s.main, "account-form").unwrap();
+            let bounds = form.compute_bounds(&s.root).unwrap();
+            let split = if width < 1024 {
+                width * 45 / 100
+            } else {
+                width / 2
+            };
+            let center = bounds.x() + bounds.width() / 2.;
+            assert!(
+                (center - ((split + width) as f32 / 2.)).abs() <= 2.,
+                "El formulario está descentrado: {bounds:?}"
+            );
+            assert!(
+                bounds.x() >= split as f32 && bounds.x() + bounds.width() <= width as f32,
+                "{width} · {bounds:?}"
+            );
+            assert!(!s.footer.is_visible() && !s.sidebar.is_visible());
             snapshot(&s.root, out.join(format!("account-{name}-{width}.png")))?;
         }
         if width == 1280 {
+            find::<gtk::Button>(&s.main, "access-submit")
+                .unwrap()
+                .emit_clicked();
+            assert!(find::<gtk::Label>(&s.main, "access-error").is_some_and(|v| v.is_visible()));
+            for class in ["access-register", "access-forgot"] {
+                find::<gtk::Button>(&s.main, class).unwrap().emit_clicked();
+                settle(&s.root);
+                snapshot(&s.root, out.join(format!("{class}.png")))?;
+                find::<gtk::Button>(&s.main, "access-back")
+                    .unwrap()
+                    .emit_clicked();
+            }
+            find::<gtk::Button>(&s.main, "local-link")
+                .unwrap()
+                .emit_clicked();
+            assert!(s.footer.is_visible() && s.sidebar.is_visible());
             s.navigate(View::EditList(None, vec![]));
             find::<gtk::Entry>(&s.main, "list-name")
                 .unwrap()

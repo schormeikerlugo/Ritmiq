@@ -2,7 +2,22 @@ use crate::{
     assets::Icon,
     components::{column, label, row},
 };
-use gtk::{Align, accessible::Property, prelude::*};
+use gtk::{Align, accessible::Property, glib, prelude::*};
+
+// Keep the glowing badge at rest. Continuous CSS particles otherwise make the
+// entire home screen participate in every frame on high-refresh-rate displays.
+fn animate_badge(button: &gtk::Button) {
+    if button.has_css_class("burst") || !button.is_mapped() {
+        return;
+    }
+    button.add_css_class("burst");
+    let weak = button.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(5600), move || {
+        if let Some(button) = weak.upgrade() {
+            button.remove_css_class("burst");
+        }
+    });
+}
 
 #[derive(Clone, Copy)]
 pub enum Metric {
@@ -114,6 +129,19 @@ impl Metric {
             .child(&content)
             .build();
         button.set_cursor_from_name(Some("pointer"));
+        button.connect_map(animate_badge);
+        let pointer = gtk::EventControllerMotion::new();
+        pointer.connect_enter(glib::clone!(
+            #[weak]
+            button,
+            move |_, _, _| animate_badge(&button)
+        ));
+        button.add_controller(pointer);
+        button.connect_has_focus_notify(|b| {
+            if b.has_focus() {
+                animate_badge(b);
+            }
+        });
         button.update_property(&[Property::Label(&format!(
             "{title}: {count} {unit} {subtitle}"
         ))]);

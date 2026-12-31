@@ -38,7 +38,7 @@ fn toggle(button: &gtk::Button, active: bool) {
 impl Shell {
     fn attach_vinyl(&self, info: &gtk::Box, cover: &gtk::Image, size: i32) {
         if self.software_renderer() {
-            let disc = self.vinyl(cover, size);
+            let disc = Self::vinyl(&self.root, &self.footer, cover, size);
             info.remove(cover);
             info.prepend(&disc);
         } else {
@@ -49,7 +49,12 @@ impl Shell {
     // At 56 px a 16-second turn moves the rim by only 11 pixels/second.
     // Rasterize once at the display scale instead of repainting an SVG at
     // the monitor's refresh rate. Reuse the audio clock while playing.
-    fn vinyl(&self, image: &gtk::Image, size: i32) -> gtk::DrawingArea {
+    fn vinyl(
+        root: &gtk::Overlay,
+        footer: &gtk::Box,
+        image: &gtk::Image,
+        size: i32,
+    ) -> gtk::DrawingArea {
         let disc = gtk::DrawingArea::builder()
             .content_width(size)
             .content_height(size)
@@ -59,8 +64,8 @@ impl Shell {
             .build();
         let art = image.paintable().unwrap();
         let cached: RefCell<Option<gtk::cairo::ImageSurface>> = RefCell::default();
-        let footer = self.footer.downgrade();
-        let root = self.root.downgrade();
+        let footer = footer.downgrade();
+        let root = root.downgrade();
         let elapsed = Cell::new(Duration::ZERO);
         let last = Cell::new(None::<Instant>);
         disc.set_draw_func(move |disc, cr, w, h| {
@@ -506,6 +511,7 @@ impl Shell {
     }
 
     pub(super) fn update_transport(&self) {
+        self.sync_playlist_play();
         let bars = self.transport.borrow();
         let Some(bar) = bars.as_ref() else { return };
         let p = self.player.borrow();
@@ -522,7 +528,40 @@ impl Shell {
                 } else if self.catalog.borrow().cloud.tracks.contains_key(&id) {
                     // The initial paintable is a placeholder until Cortex replies.
                     // On the accelerated path GTK can rotate the texture directly.
-                    if !self.software_renderer() {
+                    if self.software_renderer() {
+                        let footer = self.footer.clone();
+                        let root = self.root.clone();
+                        cover.connect_paintable_notify(glib::clone!(
+                            #[weak]
+                            info,
+                            #[weak]
+                            footer,
+                            #[weak]
+                            root,
+                            move |image| {
+                                if image.paintable().is_some_and(|p| p.is::<gdk::Texture>()) {
+                                    glib::idle_add_local_once(glib::clone!(
+                                        #[weak]
+                                        info,
+                                        #[weak]
+                                        footer,
+                                        #[weak]
+                                        root,
+                                        #[weak]
+                                        image,
+                                        move || {
+                                            if image.parent().as_ref() == Some(info.upcast_ref()) {
+                                                let disc =
+                                                    Self::vinyl(&root, &footer, &image, size);
+                                                info.remove(&image);
+                                                info.prepend(&disc);
+                                            }
+                                        }
+                                    ));
+                                }
+                            }
+                        ));
+                    } else {
                         cover.connect_paintable_notify(|image| {
                             if image.paintable().is_some_and(|p| p.is::<gdk::Texture>()) {
                                 image.add_css_class("vinyl");
@@ -564,6 +603,12 @@ impl Shell {
                     || current.is_some_and(|id| self.catalog.borrow().shared(id).is_some())),
         );
         let liked = current.is_some_and(|id| self.catalog.borrow().liked(id));
+        if liked && !bar.favorite.has_css_class("on") {
+            bar.favorite.add_css_class("favorite-pop");
+        }
+        if !liked {
+            bar.favorite.remove_css_class("favorite-pop");
+        }
         toggle(&bar.favorite, liked);
         name(
             &bar.favorite,
@@ -582,6 +627,11 @@ impl Shell {
             self.footer.add_css_class("playing")
         } else {
             self.footer.remove_css_class("playing")
+        }
+        if p.playing && !self.demo && !self.sound.loaded() {
+            self.footer.add_css_class("preparing");
+        } else {
+            self.footer.remove_css_class("preparing");
         }
         bar.play.set_child(Some(
             &if p.playing { Icon::Pause } else { Icon::Play }.filled(18),

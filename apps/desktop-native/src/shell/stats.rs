@@ -37,6 +37,12 @@ struct Play {
 }
 #[derive(Default)]
 struct Summary {
+    resume: Vec<String>,
+    top_month: Vec<(String, usize)>,
+    unique_tracks: usize,
+    unique_artists: usize,
+    active_days: usize,
+    daily: Vec<u32>,
     month: u32,
     days: u32,
     fulfilled: bool,
@@ -60,6 +66,9 @@ fn summarize(
 ) -> Summary {
     let mut tracks = HashMap::new();
     let mut artists = HashMap::new();
+    let mut top_month = HashMap::new();
+    let mut days = HashMap::<_, u32>::new();
+    let cutoff = today.add_days(-29).unwrap();
     let mut summary = Summary::default();
     let date = today.format("%F").unwrap();
     let yesterday = today.add_days(-1).unwrap().format("%F").unwrap();
@@ -85,11 +94,28 @@ fn summarize(
         if at >= *month {
             month_seconds += duration;
         }
+        if at >= cutoff
+            && let Some(yt) = play.yt_id.as_ref()
+        {
+            *top_month.entry(yt.clone()).or_default() += 1;
+            if summary.resume.len() < 8
+                && !summary.resume.contains(yt)
+                && let (Some(played), Some(length)) =
+                    (play.duration_played_seconds, play.duration_seconds)
+                && played >= 30
+                && u64::from(played) * 5 < u64::from(length) * 4
+            {
+                summary.resume.push(yt.clone());
+            }
+        }
         if at < *period {
             continue;
         }
         seconds += duration;
         summary.count += 1;
+        if let Ok(local) = at.to_timezone(&today.timezone()) {
+            *days.entry(local.ymd()).or_default() += 1;
+        }
         if let Some(yt) = play.yt_id {
             *tracks.entry(yt).or_default() += 1;
         }
@@ -99,6 +125,18 @@ fn summarize(
     }
     summary.month = (month_seconds / 60) as u32;
     summary.minutes = (seconds / 60) as u32;
+    summary.unique_tracks = tracks.len();
+    summary.unique_artists = artists.len();
+    summary.active_days = days.len();
+    let mut day = period.clone();
+    while day <= *today && summary.daily.len() < 366 {
+        summary
+            .daily
+            .push(days.get(&day.ymd()).copied().unwrap_or_default());
+        let Ok(next) = day.add_days(1) else { break };
+        day = next;
+    }
+    summary.top_month = rank(top_month);
     summary.tracks = rank(tracks);
     summary.artists = rank(artists);
     summary
@@ -135,6 +173,7 @@ impl Session {
         let start = period
             .clone()
             .min(month.clone())
+            .min(today.add_days(-29).map_err(|_| "Fecha no disponible.")?)
             .format_iso8601()
             .map_err(|_| "Fecha no disponible.")?;
         let streaks: Vec<Streak> = self.get(
@@ -179,6 +218,48 @@ impl Session {
     }
 }
 impl Shell {
+    #[cfg(test)]
+    pub(super) fn mock_history(&self) {
+        self.stats.data.replace(Some(Summary {
+            month: 383,
+            days: 17,
+            fulfilled: true,
+            count: 96,
+            minutes: 383,
+            unique_tracks: 28,
+            unique_artists: 8,
+            active_days: 17,
+            daily: (0..31)
+                .map(|i| if i < 14 { 0 } else { (i * 7) % 11 + 1 })
+                .collect(),
+            resume: [1, 5, 9, 13, 17, 21, 25]
+                .iter()
+                .map(|i| format!("demo{i:07}"))
+                .collect(),
+            top_month: (0..16).map(|i| (format!("demo{i:07}"), 4)).collect(),
+            tracks: (0..10).map(|i| (format!("demo{i:07}"), 4)).collect(),
+            artists: vec![("Atlas Sur".into(), 12)],
+        }));
+    }
+    pub(super) fn home_history(&self) -> (Vec<usize>, Vec<usize>) {
+        let stats = self.stats.data.borrow();
+        let Some(summary) = stats.as_ref() else {
+            return Default::default();
+        };
+        let c = self.catalog.borrow();
+        (
+            summary
+                .resume
+                .iter()
+                .filter_map(|yt| c.by_video(yt))
+                .collect(),
+            summary
+                .top_month
+                .iter()
+                .filter_map(|(yt, _)| c.by_video(yt))
+                .collect(),
+        )
+    }
     pub(super) fn load_stats(self: &Rc<Self>, range: usize) {
         let Some(api) = self.cloud.session.borrow().clone() else {
             return;
@@ -239,8 +320,27 @@ impl Shell {
         }
     }
     pub(super) fn stats_page(self: &Rc<Self>, page: &gtk::Box) {
+        page.add_css_class("stats-page");
+        page.set_spacing(16);
+        let kicker = row(6);
+        kicker.add_css_class("stats-kicker");
+        kicker.append(&Icon::TrendingUp.image(15));
+        kicker.append(&label("TU ACTIVIDAD", "eyebrow"));
+        page.append(&kicker);
         let line = row(8);
-        let title = heading("Tu actividad", 1);
+        let titles = [
+            "Tu mes en Ritmiq",
+            "Tu semana en Ritmiq",
+            "Tu mes en Ritmiq",
+            "Tus 3 meses en Ritmiq",
+            "Tu año en Ritmiq",
+        ];
+        let period = self.stats.period.get();
+        let title = text(titles[period], "title");
+        title.set_accessible_role(gtk::AccessibleRole::Heading);
+        if self.layout.get().center < 620 {
+            title.add_css_class("small-stats");
+        }
         title.set_hexpand(true);
         line.append(&title);
         let reload = ui::icon_button(Icon::RefreshCw, "Actualizar actividad");
@@ -251,22 +351,25 @@ impl Shell {
         reload.set_sensitive(!self.stats.busy.get());
         line.append(&reload);
         page.append(&line);
-        self.account_metrics(page);
-        let select =
-            gtk::DropDown::from_strings(&["Este mes", "7 días", "30 días", "90 días", "365 días"]);
-        select.update_property(&[Property::Label("Período")]);
-        select.set_selected(self.stats.period.get() as u32);
-        select.set_sensitive(!self.stats.busy.get());
-        let weak = Rc::downgrade(self);
-        select.connect_selected_notify(move |dd| {
-            if let Some(s) = weak.upgrade()
-                && dd.selected() < 5
-            {
-                s.load_stats(dd.selected() as usize);
-                s.page(false);
+        let selector = row(4);
+        selector.add_css_class("period");
+        selector.set_halign(Align::Start);
+        for (i, name) in ["Este mes", "7 días", "30 días", "3 meses", "Año"]
+            .iter()
+            .enumerate()
+        {
+            let b = gtk::Button::builder().label(*name).build();
+            if i == period {
+                b.add_css_class("chosen");
             }
-        });
-        page.append(&select);
+            self.click(&b, move |s| {
+                s.load_stats(i);
+                s.page(false);
+            });
+            selector.append(&b);
+        }
+        selector.set_sensitive(!self.stats.busy.get());
+        page.append(&selector);
         if self.stats.busy.get() {
             community::note(page, "Consultando el historial…");
         }
@@ -274,13 +377,112 @@ impl Shell {
             community::note(page, &self.stats.error.borrow());
         }
         if let Some(data) = self.stats.data.borrow().as_ref() {
-            community::note(
-                page,
-                &format!(
-                    "{} reproducciones · {} minutos registrados en la cuenta",
-                    data.count, data.minutes
+            let cards = gtk::Grid::builder()
+                .column_homogeneous(true)
+                .column_spacing(10)
+                .row_spacing(10)
+                .build();
+            let columns = if self.layout.get().center < 700 { 2 } else { 3 };
+            for (i, (icon, number, caption)) in [
+                (Icon::Flame, data.days.to_string(), "días de racha"),
+                (Icon::Play, data.count.to_string(), "reproducciones"),
+                (
+                    Icon::Headphones,
+                    format!("{} h {} min", data.minutes / 60, data.minutes % 60),
+                    "tiempo escuchado",
                 ),
-            );
+                (
+                    Icon::Music,
+                    data.unique_tracks.to_string(),
+                    "canciones distintas",
+                ),
+                (
+                    Icon::User,
+                    data.unique_artists.to_string(),
+                    "artistas distintos",
+                ),
+                (
+                    Icon::CalendarDays,
+                    data.active_days.to_string(),
+                    "días activos",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let card = column(5);
+                card.add_css_class("stat-panel");
+                if i == 0 && data.fulfilled {
+                    card.add_css_class("hot");
+                }
+                let badge = icon.image(18);
+                badge.set_halign(Align::Start);
+                badge.add_css_class("stat-glyph");
+                card.append(&badge);
+                card.append(&text(&number, "stat-number"));
+                card.append(&text(caption, "setting-sub"));
+                cards.attach(&card, i as i32 % columns, i as i32 / columns, 1, 1);
+            }
+            page.append(&cards);
+            if !data.daily.is_empty() {
+                let heat = column(10);
+                heat.add_css_class("stat-panel");
+                heat.append(&label("Actividad diaria", "setting-name"));
+                let chart = gtk::DrawingArea::builder()
+                    .content_height(96)
+                    .hexpand(true)
+                    .build();
+                chart.update_property(&[Property::Label(&format!(
+                    "{} días con reproducciones de {}",
+                    data.active_days,
+                    data.daily.len()
+                ))]);
+                let daily = data.daily.clone();
+                chart.set_draw_func(move |w, cr, width, height| {
+                    let rows = if daily.len() > 60 {
+                        7
+                    } else if daily.len() > 7 {
+                        3
+                    } else {
+                        1
+                    };
+                    let cols = daily.len().div_ceil(rows);
+                    let dx = width as f64 / cols as f64;
+                    let dy = height as f64 / rows as f64;
+                    let high = daily.iter().copied().max().unwrap_or(1).max(1) as f64;
+                    let fg = w.color();
+                    for (i, &n) in daily.iter().enumerate() {
+                        if n == 0 {
+                            cr.set_source_rgba(
+                                fg.red().into(),
+                                fg.green().into(),
+                                fg.blue().into(),
+                                0.07,
+                            );
+                        } else {
+                            cr.set_source_rgba(
+                                0.486,
+                                0.36,
+                                1.,
+                                0.22 + 0.78 * (n as f64 / high).sqrt(),
+                            );
+                        }
+                        cr.rectangle(
+                            (i / rows) as f64 * dx,
+                            (i % rows) as f64 * dy,
+                            (dx - 2.).max(1.),
+                            dy - 2.,
+                        );
+                        let _ = cr.fill();
+                    }
+                });
+                heat.append(&chart);
+                heat.append(&label(
+                    "Los días con más reproducciones tienen un violeta más intenso.",
+                    "setting-sub",
+                ));
+                page.append(&heat);
+            }
             let catalog = self.catalog.borrow();
             let songs: Vec<_> = data
                 .tracks

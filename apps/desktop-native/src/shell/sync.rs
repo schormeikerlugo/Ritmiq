@@ -38,6 +38,8 @@ pub(super) struct List {
     pub is_favorites: bool,
     pub sort_key: i64,
     #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
     pub tracks: Vec<Uuid>,
 }
 
@@ -63,6 +65,9 @@ pub(super) struct Change {
 }
 
 impl Catalog {
+    pub fn playlist_cover(&self, index: usize) -> Option<&str> {
+        self.cloud.lists.get(&index)?.cover_url.as_deref()
+    }
     // Advance only the versions we actually sent and read back. The live
     // playlist may already have been edited or deleted during the request.
     pub fn acknowledge(&mut self, sent: &[Change], fresh: &Snapshot) -> Result<()> {
@@ -388,6 +393,7 @@ impl Catalog {
                 _ => max.saturating_add((self.order.len() - pos) as i64),
             };
             let after = List {
+                cover_url: before.as_ref().and_then(|l| l.cover_url.clone()),
                 id: list.key,
                 user_id: owner,
                 name: list.title.clone(),
@@ -432,6 +438,7 @@ mod tests {
                 duration_seconds: Some(3.),
             }],
             lists: vec![List {
+                cover_url: None,
                 id: list,
                 user_id: owner,
                 name: "Ruta".into(),

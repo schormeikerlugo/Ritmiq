@@ -20,7 +20,20 @@ impl Shell {
         let play = ui::icon_button(Icon::Play, "Reproducir playlist");
         play.set_child(Some(&Icon::Play.filled(26)));
         play.add_css_class("big-play");
-        self.click(&play, |s| s.play(s.visible_songs(), 0));
+        self.playlist_play.set(Some(&play));
+        self.click(&play, |s| {
+            let ids = s.visible_songs();
+            let same = s.player.borrow().tracks == ids;
+            if same
+                || s.playlist_play
+                    .upgrade()
+                    .is_some_and(|b| b.has_css_class("pulsing"))
+            {
+                s.toggle_play();
+            } else {
+                s.play(ids, 0);
+            }
+        });
         actions.append(&play);
         let downloaded = tracks
             .iter()

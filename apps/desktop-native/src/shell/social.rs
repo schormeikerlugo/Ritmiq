@@ -21,6 +21,8 @@ pub(super) struct Person {
     pub username: Option<String>,
     #[serde(alias = "displayName")]
     pub display_name: Option<String>,
+    #[serde(alias = "avatarUrl")]
+    pub avatar_url: Option<String>,
     pub bio: Option<String>,
     pub show_activity: Option<bool>,
     #[serde(rename = "friendshipStatus")]
@@ -190,7 +192,7 @@ pub(super) struct Social {
     pub error: RefCell<String>,
 }
 
-const PROFILE: &str = "user_id,username,display_name,bio,show_activity";
+const PROFILE: &str = "user_id,username,display_name,bio,show_activity,avatar_url";
 impl Social {
     pub fn reset(&self) {
         self.live.take();

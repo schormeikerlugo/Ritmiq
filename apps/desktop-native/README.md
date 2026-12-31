@@ -1,8 +1,18 @@
-# Ritmiq Native · Fase 8
+# Ritmiq Native · 2.0.0-alpha.9
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
 [Acceso](samples/login.png) · [Tema claro](samples/login-light.png) · [Amigos](samples/friends.png) · [Perfil](samples/profile.png) · [Jam](samples/jam.png)
+
+[Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
+
+### Interfaz de escritorio
+
+La revisión alpha.9 usa las referencias de Electron 1.13.0. El acceso ocupa la ventana completa y conserva **Recordarme** y **Usar archivos locales**. **Crear una** y **¿Olvidaste tu contraseña?** envían la solicitud a Supabase al confirmar el formulario. La confirmación de cuenta y el cambio de contraseña se completan mediante los enlaces del correo.
+
+Al entrar, Inicio combina el nombre público, los accesos rápidos, las tarjetas de actividad, el historial y las portadas. **Continúa escuchando** muestra pistas disponibles con al menos 30 segundos escuchados y menos del 80 % de su duración en los últimos 30 días. Las filas sin contenido se omiten. El avatar y las portadas personalizadas se obtienen del almacenamiento público del propio proyecto. Cortex sirve las imágenes de pistas y artistas. Se usan iniciales o iconos si faltan imágenes.
+
+El botón de reproducción aparece al pasar el ratón o enfocar una tarjeta. Jam, Compartir y Atajos se abren sobre la vista actual y se cierran con Esc. Ajustes reúne apariencia, privacidad, reproducción y una curva del ecualizador. Los brillos naranja y morado permanecen visibles. Las partículas se activan al entrar, enfocar o pasar el puntero durante un máximo de 5,6 segundos. **Reducir movimiento** y las preferencias de GTK desactivan los efectos.
 
 [Abrir audio](samples/audio-local.png) · [Archivos locales](samples/audio-files.png) · [Ecualizador](samples/audio-eq.png)
 
@@ -28,7 +38,7 @@ El ejecutable `target/release/ritmiq-native` incorpora fuentes, iconos, marcas y
 
 Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (clave publicable `sb_publishable_…`) o genera el archivo público con `(cd ../desktop && node scripts/public-env.js)` antes de compilar. El script de Cargo solo incorpora esos dos valores de `apps/desktop/build/desktop-public.env`. Sin configuración se pueden usar archivos locales.
 
-- En el primer inicio, **Iniciar sesión** usa correo y contraseña. **Usar archivos locales** abre el perfil independiente del equipo. El botón de usuario y **Ajustes → Cuenta y sincronización** permiten volver a la cuenta.
+- En el primer inicio, **Entrar** usa correo y contraseña. **Usar archivos locales** abre el perfil independiente del equipo. El botón de usuario y **Ajustes → Cuenta y sincronización** permiten volver a la cuenta.
 - **Recordarme** usa `secret-tool` y Secret Service de Linux para el token de renovación. Si el llavero no está disponible, la sesión termina al cerrar. El cliente no copia contraseñas ni tokens del navegador o Electron.
 - El catálogo se conserva en `$XDG_DATA_HOME/ritmiq-native/library.sqlite3` (por defecto `~/.local/share/ritmiq-native/`). Cada cuenta y el perfil local tienen su propio estado. El directorio debe permanecer privado. Los metadatos y rutas en SQLite no están cifrados.
 - Al entrar se recuperan las canciones y playlists de Supabase. Se vinculan por identidad las descargas del mismo usuario presentes en `~/.config/@ritmiq/desktop/audio/`. La base de Electron se abre en modo de solo lectura y los archivos se reproducen en su ubicación original. No se modifica la caché compartida ni se importan sesiones ajenas.
@@ -40,10 +50,10 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 ### Amigos, Jam y TV
 
 - **Amigos** muestra la actividad que tus contactos comparten. Puedes buscar por usuario o correo, enviar y responder solicitudes, cancelar las pendientes y eliminar una amistad. La vista escucha cambios de Supabase Realtime mientras está abierta. Usa **Actualizar** si se interrumpe la conexión.
-- **Compartir** en el menú de una canción o playlist permite elegir destinatario y escribir un mensaje. Se excluyen los archivos locales. **Bandeja** permite marcar envíos como leídos y reproducir las pistas disponibles en tu biblioteca. Al confirmar **Guardar**, las referencias que faltan se añaden a tu cuenta. La playlist recibida se crea en el equipo, pendiente de publicación.
+- **Compartir** en el menú de una canción o playlist permite elegir destinatario y escribir un mensaje. Se excluyen los archivos locales. **Compartido** (Bandeja en ventanas pequeñas) permite marcar envíos como leídos y reproducir las pistas disponibles en tu biblioteca. Al confirmar **Guardar**, las referencias que faltan se añaden a tu cuenta. La playlist recibida se crea en el equipo, pendiente de publicación.
 - Desde **Amigos → Jam** puedes crear una sala, copiar su enlace, invitar a amigos o entrar con un código de seis caracteres. El anfitrión controla la escucha sincronizada. Cada cliente prepara el audio desde su biblioteca y avisa cuando está listo. Si falta una canción, el invitado recibe un aviso. El menú **Proponer en la Jam** añade sugerencias. El anfitrión puede iniciar sin esperar, reproducir propuestas disponibles o quitarlas.
 - **Ajustes → Jam y TV → Buscar mis televisores** muestra las salas de altavoz de la cuenta activas en los últimos tres minutos. También puedes usar el código de la TV. El mando permite pausar, reanudar, cambiar de pista y enviar la canción actual. Para salir usa **Salir** o, si eres anfitrión, **Finalizar**. Tras una desconexión hay que volver a entrar.
-- **Mi perfil y privacidad** permite actualizar nombre, usuario, biografía y visibilidad de la actividad. El tema, el movimiento reducido y el volumen se conservan en SQLite en el equipo. La sección de almacenamiento muestra el tamaño de las descargas disponibles.
+- **Mi perfil** permite actualizar nombre, usuario, biografía y visibilidad de la actividad. El tema, el movimiento reducido y el volumen se conservan en SQLite en el equipo. La sección de almacenamiento muestra el tamaño de las descargas disponibles.
 - **Inicio → Tu actividad** consulta el historial y la racha de Supabase con la zona horaria del perfil. Permite consultar el mes actual y los últimos 7, 30, 90 o 365 días. Esta versión lee la actividad de la cuenta; todavía no publica las escuchas ni la presencia propias del cliente nativo. Tampoco incluye cambio de avatar, moderación avanzada o traspaso de anfitrión.
 
 ### Audio local
@@ -101,7 +111,9 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 cargo test --locked
 cargo build --locked --example sync
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py target/debug/examples/sync captures/sync
-RITMIQ_SOCIAL_CAPTURES=captures/social7 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+RITMIQ_SOCIAL_CAPTURES=captures/social9 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+cargo build --locked --release
+python3 -B scripts/headless.py --wayland dbus-run-session -- python3 -B scripts/check-motion.py target/release/ritmiq-native captures/motion9
 ```
 
 `cargo test --locked --lib public_realtime -- --ignored` negocia TLS y comprueba la respuesta de Supabase al mensaje de conexión sin entrar en una sala ni iniciar sesión. La prueba de una Jam con dos cuentas y una TV física requiere dispositivos autorizados.
@@ -235,7 +247,7 @@ La prueba gráfica recorrió el final de la cola, buscó y añadió la última c
 
 | Área | Estado y verificación pendiente |
 | --- | --- |
-| Interfaz | El acceso de Electron incluye un panel animado; GTK conserva el formulario dentro de la ventana principal. Comparar ambos temas con una cuenta real y escalado fraccional. |
+| Interfaz | Comprobar escalado fraccional, los estados de actividad especiales y las celebraciones de hitos. La revisión de estilos cubre las vistas disponibles en GTK; quedan diferencias en las animaciones y el contenido de algunas vistas. |
 | Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras sincronizadas, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
 | Catálogo | Faltan búsqueda externa, importación de Spotify y edición global con permisos, vista previa y aprobación. Verificar descargas y conflictos entre dos equipos autorizados. |
 | Actividad y social | Faltan publicación del historial y presencia propios, avatar, moderación y traspaso de Jam. Validar dos participantes y un televisor físico. |

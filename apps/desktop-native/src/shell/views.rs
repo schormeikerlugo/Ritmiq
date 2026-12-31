@@ -2,13 +2,62 @@ use super::*;
 use ui::{Size, Variant};
 
 impl Shell {
+    pub(super) fn dialog_view(&self) -> bool {
+        matches!(
+            *self.view.borrow(),
+            View::Jam | View::ShareTrack(_) | View::ShareList(_) | View::Help
+        )
+    }
+
+    fn show_dialog(self: &Rc<Self>, content: &gtk::Box, reset: bool) {
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(content));
+        let close = ui::icon_button(Icon::X, "Cerrar");
+        close.set_halign(Align::End);
+        close.set_valign(Align::Start);
+        close.add_css_class("dismiss");
+        self.click(&close, |s| s.back());
+        overlay.add_overlay(&close);
+        let width = match *self.view.borrow() {
+            View::Jam => 480,
+            View::Help => 460,
+            _ => 410,
+        };
+        self.modal_body.set_width_request(width);
+        self.modal_body
+            .update_property(&[Property::Label(match *self.view.borrow() {
+                View::Jam => "Jam",
+                View::Help => "Atajos de teclado",
+                _ => "Compartir con amigo",
+            })]);
+        let previous = self.modal_body.vadjustment().value();
+        self.modal_body.set_child(Some(&overlay));
+        self.modal_body
+            .vadjustment()
+            .set_value(if reset { 0. } else { previous });
+        self.frame.set_sensitive(false);
+        self.frame.add_css_class("dimmed");
+        self.modal.set_visible(true);
+        if reset {
+            close.grab_focus();
+        }
+    }
+
     pub(super) fn page(self: &Rc<Self>, reset: bool) {
         let content = column(24);
         content.add_css_class("page");
         let view = self.view.borrow().clone();
-        self.song_rows.borrow_mut().clear();
-        self.song_ids.borrow_mut().clear();
-        self.selection_bar.take();
+        let dialog = self.dialog_view();
+        if !dialog {
+            self.modal.set_visible(false);
+            self.modal_body.set_child(gtk::Widget::NONE);
+            self.frame.set_sensitive(true);
+            self.frame.remove_css_class("dimmed");
+            self.playlist_play.set(None);
+            self.song_rows.borrow_mut().clear();
+            self.song_ids.borrow_mut().clear();
+            self.selection_bar.take();
+        }
         match view {
             View::Account => self.account_page(&content),
             View::Jam => self.jam_page(&content),
@@ -68,6 +117,8 @@ impl Shell {
             }
             View::Settings => self.settings(&content),
             View::Help => {
+                content.set_spacing(3);
+                content.add_css_class("shortcuts");
                 content.append(&heading("Atajos de teclado", 2));
                 for (key, action) in [
                     ("Espacio", "Reproducir o pausar"),
@@ -81,14 +132,22 @@ impl Shell {
                     ("?", "Atajos de teclado"),
                 ] {
                     let line = row(16);
-                    let key = label(key, "mono");
-                    key.set_width_chars(14);
+                    line.add_css_class("shortcut-row");
+                    let key = label(key, "keycap");
+                    key.set_xalign(0.5);
                     line.append(&key);
-                    line.append(&label(action, "secondary"));
+                    let desc = text(action, "secondary");
+                    desc.set_xalign(1.);
+                    line.append(&desc);
                     content.append(&line);
                 }
             }
             View::Save(ids) => self.save_tracks(&content, ids),
+        }
+        if dialog {
+            self.show_dialog(&content, reset);
+            self.watch_people();
+            return;
         }
         let scroll = self.main.vadjustment();
         let top = if reset { 0.0 } else { scroll.value() };
@@ -99,6 +158,11 @@ impl Shell {
     }
 
     fn settings(self: &Rc<Self>, content: &gtk::Box) {
+        content.set_spacing(10);
+        content.add_css_class("preferences");
+        let inset = ((self.layout.get().center - 968) / 2).max(0);
+        content.set_margin_start(inset);
+        content.set_margin_end(inset);
         content.append(&heading("Ajustes", 1));
         if self.demo {
             content.append(&label(
@@ -106,31 +170,50 @@ impl Shell {
                 "secondary",
             ));
         } else {
-            let account = ui::button(
+            content.append(&heading("Cuenta", 2));
+            if self.connected() {
+                let info = row(14);
+                info.add_css_class("profile-strip");
+                info.append(&self.avatar(52));
+                let lines = column(4);
+                lines.set_valign(Align::Center);
+                lines.append(&text(&self.display_name(), "track-title"));
+                let handle = self
+                    .social
+                    .profile
+                    .borrow()
+                    .as_ref()
+                    .map(|p| p.handle())
+                    .unwrap_or_default();
+                lines.append(&text(&handle, "secondary"));
+                info.append(&lines);
+                let profile = community::button("Editar", Icon::Pencil);
+                profile.add_css_class("outline");
+                self.link(&profile, View::Profile);
+                info.append(&profile);
+                content.append(&info);
+            }
+            let account = setting_link(
                 "Cuenta y sincronización",
-                Some(Icon::User),
-                Variant::Subtle,
-                Size::Medium,
+                if self.connected() {
+                    "Biblioteca, playlists y sesión"
+                } else {
+                    "Conecta tu cuenta de Ritmiq"
+                },
             );
-            account.set_halign(Align::Start);
             self.link(&account, View::Account);
             content.append(&account);
             if self.connected() {
-                let jam = ui::button("Jam y TV", Some(Icon::Cast), Variant::Subtle, Size::Medium);
-                jam.set_halign(Align::Start);
+                let jam = setting_link("Jam y TV", "Escucha en grupo o controla tu televisor");
                 self.link(&jam, View::Jam);
                 content.append(&jam);
-                let profile = ui::button(
-                    "Mi perfil y privacidad",
-                    Some(Icon::UserCheck),
-                    Variant::Subtle,
-                    Size::Medium,
+                let profile = setting_link(
+                    "Compartir actividad",
+                    "Elige si tus amigos pueden ver lo que escuchas",
                 );
-                profile.set_halign(Align::Start);
                 self.link(&profile, View::Profile);
                 content.append(&profile);
             }
-            self.audio_settings(content);
         }
         content.append(&heading("Apariencia", 2));
         let weak = Rc::downgrade(self);
@@ -150,8 +233,10 @@ impl Shell {
                 }
             },
         );
-        mode.set_halign(Align::Start);
-        content.append(&mode);
+        let theme_row = setting_row("Tema", "Claro, oscuro o según el sistema");
+        mode.add_css_class("theme-choice");
+        theme_row.append(&mode);
+        content.append(&theme_row);
         let line = row(16);
         let reduce = ui::switch("Reducir movimiento");
         reduce.set_active(self.reduced.get());
@@ -163,10 +248,15 @@ impl Shell {
                 s.save_appearance();
             }
         });
-        line.append(&label("Reducir movimiento", "secondary"));
+        line.add_css_class("setting-row");
+        line.append(&setting_info(
+            "Reducir movimiento",
+            "Desactiva las animaciones y transiciones",
+        ));
         line.append(&reduce);
         content.append(&line);
         if !self.demo {
+            self.audio_settings(content);
             content.append(&heading("Almacenamiento", 2));
             let catalog = self.catalog.borrow();
             let bytes: u64 = catalog
@@ -209,6 +299,29 @@ impl Shell {
         content.append(&label(env!("CARGO_PKG_VERSION"), "mono"));
     }
 
+    pub(super) fn quick_play(self: &Rc<Self>, line: &gtk::Box, index: usize, class: &str) {
+        let Some(title) = line.last_child() else {
+            return;
+        };
+        line.remove(&title);
+        let wrap = gtk::Overlay::new();
+        wrap.set_child(Some(&title));
+        wrap.set_hexpand(true);
+        let b = ui::icon_button(Icon::Play, "Reproducir playlist");
+        b.set_child(Some(&Icon::Play.filled(14)));
+        b.add_css_class(class);
+        b.add_css_class("hover-play");
+        b.set_halign(Align::End);
+        self.click(&b, move |s| {
+            let tracks = s.catalog.borrow().tracks(index).to_vec();
+            if !tracks.is_empty() {
+                s.play(tracks, 0);
+            }
+        });
+        wrap.add_overlay(&b);
+        line.append(&wrap);
+    }
+
     pub(super) fn tiles(self: &Rc<Self>, content: &gtk::Box, home: bool) {
         let columns = ((self.layout.get().center - 2 * INSET + 8) / 188).max(1);
         let grid = column(8);
@@ -240,6 +353,11 @@ impl Shell {
                 (catalog.lists[&index].title.as_str(), View::Playlist(index))
             };
             line.append(&text(title, "nav-label"));
+            if let View::Playlist(index) = &view
+                && !catalog.tracks(*index).is_empty()
+            {
+                self.quick_play(&line, *index, "tile-play");
+            }
             let button = gtk::Button::builder()
                 .child(&line)
                 .css_classes(["quick"])
@@ -267,10 +385,26 @@ impl Shell {
         content.append(&activity::pair(&month, &streak));
     }
 
-    fn home(self: &Rc<Self>, content: &gtk::Box) {
+    pub(super) fn greeting(&self, content: &gtk::Box) {
         content.set_spacing(32);
         let header = column(4);
-        let title = text("Buenas tardes, Alex Ríos", "title");
+        let hour = if self.demo {
+            12
+        } else {
+            glib::DateTime::now_local().map_or(12, |d| d.hour())
+        };
+        let greeting = match hour {
+            6..=11 => "Buenos días",
+            12..=19 => "Buenas tardes",
+            _ => "Buenas noches",
+        };
+        let user = self.display_name();
+        let caption = if user.is_empty() {
+            greeting.to_owned()
+        } else {
+            format!("{greeting}, {user}")
+        };
+        let title = text(&caption, "title");
         title.add_css_class("greeting");
         if self.layout.get().center < 600 {
             title.add_css_class("small");
@@ -279,6 +413,10 @@ impl Shell {
         header.append(&title);
         header.append(&label("¿Qué quieres escuchar hoy?", "subtitle"));
         content.append(&header);
+    }
+
+    fn home(self: &Rc<Self>, content: &gtk::Box) {
+        self.greeting(content);
         self.tiles(content, true);
         self.metrics(content);
         self.shelf(
@@ -301,7 +439,16 @@ impl Shell {
         );
     }
 
-    fn shelf(self: &Rc<Self>, content: &gtk::Box, title: &str, subtitle: &str, ids: Vec<usize>) {
+    pub(super) fn shelf(
+        self: &Rc<Self>,
+        content: &gtk::Box,
+        title: &str,
+        subtitle: &str,
+        ids: Vec<usize>,
+    ) {
+        if ids.is_empty() {
+            return;
+        }
         let shelf = column(16);
         shelf.set_margin_bottom(8);
         let header = row(12);
@@ -338,14 +485,47 @@ impl Shell {
             let catalog = self.catalog.borrow();
             let t = &catalog.media[id];
             let card = column(4);
+            let visual = gtk::Overlay::new();
+            let side = width - 18;
+            visual.set_size_request(side, side);
             if let Some(art) = t.art {
-                card.append(&self.cover(art, width - 18));
+                visual.set_child(Some(&self.cover(art, side)));
             } else {
-                let fallback = label(if self.demo { "SG" } else { "♪" }, "fallback");
-                fallback.set_size_request(width - 18, width - 18);
-                fallback.set_yalign(0.0);
-                card.append(&fallback);
+                let initials = t
+                    .title
+                    .split_whitespace()
+                    .take(2)
+                    .filter_map(|s| s.chars().next())
+                    .collect::<String>()
+                    .to_uppercase();
+                let fallback = label(&initials, "fallback");
+                fallback.set_size_request(side, side);
+                if self.demo {
+                    fallback.set_yalign(0.0);
+                } else {
+                    fallback.set_xalign(0.5);
+                    fallback.add_css_class("monogram");
+                    fallback.add_css_class(&format!("tint-{}", id % 5));
+                }
+                visual.set_child(Some(&fallback));
+                if catalog.cloud.tracks.contains_key(&id) {
+                    let cover = self.cloud_cover(id, side);
+                    cover.add_css_class("shelf-cover");
+                    cover.connect_paintable_notify(|img| {
+                        if img.paintable().is_some_and(|p| p.is::<gdk::Texture>()) {
+                            img.add_css_class("loaded");
+                        }
+                    });
+                    visual.add_overlay(&cover);
+                }
             }
+            let play = Icon::Play.filled(18);
+            play.add_css_class("card-play");
+            play.set_halign(Align::End);
+            play.set_valign(Align::End);
+            play.set_can_target(false);
+            visual.add_overlay(&play);
+            card.append(&visual);
             card.append(&text(&t.title, "card-title"));
             card.append(&text(&t.artist, "card-artist"));
             let button = gtk::Button::builder()
@@ -381,11 +561,30 @@ impl Shell {
         hero.set_margin_top(8);
         hero.set_margin_bottom(24);
         let w = self.layout.get().center;
-        if index == 1 {
+        if index == 1 && self.demo {
             page.add_css_class("night");
         }
         let size = if w < 600 { 112 } else { 232 };
         let art = self.list_art(index, size);
+        if self.connected() {
+            page.add_css_class(if index == FAVORITES {
+                "shade-rose"
+            } else {
+                "shade-purple"
+            });
+            if let Some(image) = art.downcast_ref::<gtk::Image>() {
+                image.connect_paintable_notify(glib::clone!(
+                    #[weak]
+                    page,
+                    move |img| {
+                        if let Some(t) = img.paintable().and_downcast::<gdk::Texture>() {
+                            page.remove_css_class("shade-purple");
+                            page.add_css_class(art::tint(&t));
+                        }
+                    }
+                ));
+            }
+        }
         art.add_css_class("playlist-art");
         art.set_valign(Align::End);
         if index == FAVORITES {
@@ -496,5 +695,83 @@ impl Shell {
                 line.remove_css_class("current")
             }
         }
+        self.sync_playlist_play();
     }
+
+    pub(super) fn sync_playlist_play(&self) {
+        let Some(play) = self.playlist_play.upgrade() else {
+            return;
+        };
+        let p = self.player.borrow();
+        let here = p
+            .current()
+            .is_some_and(|id| self.song_ids.borrow().contains(&id));
+        let live = here && p.playing;
+        if live != play.has_css_class("pulsing") {
+            if live {
+                play.add_css_class("pulsing");
+                play.set_child(Some(&pulse_bars()));
+            } else {
+                play.remove_css_class("pulsing");
+                play.set_child(Some(&Icon::Play.filled(26)));
+            }
+        }
+        name(
+            &play,
+            if live {
+                "Pausar playlist"
+            } else {
+                "Reproducir playlist"
+            },
+        );
+        for (_, line) in self.song_rows.borrow().iter() {
+            if live && line.has_css_class("current") {
+                line.add_css_class("sounding");
+            } else {
+                line.remove_css_class("sounding");
+            }
+        }
+    }
+}
+
+pub(super) fn setting_info(title: &str, caption: &str) -> gtk::Box {
+    let group = column(4);
+    group.set_hexpand(true);
+    group.append(&text(title, "setting-name"));
+    let subtitle = text(caption, "setting-sub");
+    subtitle.set_tooltip_text(Some(caption));
+    group.append(&subtitle);
+    group
+}
+pub(super) fn setting_row(title: &str, caption: &str) -> gtk::Box {
+    let line = row(12);
+    line.add_css_class("setting-row");
+    line.append(&setting_info(title, caption));
+    line
+}
+fn setting_link(title: &str, caption: &str) -> gtk::Button {
+    let line = setting_row(title, caption);
+    line.append(&Icon::ChevronRight.image(16));
+    let b = gtk::Button::builder()
+        .child(&line)
+        .css_classes(["setting-link"])
+        .build();
+    name(&b, title);
+    b
+}
+
+pub(super) fn pulse_bars() -> gtk::Box {
+    let bars = row(3);
+    bars.set_halign(Align::Center);
+    bars.set_valign(Align::Center);
+    bars.add_css_class("pulses");
+    bars.set_accessible_role(gtk::AccessibleRole::Presentation);
+    for (i, h) in [11, 19, 14, 22].into_iter().enumerate() {
+        let bar = column(0);
+        bar.set_valign(Align::Center);
+        bar.set_size_request(3, h);
+        bar.add_css_class(&format!("pulse-{i}"));
+        bars.append(&bar);
+    }
+    bars
 }

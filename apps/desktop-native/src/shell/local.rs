@@ -95,10 +95,8 @@ impl Shell {
             .set(Settings::load(&Sound::preferences()));
         let open = ui::icon_button(Icon::FolderPlus, "Abrir archivos de audio · Ctrl+O");
         self.click(&open, |s| s.choose_files());
-        self.bar.append(&open);
-        let account = ui::icon_button(Icon::User, "Cuenta y sincronización");
-        self.link(&account, View::Account);
-        self.bar.append(&account);
+        self.bar
+            .insert_child_after(&open, self.account_slot.prev_sibling().as_ref());
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         let weak = Rc::downgrade(self);
         drop.connect_drop(move |_, v, _, _| {
@@ -485,8 +483,10 @@ impl Shell {
         content.append(&heading("Reproducción", 2));
         content.append(&label("Audio local · GStreamer y PipeWire", "secondary"));
         let cfg = self.sound.settings.get();
-        let line = row(12);
-        line.append(&text("Entrada gradual al cambiar de pista", "secondary"));
+        let line = views::setting_row(
+            "Entrada gradual",
+            "Al cambiar de pista, aumenta el volumen poco a poco",
+        );
         let seconds = gtk::SpinButton::with_range(0., 8., 1.);
         seconds.add_css_class("fade-seconds");
         seconds.set_value(cfg.fade_seconds as f64);
@@ -504,8 +504,7 @@ impl Shell {
         content.append(&line);
         let enabled = ui::switch("Ecualizador");
         enabled.set_active(cfg.enabled);
-        let head = row(12);
-        head.append(&text("Ecualizador", "section-title"));
+        let head = views::setting_row("Ecualizador", "Ajusta los graves, medios y agudos");
         head.append(&enabled);
         content.append(&head);
         if audio::init().is_err() || gst::ElementFactory::find("equalizer-nbands").is_none() {
@@ -527,6 +526,46 @@ impl Shell {
                 .unwrap_or(7) as u32,
         );
         content.append(&preset);
+        let curve = gtk::DrawingArea::builder()
+            .content_height(78)
+            .hexpand(true)
+            .css_classes(["eq-curve"])
+            .build();
+        curve.set_accessible_role(gtk::AccessibleRole::Presentation);
+        let weak = Rc::downgrade(self);
+        curve.set_draw_func(move |_, cr, w, h| {
+            let Some(s) = weak.upgrade() else { return };
+            let gains = s.sound.settings.get().gains;
+            let (w, h) = (w as f64, h as f64);
+            let xy = |i: usize| ((i as f64 + 0.5) * w / 6., h * 0.5 - gains[i] * h / 28.);
+            cr.set_source_rgba(0.48, 0.46, 0.6, 0.45);
+            cr.set_line_width(1.);
+            cr.move_to(0., h / 2.);
+            cr.line_to(w, h / 2.);
+            let _ = cr.stroke();
+            cr.set_source_rgb(0.49, 0.36, 1.);
+            cr.set_line_width(2.);
+            cr.move_to(0., xy(0).1);
+            for i in 0..6 {
+                let (x, y) = xy(i);
+                let last = xy(i.saturating_sub(1)).1;
+                cr.curve_to(x - w / 12., last, x - w / 12., y, x, y);
+            }
+            cr.line_to(w, xy(5).1);
+            let _ = cr.stroke();
+            for i in 0..6 {
+                let (x, y) = xy(i);
+                cr.arc(x, y, 3., 0., std::f64::consts::TAU);
+                let _ = cr.fill();
+            }
+        });
+        curve.set_visible(cfg.enabled);
+        enabled.connect_active_notify(glib::clone!(
+            #[weak]
+            curve,
+            move |v| curve.set_visible(v.is_active())
+        ));
+        content.append(&curve);
         let eq = row(4);
         eq.set_homogeneous(true);
         eq.add_css_class("eq");
@@ -558,6 +597,11 @@ impl Shell {
             scale.set_height_request(146);
             scale.set_halign(Align::Center);
             scale.set_value(cfg.gains[i]);
+            scale.connect_value_changed(glib::clone!(
+                #[weak]
+                curve,
+                move |_| curve.queue_draw()
+            ));
             scale.set_draw_value(true);
             scale.set_digits(1);
             scale.update_property(&[Property::Label(&format!("{freq} Hz, ganancia en dB"))]);

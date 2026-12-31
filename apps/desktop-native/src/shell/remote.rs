@@ -159,6 +159,42 @@ impl Api {
         }
         Ok(grant)
     }
+    pub fn recovery(&self, email: &str) -> Result<()> {
+        let response = self
+            .request(Method::POST, "auth/v1/recover")
+            .json(&json!({"email":email}))
+            .send()
+            .map_err(|_| OFFLINE)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err("No se pudo enviar el enlace. Inténtalo más tarde.".into())
+        }
+    }
+
+    pub fn register(&self, email: &str, password: &str, name: &str, username: &str) -> Result<()> {
+        let taken: Vec<Value> = decode(
+            self.request(Method::GET, "rest/v1/profiles")
+                .query(&[
+                    ("select", "username"),
+                    ("username", &format!("eq.{username}")),
+                    ("limit", "1"),
+                ])
+                .send()
+                .map_err(|_| OFFLINE)?,
+        )?;
+        if !taken.is_empty() {
+            return Err("Ese nombre de usuario ya está en uso.".into());
+        }
+        let response=self.request(Method::POST,"auth/v1/signup").json(&json!({
+            "email":email,"password":password,"data":{"username":username,"display_name":if name.is_empty(){username}else{name}}
+        })).send().map_err(|_|OFFLINE)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err("No se pudo crear la cuenta. Revisa los datos e inténtalo de nuevo.".into())
+        }
+    }
     pub fn login(self, email: &str, password: &str, remember: bool) -> Result<Session> {
         let grant = self.grant("password", json!({"email":email,"password":password}))?;
         let owner = grant.user.id;
@@ -393,7 +429,7 @@ impl Session {
         )?;
         let mut lists: Vec<List> = self.rows(
             "playlists",
-            "id,user_id,name,sort_key,is_favorites",
+            "id,user_id,name,sort_key,is_favorites,cover_url",
             "is_favorites.desc,sort_key.desc,id",
             filter,
         )?;
@@ -566,6 +602,58 @@ mod tests {
         let r = api.http.get(format!("{CORTEX}/health")).send().unwrap();
         let data: Value = decode(r).unwrap();
         assert_eq!(data["service"], "ritmiq");
+    }
+
+    #[test]
+    fn account_forms_only_send_requested_fields() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = Api {
+            base: format!("http://{}", listener.local_addr().unwrap()),
+            key: "public-test".into(),
+            http: client().unwrap(),
+        };
+        let server = std::thread::spawn(move || {
+            for (method, reply) in [
+                ("GET /rest/v1/profiles?", "[]"),
+                ("POST /auth/v1/signup", "{}"),
+                ("POST /auth/v1/recover", "{}"),
+            ] {
+                let (mut client, _) = listener.accept().unwrap();
+                let mut input = BufReader::new(&client);
+                let mut first = String::new();
+                input.read_line(&mut first).unwrap();
+                assert!(first.starts_with(method) && !first.contains("fixture-password"));
+                let mut size = 0;
+                loop {
+                    let mut line = String::new();
+                    if input.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(len) = line.to_lowercase().strip_prefix("content-length: ") {
+                        size = len.trim().parse().unwrap();
+                    }
+                }
+                let mut bytes = vec![0; size];
+                input.read_exact(&mut bytes).unwrap();
+                if method.contains("signup") {
+                    let data: Value = serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(data["data"]["username"], "fixture");
+                    assert_eq!(data["password"], "fixture-password");
+                } else if method.contains("recover") {
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(&bytes).unwrap(),
+                        json!({"email":"a@example.invalid"})
+                    );
+                } else {
+                    assert!(first.contains("username=eq.fixture"));
+                }
+                write!(client,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{reply}").unwrap();
+            }
+        });
+        api.register("a@example.invalid", "fixture-password", "Test", "fixture")
+            .unwrap();
+        api.recovery("a@example.invalid").unwrap();
+        server.join().unwrap();
     }
 
     #[test]

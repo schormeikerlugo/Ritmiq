@@ -15,7 +15,10 @@ impl Shell {
             .build();
         name(&avatar, "Cuenta");
         self.link(&avatar, View::Profile);
-        if self.demo {
+        if self.connected() {
+            avatar.set_child(Some(&self.avatar(36)));
+            header.append(&avatar);
+        } else if self.demo {
             header.append(&avatar);
         }
         let title = heading(
@@ -24,7 +27,7 @@ impl Shell {
             } else {
                 "Tu biblioteca"
             },
-            2,
+            if downloads { 1 } else { 2 },
         );
         title.set_hexpand(true);
         header.append(&title);
@@ -34,6 +37,15 @@ impl Shell {
         header.append(&find);
         header.append(&create);
         page.append(&header);
+        if downloads {
+            let subtitle = label(
+                "Música guardada en este dispositivo para escuchar sin conexión.",
+                "secondary",
+            );
+            subtitle.set_wrap(true);
+            subtitle.set_margin_top(6);
+            page.append(&subtitle);
+        }
 
         let results = column(8);
         let query = ui::search("Buscar en biblioteca…");
@@ -393,7 +405,15 @@ impl Shell {
                 let number = label(&(i + 1).to_string(), "song-number");
                 number.set_xalign(0.5);
                 number.set_width_chars(3);
-                content.append(&number);
+                let slot = gtk::Overlay::new();
+                slot.set_size_request(26, 22);
+                slot.set_child(Some(&number));
+                let bars = views::pulse_bars();
+                slot.add_overlay(&bars);
+                let hover = Icon::Play.filled(14);
+                hover.add_css_class("hover-icon");
+                slot.add_overlay(&hover);
+                content.append(&slot);
             }
             if !album {
                 let size = if library { 56 } else { 44 };

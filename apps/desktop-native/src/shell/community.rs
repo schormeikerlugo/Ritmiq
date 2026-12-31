@@ -165,6 +165,7 @@ impl Shell {
             |api| api.profile(),
             |s, p| {
                 s.social.profile.replace(Some(p));
+                s.account();
             },
         );
     }
@@ -202,23 +203,26 @@ impl Shell {
         page.set_spacing(12);
         let profile = *view == View::Profile;
         let sharing = matches!(view, View::ShareTrack(_) | View::ShareList(_));
+        if !sharing {
+            page.add_css_class(if profile { "profile-page" } else { "friends" });
+            let inset = ((self.layout.get().center - if profile { 750 } else { 1120 }) / 2).max(0);
+            page.set_margin_start(inset);
+            page.set_margin_end(inset);
+        }
         let top = row(8);
         let title = heading(
             if profile {
                 "Mi perfil"
             } else if sharing {
-                "Compartir"
+                "Compartir con amigo"
             } else {
                 "Amigos"
             },
-            1,
+            2,
         );
         title.set_hexpand(true);
         top.append(&title);
         if !profile && !sharing {
-            let jam = button("Jam", Icon::Radio);
-            self.link(&jam, View::Jam);
-            top.append(&jam);
             let me = ui::icon_button(Icon::User, "Mi perfil");
             self.link(&me, View::Profile);
             top.append(&me);
@@ -232,8 +236,32 @@ impl Shell {
             }
             s.page(false);
         });
-        top.append(&refresh);
+        if !sharing {
+            top.append(&refresh);
+        }
         page.append(&top);
+        if !profile && !sharing {
+            let banner = detail(
+                Icon::Radio,
+                "Escuchen juntos",
+                "Sincroniza la música con tus amigos",
+            );
+            banner.add_css_class("jam-banner");
+            let jam = ui::button(
+                if self.in_jam() {
+                    "Ver Jam"
+                } else {
+                    "Iniciar Jam"
+                },
+                None,
+                Variant::Primary,
+                Size::Small,
+            );
+            jam.add_css_class("pill");
+            self.link(&jam, View::Jam);
+            banner.append(&jam);
+            page.append(&banner);
+        }
         let missing = if profile {
             self.social.profile.borrow().is_none()
         } else {
@@ -276,7 +304,8 @@ impl Shell {
                     Icon::UserPlus,
                 ),
                 ("Buscar", Icon::Search),
-                ("Bandeja", Icon::Inbox),
+                (if compact { "Bandeja" } else { "Compartido" }, Icon::Inbox),
+                ("Actividad", Icon::Bell),
             ],
             tab,
             move |i| {
@@ -286,6 +315,7 @@ impl Shell {
                 }
             },
         );
+        tabs.add_css_class("social-tabs");
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(PolicyType::Automatic)
             .vscrollbar_policy(PolicyType::Never)
@@ -296,6 +326,16 @@ impl Shell {
             1 => self.requests_page(page, data, owner),
             2 => self.find_page(page),
             3 => self.inbox_page(page, data),
+            4 => {
+                if data.listening.is_empty() {
+                    note(page, "Ningún amigo está escuchando música ahora.");
+                }
+                for p in &data.friends {
+                    if let Some(active) = data.listening.get(&p.user_id) {
+                        page.append(&self.person_line(p, active, true));
+                    }
+                }
+            }
             _ => {
                 let unread = data.items.iter().filter(|i| i.read_at.is_none()).count();
                 let count = data.friends.len();
@@ -326,15 +366,7 @@ impl Shell {
                     let active = data.listening.get(&id);
                     let caption = active
                         .map_or_else(|| person.handle(), |t| format!("Escuchando ahora · {t}"));
-                    let line = detail(
-                        if active.is_some() {
-                            Icon::Headphones
-                        } else {
-                            Icon::User
-                        },
-                        person.name(),
-                        &caption,
-                    );
+                    let line = self.person_line(person, &caption, active.is_some());
                     if let Some(room) = self.hosted_room() {
                         self.action(
                             &line,
@@ -362,6 +394,51 @@ impl Shell {
             }
         }
     }
+    fn person_line(&self, person: &Person, caption: &str, active: bool) -> gtk::Box {
+        let line = row(12);
+        line.add_css_class("friend-row");
+        if active {
+            line.add_css_class("listening");
+        }
+        if let Some(image) = person
+            .avatar_url
+            .as_deref()
+            .and_then(|u| self.stored_picture(u, "avatars", 42))
+        {
+            image.add_css_class("avatar");
+            line.append(&image);
+        } else {
+            let initial = person
+                .name()
+                .chars()
+                .next()
+                .unwrap_or('R')
+                .to_uppercase()
+                .to_string();
+            let avatar = label(&initial, "initial");
+            avatar.set_xalign(0.5);
+            avatar.set_size_request(42, 42);
+            avatar.set_valign(Align::Center);
+            line.append(&avatar);
+        }
+        let info = column(3);
+        info.set_valign(Align::Center);
+        info.append(&text(person.name(), "track-title"));
+        if active {
+            info.append(&text(&person.handle(), "secondary"));
+        }
+        info.append(&text(
+            caption,
+            if active {
+                "playing-caption"
+            } else {
+                "secondary"
+            },
+        ));
+        line.append(&info);
+        line
+    }
+
     fn requests_page(self: &Rc<Self>, page: &gtk::Box, d: &Community, owner: Uuid) {
         if d.requests.is_empty() && d.invites.is_empty() {
             note(page, "No tienes solicitudes ni invitaciones pendientes.");
@@ -454,7 +531,7 @@ impl Shell {
             note(page, "Sin resultados.");
         }
         for p in results.iter() {
-            let line = detail(Icon::User, p.name(), &p.handle());
+            let line = self.person_line(p, &p.handle(), false);
             match p.status.as_deref() {
                 Some("none") => self.action(
                     &line,
@@ -476,17 +553,24 @@ impl Shell {
             );
             return;
         };
-        page.append(&detail(
-            Icon::Music,
-            &title,
-            "Se excluyen los archivos locales.",
-        ));
+        if let View::ShareTrack(i) = *view {
+            let preview = self.track(i, 44);
+            preview.add_css_class("share-preview");
+            page.append(&preview);
+        } else {
+            page.append(&detail(
+                Icon::ListMusic,
+                &title,
+                "Se excluyen los archivos locales.",
+            ));
+        }
         let message = field(page, "Mensaje opcional", "", 280);
+        page.append(&label("ENVIAR A", "eyebrow"));
         if d.friends.is_empty() {
             note(page, "Añade un amigo para poder enviarle música.");
         }
         for p in &d.friends {
-            let line = detail(Icon::User, p.name(), &p.handle());
+            let line = self.person_line(p, &p.handle(), false);
             let send = button("Enviar", Icon::Send);
             let (id, body, message) = (p.user_id, body.clone(), message.clone());
             self.click(&send, move |s| {
@@ -660,6 +744,7 @@ impl Shell {
                 move |api| api.update_profile(fields.0, fields.1, fields.2, fields.3),
                 |s, p| {
                     s.social.profile.replace(Some(p));
+                    s.account();
                     s.notify("Perfil actualizado.");
                 },
             );
@@ -718,6 +803,23 @@ impl Shell {
             std::fs::create_dir_all(&out).unwrap();
             self.root.set_size_request(1280, 800);
             theme::reduce_motion(&self.root, true);
+            self.account();
+            self.mock_history();
+            let original = self.catalog.borrow().clone();
+            {
+                let mut c = self.catalog.borrow_mut();
+                for (i, t) in c.media.iter_mut().take(TRACKS.len()).enumerate() {
+                    t.art = TRACKS[i].art;
+                    t.title = TRACKS[i].title.into();
+                    t.artist = TRACKS[i].artist.into();
+                }
+                for (i, (title, _)) in model::LISTS.iter().enumerate() {
+                    if let Some(l) = c.lists.get_mut(&i) {
+                        l.title = (*title).into();
+                        l.art = (i > 0).then_some(i + 9);
+                    }
+                }
+            }
             self.navigate(View::Friends);
             let win = gtk::Window::builder()
                 .decorated(false)
@@ -726,9 +828,14 @@ impl Shell {
             win.present();
             capture::settle(&self.root);
             for (file, view, mode) in [
+                ("account-home", View::Home, Theme::Dark),
+                ("account-home-light", View::Home, Theme::Light),
                 ("friends", View::Friends, Theme::Dark),
                 ("profile", View::Profile, Theme::Light),
                 ("jam", View::Jam, Theme::Dark),
+                ("settings", View::Settings, Theme::Dark),
+                ("stats", View::Stats, Theme::Dark),
+                ("share", View::ShareTrack(0), Theme::Dark),
             ] {
                 self.navigate(view);
                 theme::set(&self.root, mode);
@@ -737,6 +844,7 @@ impl Shell {
             }
             win.set_child(gtk::Widget::NONE);
             win.destroy();
+            self.catalog.replace(original);
         }
         for width in [940, 1280, 1920] {
             self.reflow(width, 800, false);
@@ -751,7 +859,7 @@ impl Shell {
             ] {
                 self.navigate(view.clone());
                 if view == View::Friends {
-                    for i in 0..4 {
+                    for i in 0..5 {
                         self.social.tab.set(i);
                         self.page(false);
                         assert!(!self.social.busy.get());

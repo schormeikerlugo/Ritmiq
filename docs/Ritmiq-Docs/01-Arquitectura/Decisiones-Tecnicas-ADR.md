@@ -493,4 +493,10 @@ Se separan dos pruebas: arranque de los ejecutables completos con perfiles vací
 
 La ventana de acceso puede abrirse sin inicializar GStreamer. El escaneo se comparte por proceso y se adelanta en segundo plano al abrir una biblioteca o una cuenta. Las listas de más de 80 entradas en la cola, Artistas y Añadir canciones usan GtkListView con creación de filas bajo demanda. En Cairo se actualizan el progreso pasivo y el giro de la portada con el reloj de reproducción. El renderizado acelerado conserva la animación CSS. Detalles, límites y resultados en [[Desktop-Native-Rendimiento]].
 
+## ADR-063 — Interfaz de cuenta y movimiento en GTK4 (2026-12-31)
+
+El cliente nativo comparte la composición de Inicio entre los datos de muestra y la biblioteca de la cuenta. Las imágenes se decodifican con límites de tamaño y se restringen a Cortex y al almacenamiento público del proyecto. El acceso ocupa la ventana completa y mantiene el perfil local y el llavero opcional. Jam, Compartir y Atajos usan una capa modal en la ventana.
+
+La onda del acceso usa un reloj de fotogramas y una textura de fondo precalculada. Los brillos de actividad permanecen visibles y los pulsos se limitan en el tiempo para evitar un redibujado continuo en monitores de alta frecuencia. Correspondencias y límites en [[Desktop-Native-Interfaz]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.
