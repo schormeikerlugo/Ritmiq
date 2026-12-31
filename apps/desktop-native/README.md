@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-alpha.10
+# Ritmiq Native · 2.0.0-alpha.11
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,15 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.11
+
+- **Barra lateral y reproductor:** los controles en reposo son transparentes. Se resalta la sección seleccionada y, al pasar el puntero o navegar con el teclado, aparecen los botones de reproducción con un halo morado. Los estilos se aplican dentro de Ritmiq sin cambiar el tema del escritorio.
+- **Cabecera:** el avatar circular de 36 px abre el menú de cuenta. Con sesión iniciada, **Abrir archivos** está en ese menú y sigue disponible con **Ctrl+O**. Si dos playlists tienen la misma prioridad se ordenan por fecha de creación, respetando los cambios locales pendientes.
+- **Inicio:** la racha cumplida tiene un halo naranja con chispas y las estadísticas mensuales muestran notas sobre un halo morado. El movimiento vuelve al recuperar el foco de la ventana.
+- **Portadas:** se consultan las imágenes de `track_art` por lotes. Se da prioridad a la portada personalizada y se usa Cortex en la red local cuando está disponible. Si falla la imagen de una pista se prueban las alternativas del catálogo y la miniatura del vídeo. Se descargan solo imágenes, sin credenciales ni redirecciones.
+
+[Inicio en reposo](samples/home.png) · [Controles resaltados y efectos](samples/home-hover.png) · [Reproductor en pausa](samples/playlist.png)
 
 ### Novedades de alpha.10
 
@@ -22,7 +31,7 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 
 La revisión alpha.9 usa las referencias de Electron 1.13.0. El acceso ocupa la ventana completa y conserva **Recordarme** y **Usar archivos locales**. **Crear una** y **¿Olvidaste tu contraseña?** envían la solicitud a Supabase al confirmar el formulario. La confirmación de cuenta y el cambio de contraseña se completan mediante los enlaces del correo.
 
-Al entrar, Inicio combina el nombre público, los accesos rápidos, las tarjetas de actividad, el historial y las portadas. **Continúa escuchando** muestra pistas disponibles con al menos 30 segundos escuchados y menos del 80 % de su duración en los últimos 30 días. Las filas sin contenido se omiten. El avatar y las portadas personalizadas se obtienen del almacenamiento público del propio proyecto. Cortex sirve las imágenes de pistas y artistas. Se usan iniciales o iconos si faltan imágenes.
+Al entrar, Inicio combina el nombre público, los accesos rápidos, las tarjetas de actividad, el historial y las portadas. **Continúa escuchando** muestra pistas disponibles con al menos 30 segundos escuchados y menos del 80 % de su duración en los últimos 30 días. Las filas sin contenido se omiten. El avatar procede del almacenamiento público del proyecto. Las playlists admiten además portadas de proveedores compatibles. Se usan iniciales o iconos si faltan imágenes.
 
 El botón de reproducción aparece al pasar el ratón o enfocar una tarjeta. Jam, Compartir y Atajos se abren sobre la vista actual y se cierran con Esc. Ajustes reúne apariencia, privacidad, reproducción y una curva del ecualizador. Los brillos naranja y morado permanecen visibles. Las partículas se activan al entrar, enfocar o pasar el puntero durante un máximo de 5,6 segundos. **Reducir movimiento** y las preferencias de GTK desactivan los efectos.
 
@@ -121,6 +130,9 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 
 ```sh
 cargo test --locked
+cargo build --locked --example shell
+G_DEBUG=fatal-warnings python3 -B scripts/headless.py --host-theme target/debug/examples/shell captures/host
+G_DEBUG=fatal-warnings python3 -B scripts/headless.py --host-theme --wayland target/debug/examples/shell captures/interaction --interaction
 cargo build --locked --example sync
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py target/debug/examples/sync captures/sync
 RITMIQ_SOCIAL_CAPTURES=captures/social10 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
@@ -128,6 +140,8 @@ RITMIQ_TEST_NOTICES=isolated cargo test --locked --lib --config 'target.x86_64-u
 cargo build --locked --release
 python3 -B scripts/headless.py --wayland dbus-run-session -- python3 -B scripts/check-motion.py target/release/ritmiq-native captures/motion9
 ```
+
+`--host-theme` reproduce el CSS de `gtk-4.0` en el perfil temporal. El recorrido `--interaction` requiere Cage y guarda muestras del movimiento, los controles resaltados y el modo reducido. La prueba opcional `isolated_images` requiere GTK aislado y `RITMIQ_CHECK_COVERS` con una lista JSON de URL públicas admitidas.
 
 `cargo test --locked --lib public_realtime -- --ignored` negocia TLS y comprueba la respuesta de Supabase al mensaje de conexión sin entrar en una sala ni iniciar sesión. La prueba de una Jam con dos cuentas y una TV física requiere dispositivos autorizados.
 

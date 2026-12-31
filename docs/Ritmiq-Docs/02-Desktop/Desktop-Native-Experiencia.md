@@ -64,4 +64,6 @@ En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.11: La llama y los auriculares tienen halos naranja y morado. Las partículas se reactivan al recuperar el foco y descansan tras 5,6 s. Véase [[Desktop-Native-Interfaz]].
+
 - 2026-12-31 — 2.0.0-alpha.10: guía de seis pasos, estados de racha, trofeos, avisos, historial, letras sincronizadas y espectro de audio.

@@ -58,6 +58,8 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.11: El avatar de la cuenta se prioriza en la cola de imágenes públicas. La prueba de compartición incluye los nuevos campos visuales de Identity. Véase [[Desktop-Native-Interfaz]].
+
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. Actividad incorpora eventos de playlists y notificaciones leídas por cuenta; los trofeos y el historial proceden del servidor.
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. Se agregan avatar, lista de actividad, diálogos de Jam y Compartir, y resumen de estadísticas con mapa por período.

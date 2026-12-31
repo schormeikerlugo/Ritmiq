@@ -56,6 +56,8 @@ En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio di
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.11: El menú del avatar incluye Abrir archivos con sesión iniciada. El recorrido --interaction comprueba avatar y botones circulares. scripts/headless.py --host-theme copia los estilos de GTK4 al entorno de prueba. Véase [[Desktop-Native-Interfaz]].
+
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. View::Welcome y View::Award son diálogos; View::History muestra eventos filtrados. El panel de letras permite saltos por marca temporal.
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. El acceso ocupa toda la ventana. Inicio, diálogos y barra superior se adaptan al perfil real.

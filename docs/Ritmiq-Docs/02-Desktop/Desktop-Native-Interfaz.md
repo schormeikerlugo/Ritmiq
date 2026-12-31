@@ -14,6 +14,11 @@ archivos:
   - apps/desktop-native/src/activity.rs
   - apps/desktop-native/src/theme.rs
   - apps/desktop-native/src/shell/desktop.css
+  - apps/desktop-native/src/shell/controls.css
+  - apps/desktop-native/src/shell/experience.css
+  - apps/desktop-native/src/shell/cortex.rs
+  - apps/desktop-native/scripts/headless.py
+  - apps/desktop-native/examples/shell.rs
   - apps/desktop-native/src/shell/account.rs
   - apps/desktop-native/src/shell/art.rs
   - apps/desktop-native/src/shell/collection.rs
@@ -36,7 +41,7 @@ tags: [desktop, rust, gtk4, estilos, animacion]
 
 # Ritmiq Native — revisión de interfaz de escritorio
 
-Revisión de 2.0.0-alpha.9 posterior a [[Desktop-Native-Rendimiento]]. Referencia: [[Desktop-Referencia-Visual]]. La UI usa GTK4, las familias y los iconos de [[Desktop-Native-Diseno]]. El cliente Electron y la interfaz compartida se mantienen intactos.
+Revisiones 2.0.0-alpha.9 a alpha.11 posteriores a [[Desktop-Native-Rendimiento]]. Referencia: [[Desktop-Referencia-Visual]]. La UI usa GTK4, las familias y los iconos de [[Desktop-Native-Diseno]]. El cliente Electron y la interfaz compartida se mantienen intactos.
 
 ## Alcance del análisis
 
@@ -55,15 +60,30 @@ El inventario de Electron comprende 13 rutas, 111 componentes, 89 módulos CSS, 
 | SettingsView y EqCurve | Secciones centradas, tarjeta de cuenta, controles de tema y movimiento, interruptores, curva de seis bandas y gestión de almacenamiento. |
 | StatsView y ActivityHeatmap | Resumen del período, reproducciones, minutos, pistas, artistas, días activos y mapa de actividad por fecha en la zona del perfil. El mapa corresponde al intervalo seleccionado. |
 
+## Controles de alpha.11
+
+`theme::install` registra los selectores de Ritmiq con prioridad USER + 1. `controls.css` separa los estados de reposo, selección, foco y puntero. Los botones de reproducción rápida miden 24 px en el lateral y 30 px en los accesos de Inicio. El avatar de 36 px se recorta en círculo, con el indicador de conexión superpuesto. Abrir archivos se encuentra en el menú de la cuenta o en la barra superior del perfil local; Ctrl+O funciona en ambos.
+
+Las playlists con la misma prioridad usan la fecha de creación ascendente y el identificador como desempate estable. La combinación de cambios preserva la reorganización manual pendiente.
+
 ## Imágenes y movimiento
 
-La caché de imágenes limita las descargas a tres tareas simultáneas. Acepta imágenes públicas desde Cortex y las rutas de avatars y playlist-covers en el origen HTTPS configurado. No sigue redirecciones ni adjunta la sesión a esas solicitudes. Los datos se limitan a 2 MiB por imagen y se decodifican a un máximo de 300 px en segundo plano. La caché contiene hasta 80 texturas por ventana. Las miniaturas de playlist se conservan en la base de comparación de [[Desktop-Native-Sincronizacion]].
+La caché de imágenes limita las descargas a tres tareas simultáneas. Acepta imágenes de Cortex, las rutas de avatars y playlist-covers en el origen HTTPS configurado y las portadas HTTPS de Apple, Deezer, Spotify y Last.fm. Para pistas se admite también la miniatura de i.ytimg.com generada a partir del identificador validado. No sigue redirecciones ni adjunta la sesión a esas solicitudes. Los datos se limitan a 2 MiB por imagen y se decodifican a un máximo de 300 px en segundo plano. La caché contiene hasta 80 texturas por ventana. Las miniaturas de playlist se conservan en la base de comparación de [[Desktop-Native-Sincronizacion]].
+
+`Artwork::resolve` agrupa hasta 100 solicitudes y deduplica identificadores antes de consultar `Session::track_art`. La comprobación de salud de Cortex se conserva un minuto. `Request::sources` prioriza la portada personalizada, luego la LAN, las coincidencias de catálogo y la miniatura del vídeo. En pistas editadas se omite la LAN y se exige que el título y el artista coincidan para usar la portada del índice. Las imágenes se recortan al centro. Se priorizan avatares y se permite reintentar un fallo tras un minuto al volver a mostrar la vista.
 
 El acceso reproduce las 56 barras y sus fases deterministas. El fondo se calcula una vez como textura. El reloj de GTK limita los repintados de la onda a unos 30 por segundo en GPU y 12 en Cairo. La deriva de fondo dura 22 s en GPU. La entrada del logotipo dura 600 ms, la del texto 700 ms y la del formulario 220 ms. Se reutilizan las curvas y duraciones de tokens.css. Los controles cambian de estado en 120–220 ms. El movimiento respeta las preferencias del sistema y la aplicación.
 
 Los brillos naranja y morado de Inicio permanecen visibles. Para evitar repintados permanentes a 144 Hz, las partículas y pulsos se activan al entrar, enfocar o pasar el puntero por las tarjetas y descansan tras 5,6 s. Cairo evita las animaciones continuas más costosas de los botones y el fondo de los diálogos. Las fotografías, los fondos y el texto pueden variar según el contenido y el renderizador.
 
-## Validación
+## Validación de alpha.11
+
+- En Arch y Fedora pasaron 45 pruebas ordinarias y el recorrido de cuenta ficticia con el CSS de cada equipo. En Fedora se probaron además 934×1000 y 1680×680.
+- Arch: 40 escenas y 12 cambios de disposición con Wallbash y con la configuración predeterminada. Las zonas de barra lateral, cabecera y reproductor coincidieron en las 40 escenas. En 20 capturas cambió la intensidad del texto de ayuda del filtro de playlists.
+- En Wayland aislado se comprobó el movimiento de la llama y las notas, el resplandor de los controles y la ausencia de cambios entre dos capturas con movimiento reducido. Se probaron 32 imágenes públicas con GTK: 28 portadas de playlist, tres de Cortex y una miniatura de vídeo. Las muestras del repositorio son ficticias.
+- Muestra de siete segundos tras el arranque en Arch: 0 % de un núcleo y 59,8 MiB PSS en la demostración con Cairo; 0,14 % y 207,1 MiB PSS con la ventana de la cuenta en Hyprland. El coste de la sesión real supera el objetivo de memoria en reposo.
+
+## Validación de alpha.9
 
 - Arch y Fedora: 37 pruebas normales y recorrido GTK de cuenta ficticia. Las pruebas de registro y recuperación usan HTTP local sin enviar correos. Entre sistemas, 12 de 16 capturas de acceso y cuenta coincidieron píxel por píxel. Las restantes difirieron en el cursor de entrada o una pequeña región de texto.
 - Arch: 40 escenas de ventana, 12 cambios de disposición, 46 del catálogo y ocho formatos de audio sintético. Se conservan las cinco zonas principales de Inicio en los diez casos de geometría. El recorrido de la fase 8 coincide en 46/46 imágenes del catálogo y 30/40 de ventana; cambiaron búsqueda y ajustes. Las muestras se encuentran en apps/desktop-native/samples/.
@@ -71,6 +91,8 @@ Los brillos naranja y morado de Inicio permanecen visibles. Para evitar repintad
 - Quedan diferencias frente a Electron: los efectos de hitos, notificaciones especiales, tutorial, visualizador y flujos todavía no implementados en GTK no están cubiertos. La composición del acceso conserva las opciones del cliente nativo. No se realizaron operaciones de escritura sobre cuentas reales durante los ensayos.
 
 ## Notas / Changelog
+
+- 2026-12-31 — 2.0.0-alpha.11: aislamiento de estilos GTK, ajustes de navegación y reproducción, portadas con respaldo y efectos de actividad. ADR-065.
 
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. La guía, los trofeos, los avisos especiales y el visualizador pendientes de alpha.9 se integran en esta revisión.
 

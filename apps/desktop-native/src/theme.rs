@@ -29,7 +29,8 @@ pub fn install() -> Result<(), String> {
         include_str!("shell/style.css"),
         include_str!("shell/catalog.css"),
         include_str!("shell/desktop.css"),
-        include_str!("shell/experience.css")
+        include_str!("shell/experience.css"),
+        include_str!("shell/controls.css")
     ));
     if !errors.borrow().is_empty() {
         return Err(errors.borrow().join("\n"));
@@ -37,7 +38,10 @@ pub fn install() -> Result<(), String> {
     gtk::style_context_add_provider_for_display(
         &gdk::Display::default().ok_or("Sin pantalla GTK")?,
         &provider,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        // Desktop-wide gtk-4.0/gtk.css is loaded at USER, above APPLICATION.
+        // Keep our scoped component rules independent of the host button
+        // metrics and palette. Never change GtkSettings or the user's files.
+        gtk::STYLE_PROVIDER_PRIORITY_USER + 1,
     );
     Ok(())
 }

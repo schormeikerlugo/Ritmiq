@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.11: La apertura de archivos con sesión iniciada se mueve al menú de la cuenta. Se conserva Ctrl+O y el acceso directo en el perfil local. Véase [[Desktop-Native-Interfaz]].
+
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. La sonda de Engine analiza PCM solo mientras está activo el visualizador. El recorrido de calibración incluye una letra LRC y el estado de pausa.
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. La curva de seis bandas responde a los deslizadores y a los preajustes; el reproductor indica preparación y carga de portadas.

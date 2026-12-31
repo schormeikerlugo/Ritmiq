@@ -17,7 +17,17 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-const HOME: &str = "http://192.168.50.10:3939";
+pub(super) const HOME: &str = "http://192.168.50.10:3939";
+
+pub(super) fn available(http: &reqwest::blocking::Client) -> bool {
+    http.get(format!("{HOME}/health"))
+        .timeout(Duration::from_secs(1))
+        .send()
+        .ok()
+        .filter(|r| r.status() == 200)
+        .and_then(|r| serde_json::from_reader::<_, serde_json::Value>(r.take(4096)).ok())
+        .is_some_and(|v| v["ok"] == true && v["service"] == "ritmiq")
+}
 const MAX: u64 = 512 * 1024 * 1024;
 const INVALID: &str = "Cortex devolvió un audio incompleto o no válido.";
 const IO: &str = "No se pudo guardar la descarga. Comprueba el espacio disponible.";
@@ -251,17 +261,7 @@ impl Session {
                 .map_err(|_| "No se pudo contactar con Cortex.")?;
             receive(response, dir, progress)
         };
-        if self
-            .api
-            .http
-            .get(format!("{HOME}/health"))
-            .timeout(Duration::from_secs(1))
-            .send()
-            .ok()
-            .filter(|r| r.status() == 200)
-            .and_then(|r| serde_json::from_reader::<_, serde_json::Value>(r.take(4096)).ok())
-            .is_some_and(|v| v["ok"] == true && v["service"] == "ritmiq")
-        {
+        if available(&self.api.http) {
             let url = Url::parse(&format!("{HOME}/download/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID)?;
             match get(url) {

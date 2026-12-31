@@ -1,13 +1,18 @@
-//! Public thumbnails from Cortex and our own Supabase storage. No bearer or redirects.
-use super::{remote::CORTEX, sync::valid_video};
+//! Only the metadata lookup is authenticated. Image requests never carry a bearer.
+use super::{
+    catalog::Catalog,
+    cortex,
+    remote::{CORTEX, Session},
+    sync::valid_video,
+};
 use gtk::{gdk, gio, glib, prelude::*};
 use reqwest::blocking::Client;
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     io::Read,
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 enum ImageRef {
@@ -39,7 +44,7 @@ impl ImageRef {
     }
 }
 
-pub(super) fn storage(base: &str, raw: &str, bucket: &str) -> Option<String> {
+fn storage(base: &str, raw: &str, bucket: &str) -> Option<String> {
     let url = reqwest::Url::parse(raw).ok()?;
     let base = reqwest::Url::parse(base).ok()?;
     (url.scheme() == "https"
@@ -53,50 +58,293 @@ pub(super) fn storage(base: &str, raw: &str, bucket: &str) -> Option<String> {
     .then(|| url.to_string())
 }
 
+// Never pass an arbitrary URL from a shared playlist to the HTTP client.
+fn cdn(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    let host = url.host_str()?;
+    (url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && (host.ends_with(".mzstatic.com")
+            || host.ends_with(".dzcdn.net")
+            || matches!(host, "i.scdn.co" | "lastfm.freetls.fastly.net")))
+    .then(|| url.to_string())
+}
+
+pub(super) fn public_picture(base: &str, raw: &str, bucket: &str) -> Option<String> {
+    storage(base, raw, bucket).or_else(|| {
+        if bucket == "playlist-covers" {
+            cdn(raw)
+        } else {
+            None
+        }
+    })
+}
+
+#[derive(Clone, serde::Deserialize)]
+struct Match {
+    yt_id: String,
+    status: String,
+    cover_url: Option<String>,
+    cover_small_url: Option<String>,
+    artist_image_url: Option<String>,
+    matched_title: Option<String>,
+    matched_artist: Option<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct Request {
+    yt: String,
+    custom: Option<String>,
+    edited: Option<(String, String)>,
+    artist: bool,
+}
+
+impl Request {
+    pub fn track(catalog: &Catalog, id: usize) -> Option<Self> {
+        let track = catalog.cloud.tracks.get(&id)?;
+        let item = catalog.media.get(id)?;
+        let yt = track.yt.as_ref().filter(|s| valid_video(s))?.clone();
+        Some(Self {
+            yt,
+            custom: track.cover_url.as_deref().and_then(cdn),
+            edited: track
+                .metadata_edited
+                .then(|| (item.title.to_lowercase(), item.artist.to_lowercase())),
+            artist: false,
+        })
+    }
+
+    fn sources(&self, lan: bool, entry: Option<&Match>) -> Vec<String> {
+        let mut urls = Vec::new();
+        let yt = &self.yt;
+        if self.artist {
+            if lan {
+                urls.push(format!("{}/art/artist/{yt}", cortex::HOME));
+            }
+            urls.extend(
+                entry
+                    .and_then(|m| m.artist_image_url.as_deref())
+                    .and_then(cdn),
+            );
+            if urls.is_empty() {
+                urls.push(format!("{CORTEX}/art/artist/{yt}"));
+            }
+            return urls;
+        }
+        urls.extend(self.custom.clone());
+        if lan && self.edited.is_none() {
+            urls.push(format!("{}/art/track/{yt}?s=300", cortex::HOME));
+        }
+        if let Some(m) = entry
+            && m.status == "found"
+            && self.edited.as_ref().is_none_or(|(title, artist)| {
+                m.matched_title
+                    .as_ref()
+                    .is_some_and(|s| s.to_lowercase() == *title)
+                    && m.matched_artist
+                        .as_ref()
+                        .is_some_and(|s| s.to_lowercase() == *artist)
+            })
+        {
+            for url in [m.cover_small_url.as_deref(), m.cover_url.as_deref()]
+                .into_iter()
+                .flatten()
+                .filter_map(cdn)
+            {
+                if !urls.contains(&url) {
+                    urls.push(url);
+                }
+            }
+        }
+        if urls.is_empty() && self.edited.is_none() && entry.is_none() {
+            urls.push(format!("{CORTEX}/art/track/{yt}?s=300"));
+        }
+        urls.push(format!("https://i.ytimg.com/vi/{yt}/hqdefault.jpg"));
+        urls
+    }
+}
+
+type Sources = Vec<String>;
+type Pixels = (i32, i32, usize, glib::Bytes);
+
+fn download(client: &Client, url: &str) -> Option<Pixels> {
+    let r = client
+        .get(url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .ok()?;
+    if r.status() != 200
+        || !matches!(
+            r.headers()
+                .get("content-type")?
+                .to_str()
+                .ok()?
+                .split(';')
+                .next()?,
+            "image/jpeg" | "image/png" | "image/webp"
+        )
+    {
+        return None;
+    }
+    let mut data = Vec::new();
+    r.take(2_097_153).read_to_end(&mut data).ok()?;
+    if data.len() > 2_097_152
+        || !(data.starts_with(&[0xff, 0xd8])
+            || data.starts_with(b"\x89PNG\r\n\x1a\n")
+            || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP")))
+    {
+        return None;
+    }
+    decode(data)
+}
+
+fn decode(data: Vec<u8>) -> Option<Pixels> {
+    let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
+    let pix = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
+        &input,
+        300,
+        300,
+        true,
+        gio::Cancellable::NONE,
+    )
+    .ok()?;
+    // Cover-fit landscape thumbnails and portraits instead of letterboxing them.
+    let size = pix.width().min(pix.height());
+    let crop = pix.new_subpixbuf(
+        (pix.width() - size) / 2,
+        (pix.height() - size) / 2,
+        size,
+        size,
+    );
+    let pix = if !crop.has_alpha() {
+        crop.add_alpha(false, 0, 0, 0).ok()?
+    } else if size == pix.width() {
+        crop
+    } else {
+        // A subpixbuf can keep the stride of its wider parent, with a short
+        // last row. Pack it before handing the pixel bytes to GDK.
+        let packed = gtk::gdk_pixbuf::Pixbuf::new(crop.colorspace(), true, 8, size, size)?;
+        crop.copy_area(0, 0, size, size, &packed, 0, 0);
+        packed
+    };
+    Some((size, size, pix.rowstride() as usize, pix.read_pixel_bytes()))
+}
+
 #[derive(Default)]
 pub(super) struct Artwork {
-    waiting: RefCell<HashMap<String, Vec<ImageRef>>>,
-    tasks: RefCell<VecDeque<String>>,
-    missing: RefCell<HashSet<String>>,
-    ready: RefCell<HashMap<String, gdk::Texture>>,
+    pending: RefCell<VecDeque<(Request, ImageRef)>>,
+    resolving: Cell<bool>,
+    lan: Cell<Option<(Instant, bool)>>,
+    matches: RefCell<HashMap<String, Option<Match>>>,
+    waiting: RefCell<HashMap<Sources, Vec<ImageRef>>>,
+    tasks: RefCell<VecDeque<Sources>>,
+    missing: RefCell<HashMap<Sources, Instant>>,
+    ready: RefCell<HashMap<Sources, gdk::Texture>>,
     workers: Cell<usize>,
 }
 
 impl Artwork {
-    pub fn bind(self: &Rc<Self>, http: &Client, yt: &str, image: &gtk::Image) {
-        if valid_video(yt) {
-            self.enqueue(
-                http,
-                &format!("{CORTEX}/art/track/{yt}?s=300"),
-                ImageRef::Icon(image.downgrade()),
-            );
-        }
+    pub fn bind(self: &Rc<Self>, session: &Session, request: &Request, image: &gtk::Image) {
+        self.resolve(session, request.clone(), ImageRef::Icon(image.downgrade()));
     }
-    pub fn artist(self: &Rc<Self>, http: &Client, yt: &str, picture: &gtk::Picture) {
-        if valid_video(yt) {
-            self.enqueue(
-                http,
-                &format!("{CORTEX}/art/artist/{yt}"),
-                ImageRef::Hero(picture.downgrade()),
-            );
-        }
-    }
-    pub fn bind_storage(
-        self: &Rc<Self>,
-        http: &Client,
-        raw: &str,
-        bucket: &str,
-        image: &gtk::Image,
-    ) {
-        if let Some(url) = storage(env!("VITE_SUPABASE_URL"), raw, bucket) {
-            self.enqueue(http, &url, ImageRef::Icon(image.downgrade()));
-        }
-    }
-    fn enqueue(self: &Rc<Self>, http: &Client, url: &str, image: ImageRef) {
-        if self.missing.borrow().contains(url) {
+    fn resolve(self: &Rc<Self>, session: &Session, request: Request, image: ImageRef) {
+        self.pending.borrow_mut().push_back((request, image));
+        if self.resolving.replace(true) {
             return;
         }
-        if let Some(texture) = self.ready.borrow().get(url) {
+        let weak = Rc::downgrade(self);
+        let session = session.clone();
+        glib::spawn_future_local(async move {
+            while let Some(art) = weak.upgrade() {
+                let batch: Vec<_> = {
+                    let mut pending = art.pending.borrow_mut();
+                    pending.retain(|(_, img)| img.alive());
+                    let n = pending.len().min(100);
+                    pending.drain(..n).collect()
+                };
+                if batch.is_empty() {
+                    art.resolving.set(false);
+                    break;
+                }
+                let mut ids: Vec<_> = batch
+                    .iter()
+                    .map(|(r, _)| r.yt.clone())
+                    .filter(|id| !art.matches.borrow().contains_key(id))
+                    .collect();
+                ids.sort_unstable();
+                ids.dedup();
+                let lan = art
+                    .lan
+                    .get()
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(60));
+                drop(art);
+                let probe = lan.is_none().then(|| {
+                    let http = session.api.http.clone();
+                    gio::spawn_blocking(move || cortex::available(&http))
+                });
+                if !ids.is_empty() {
+                    let api = session.clone();
+                    let filter = format!("in.({})", ids.join(","));
+                    let result =
+                        gio::spawn_blocking(move || api.track_art::<Vec<Match>>(&filter)).await;
+                    if let Ok(Ok(rows)) = result
+                        && let Some(art) = weak.upgrade()
+                    {
+                        let mut known = art.matches.borrow_mut();
+                        if known.len() > 2048 {
+                            known.clear();
+                        }
+                        for id in ids {
+                            known.insert(id, None);
+                        }
+                        for row in rows {
+                            known.insert(row.yt_id.clone(), Some(row));
+                        }
+                    }
+                }
+                let local = match probe {
+                    Some(probe) => probe.await.unwrap_or(false),
+                    None => lan.is_some_and(|(_, ok)| ok),
+                };
+                let Some(art) = weak.upgrade() else { return };
+                if lan.is_none() {
+                    art.lan.set(Some((Instant::now(), local)));
+                }
+                for (request, image) in batch {
+                    if image.alive() {
+                        let sources = request.sources(
+                            local,
+                            art.matches
+                                .borrow()
+                                .get(&request.yt)
+                                .and_then(Option::as_ref),
+                        );
+                        art.enqueue(&session.api.http, sources, image);
+                    }
+                }
+            }
+        });
+    }
+    pub fn bind_storage(self: &Rc<Self>, http: &Client, raw: &str, image: &gtk::Image) {
+        self.enqueue(
+            http,
+            vec![raw.to_owned()],
+            ImageRef::Icon(image.downgrade()),
+        );
+    }
+    fn enqueue(self: &Rc<Self>, http: &Client, url: Sources, image: ImageRef) {
+        if self
+            .missing
+            .borrow()
+            .get(&url)
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(60))
+        {
+            return;
+        }
+        if let Some(texture) = self.ready.borrow().get(&url) {
             image.show(texture);
             return;
         }
@@ -106,7 +354,11 @@ impl Artwork {
         if list.len() > 1 {
             return;
         }
-        self.tasks.borrow_mut().push_back(url.to_owned());
+        if url[0].contains("/storage/v1/object/public/avatars/") {
+            self.tasks.borrow_mut().push_front(url);
+        } else {
+            self.tasks.borrow_mut().push_back(url);
+        }
         if self.workers.get() >= 3 {
             return;
         }
@@ -126,59 +378,11 @@ impl Artwork {
                 drop(art);
                 let client = http.clone();
                 let url = key.clone();
-                let bytes = gio::spawn_blocking(move || {
-                    let r = client
-                        .get(url)
-                        .timeout(Duration::from_secs(5))
-                        .send()
-                        .ok()?;
-                    if r.status() != 200
-                        || !matches!(
-                            r.headers()
-                                .get("content-type")?
-                                .to_str()
-                                .ok()?
-                                .split(';')
-                                .next()?,
-                            "image/jpeg" | "image/png" | "image/webp"
-                        )
-                    {
-                        return None;
-                    }
-                    let mut data = Vec::new();
-                    r.take(2_097_153).read_to_end(&mut data).ok()?;
-                    if data.len() > 2_097_152
-                        || !(data.starts_with(&[0xff, 0xd8])
-                            || data.starts_with(b"\x89PNG\r\n\x1a\n")
-                            || data.get(8..12) == Some(b"WEBP"))
-                    {
-                        return None;
-                    }
-                    // Bound decoded storage, including original playlist covers.
-                    let input = gio::MemoryInputStream::from_bytes(&glib::Bytes::from_owned(data));
-                    let pix = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(
-                        &input,
-                        300,
-                        300,
-                        true,
-                        gio::Cancellable::NONE,
-                    )
-                    .ok()?;
-                    let pix = if pix.has_alpha() {
-                        pix
-                    } else {
-                        pix.add_alpha(false, 0, 0, 0).ok()?
-                    };
-                    Some((
-                        pix.width(),
-                        pix.height(),
-                        pix.rowstride() as usize,
-                        pix.read_pixel_bytes(),
-                    ))
-                })
-                .await
-                .ok()
-                .flatten();
+                let bytes =
+                    gio::spawn_blocking(move || url.iter().find_map(|u| download(&client, u)))
+                        .await
+                        .ok()
+                        .flatten();
                 let Some(art) = weak.upgrade() else { return };
                 let images = art.waiting.borrow_mut().remove(&key).unwrap_or_default();
                 if let Some((w, h, stride, bytes)) = bytes {
@@ -196,7 +400,11 @@ impl Artwork {
                     }
                     cache.insert(key, texture);
                 } else {
-                    art.missing.borrow_mut().insert(key);
+                    let mut missing = art.missing.borrow_mut();
+                    if missing.len() >= 256 {
+                        missing.clear();
+                    }
+                    missing.insert(key, Instant::now());
                 }
             }
         });
@@ -252,19 +460,14 @@ impl super::Shell {
             photo.set_paintable(Some(self.artwork(23 + id)));
         } else if let Some(api) = self.cloud.session.borrow().as_ref()
             && (!cfg!(test) || api.realtime_url().is_ok())
-            && let Some(yt) = self
-                .catalog
-                .borrow()
-                .cloud
-                .tracks
-                .get(&id)
-                .and_then(|i| i.yt.clone())
+            && let Some(mut request) = Request::track(&self.catalog.borrow(), id)
         {
             let cache = Rc::downgrade(&self.cloud.art.borrow());
-            let http = api.api.http.clone();
+            let session = api.clone();
+            request.artist = true;
             photo.connect_map(move |p| {
                 if let Some(a) = cache.upgrade() {
-                    a.artist(&http, &yt, p)
+                    a.resolve(&session, request.clone(), ImageRef::Hero(p.downgrade()))
                 }
             });
         }
@@ -274,6 +477,96 @@ impl super::Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn whitelist_and_corrected_tracks() {
+        for raw in [
+            "https://i.scdn.co/image/abc",
+            "https://lastfm.freetls.fastly.net/i/u/x.jpg",
+            "https://is1-ssl.mzstatic.com/image.jpg",
+            "https://e-cdns-images.dzcdn.net/images/cover/test",
+        ] {
+            assert!(cdn(raw).is_some());
+            assert!(public_picture("https://test.supabase.co", raw, "avatars").is_none());
+        }
+        for raw in [
+            "http://i.scdn.co/",
+            "https://i.scdn.co.evil.example/",
+            "https://evil.example/?i.scdn.co",
+            "https://a@i.scdn.co/",
+            "https://i.scdn.co:3000/",
+            "https://localhost/",
+        ] {
+            assert!(cdn(raw).is_none());
+        }
+        let mut r = Request {
+            yt: "demo0000000".into(),
+            custom: None,
+            edited: None,
+            artist: false,
+        };
+        let m: Match = serde_json::from_value(serde_json::json!({
+            "yt_id":r.yt, "status":"found", "matched_title":"Título",
+            "matched_artist":"Artista",
+            "cover_small_url":"https://is1-ssl.mzstatic.com/small.jpg",
+            "cover_url":"https://is1-ssl.mzstatic.com/big.jpg"
+        }))
+        .unwrap();
+        assert!(r.sources(true, Some(&m))[0].starts_with(cortex::HOME));
+        assert!(r.sources(false, Some(&m))[0].ends_with("small.jpg"));
+        r.edited = Some(("título".into(), "otro".into()));
+        assert_eq!(
+            r.sources(true, Some(&m)),
+            ["https://i.ytimg.com/vi/demo0000000/hqdefault.jpg"]
+        );
+        r.edited = Some(("título".into(), "artista".into()));
+        assert!(r.sources(true, Some(&m))[0].ends_with("small.jpg"));
+        r.custom = Some("https://i.scdn.co/image/custom".into());
+        assert!(r.sources(true, Some(&m))[0].ends_with("custom"));
+    }
+
+    #[test]
+    fn crop_to_square() {
+        let data = include_bytes!("../../../../packages/ui/src/assets/logotipo.png");
+        let (w, h, stride, bytes) = decode(data.to_vec()).unwrap();
+        assert!(w == h && w > 0 && w <= 300);
+        assert_eq!(bytes.len(), stride * h as usize);
+    }
+
+    #[test]
+    #[ignore = "Requires public image URLs and isolated GTK"]
+    fn isolated_images() {
+        gtk::init().unwrap();
+        let http = super::super::remote::client().unwrap();
+        let art = Rc::new(Artwork::default());
+        let urls: Vec<String> =
+            serde_json::from_str(&std::env::var("RITMIQ_CHECK_COVERS").unwrap()).unwrap();
+        let images = urls
+            .iter()
+            .map(|url| {
+                assert!(
+                    public_picture(env!("VITE_SUPABASE_URL"), url, "playlist-covers").is_some()
+                        || url.starts_with(&format!("{}/art/track/", cortex::HOME))
+                        || url.starts_with("https://i.ytimg.com/vi/")
+                );
+                let image = gtk::Image::new();
+                art.bind_storage(&http, url, &image);
+                image
+            })
+            .collect::<Vec<_>>();
+        glib::MainContext::default().block_on(async {
+            while art.workers.get() > 0 {
+                glib::timeout_future(Duration::from_millis(30)).await;
+            }
+        });
+        let loaded = images
+            .iter()
+            .filter(|i| {
+                i.has_css_class("loaded") && i.paintable().is_some_and(|p| p.is::<gdk::Texture>())
+            })
+            .count();
+        println!("Imágenes cargadas: {loaded}/{}", images.len());
+        assert!(!images.is_empty() && loaded == images.len());
+    }
     #[test]
     fn only_own_public_images() {
         let base = "https://test.supabase.co";

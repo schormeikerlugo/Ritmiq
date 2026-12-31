@@ -95,10 +95,6 @@ impl Shell {
         self.sound
             .settings
             .set(Settings::load(&Sound::preferences()));
-        let open = ui::icon_button(Icon::FolderPlus, "Abrir archivos de audio · Ctrl+O");
-        self.click(&open, |s| s.choose_files());
-        self.bar
-            .insert_child_after(&open, self.account_slot.prev_sibling().as_ref());
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         let weak = Rc::downgrade(self);
         drop.connect_drop(move |_, v, _, _| {

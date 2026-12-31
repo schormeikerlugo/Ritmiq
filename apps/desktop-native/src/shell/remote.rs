@@ -368,6 +368,17 @@ impl Session {
         decode(self.send(self.api.request(Method::GET, path).query(params))?)
     }
 
+    // Keep an unavailable index from blocking artwork that is already on LAN.
+    pub(super) fn track_art<T: DeserializeOwned>(&self, filter: &str) -> Result<T> {
+        let req = self.api.request(Method::GET, "rest/v1/track_art")
+            .query(&[
+                ("select","yt_id,status,cover_url,cover_small_url,artist_image_url,matched_title,matched_artist"),
+                ("yt_id",filter),
+            ])
+            .timeout(Duration::from_secs(3));
+        decode(self.send(req)?)
+    }
+
     pub(super) fn mutate<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -423,14 +434,14 @@ impl Session {
         let filter = ("user_id", format!("eq.{owner}"));
         let songs: Vec<Song> = self.rows(
             "tracks",
-            "id,user_id,yt_id,title,artist,album,duration_seconds",
+            "id,user_id,yt_id,title,artist,album,duration_seconds,cover_url,metadata_edited",
             "created_at.desc,id",
             filter.clone(),
         )?;
         let mut lists: Vec<List> = self.rows(
             "playlists",
             "id,user_id,name,sort_key,is_favorites,cover_url",
-            "is_favorites.desc,sort_key.desc,id",
+            "is_favorites.desc,sort_key.desc,created_at.asc,id",
             filter,
         )?;
         for batch in lists.chunks_mut(40) {

@@ -30,26 +30,33 @@
 .ritmiq .metric-detail { font-size: 11px; color: var(--color-text-3); min-height: 17px; }
 .ritmiq .badge { border-radius: 50%; margin-top: 1px; }
 .ritmiq .month .badge {
-  background: linear-gradient(135deg, rgba(90,62,255,0.25), rgba(124,92,255,0.15));
-  color: #c4b5fd;
+  background: linear-gradient(135deg, rgba(90,62,255,0.38), rgba(124,92,255,0.2));
+  color: #dfd6ff;
+  box-shadow:0 0 16px rgba(140,110,255,.32),0 4px 24px rgba(120,76,255,.16);
 }
 .ritmiq .fulfilled .badge {
-  color: #fb923c;
+  color: #ffad52;
   background: linear-gradient(135deg, rgba(249,115,22,0.42), rgba(239,68,68,0.28));
-  box-shadow: 0 4px 18px rgba(249,115,22,0.18);
+  box-shadow: 0 0 16px rgba(249,115,22,.35),0 4px 24px rgba(255,87,28,.16);
 }
 .ritmiq .inactive .badge { background: var(--color-bg-2); color: var(--color-text-3); }
 .ritmiq .fulfilled .glyph { -gtk-icon-shadow: 0 0 4px rgba(255,160,60,0.55); }
-.ritmiq .halo {
+.ritmiq .badge .halo {
   min-width: 60px;
   min-height: 60px;
   margin: -8px;
   border-radius: 50%;
-  background: radial-gradient(circle at center, rgba(140,110,255,0.4) 0%, rgba(80,200,130,0.18) 45%, transparent 75%);
-  filter: blur(4px);
 }
+.ritmiq .month .halo { background:radial-gradient(circle,rgba(168,136,255,.55),rgba(112,77,255,.25) 44%,transparent 71%); }
+.ritmiq .fulfilled .halo { background:radial-gradient(circle,rgba(255,154,40,.54),rgba(255,93,13,.22) 44%,transparent 71%); }
+.ritmiq .metric.month:hover .badge { box-shadow:0 0 24px rgba(140,110,255,.65); }
+.ritmiq .metric.fulfilled:hover .badge { box-shadow:0 0 24px rgba(255,107,22,.63); }
+.ritmiq .metric.fulfilled:hover { border-color:rgba(255,125,36,.48); }
+.ritmiq .metric.month:hover { border-color:rgba(143,104,255,.48); }
+.ritmiq .month .glyph { -gtk-icon-shadow:0 0 5px rgba(185,154,255,.8); }
+.ritmiq.motion .metric .badge { transition:box-shadow 180ms ease-out; }
 .ritmiq .particle { opacity: 0; }
-.ritmiq .month .particle { font: bold 12px serif; text-shadow: 0 0 4px rgba(140,110,255,0.6); }
+.ritmiq .month .particle { color:#dacaff; font: bold 14px serif; text-shadow: 0 0 5px #946cff; }
 .ritmiq .fulfilled .particle {
   min-width: 3px;
   min-height: 5px;
@@ -58,22 +65,24 @@
   background: #ffc75c;
   box-shadow: 0 0 6px #ffaa33;
 }
-.ritmiq.motion .month.burst .halo { animation: hours-halo 2800ms ease-in-out 2; }
+.ritmiq.motion .month.burst .halo, .ritmiq.motion .fulfilled.burst .halo { animation: badge-halo 2800ms ease-in-out 2; }
 .ritmiq.motion .month.burst .glyph { animation: hours-pulse 2400ms ease-in-out 2; }
 .ritmiq.motion .fulfilled.burst .core { animation: flame-breathe 3600ms ease-in-out; }
 .ritmiq.motion .fulfilled.burst .glyph { animation: flame-bright 1400ms ease-in-out 4; }
-.ritmiq.motion .month.burst .particle { animation: note-float 2700ms ease-out; }
-.ritmiq.motion .month .p0 { --x: -14px; --y: -18px; }
-.ritmiq.motion .month.burst .p1 { --x: 14px; --y: -12px; animation-delay: 900ms; }
-.ritmiq.motion .month.burst .p2 { --x: -8px; --y: -22px; animation-delay: 1800ms; }
-.ritmiq.motion .fulfilled.burst .particle { animation: warm-spark 2000ms ease-out 2; }
-.ritmiq.motion .fulfilled .p0 { --x: -6px; }
-.ritmiq.motion .fulfilled.burst .p1 { --x: 5px; animation-delay: 500ms; }
-.ritmiq.motion .fulfilled.burst .p2 { --x: -2px; animation-delay: 1000ms; }
-.ritmiq.motion .fulfilled.burst .p3 { --x: 6px; animation-delay: 1500ms; }
-@keyframes hours-halo {
-  0%, 100% { opacity: 0.55; transform: scale(0.85); }
-  50% { opacity: 1; transform: scale(1.15); }
+.ritmiq.motion .month.burst .particle { animation: note-float 2100ms ease-out 2; }
+.ritmiq.motion .month .p0 { --x: -21px; --y: -29px; }
+.ritmiq.motion .month.burst .p1 { --x: 21px; --y: -26px; animation-delay: 700ms; }
+.ritmiq.motion .month.burst .p2 { --x: -9px; --y: -34px; animation-delay: 1400ms; }
+.ritmiq.motion .fulfilled.burst .particle { animation: warm-spark 1450ms ease-out 3; }
+.ritmiq.motion .fulfilled .p0 { --x: -16px; }
+.ritmiq.motion .fulfilled.burst .p1 { --x: 12px; animation-delay: 250ms; }
+.ritmiq.motion .fulfilled.burst .p2 { --x: -5px; animation-delay: 500ms; }
+.ritmiq.motion .fulfilled.burst .p3 { --x: 18px; animation-delay: 750ms; }
+.ritmiq.motion .fulfilled.burst .p4 { --x: -19px; animation-delay: 1000ms; }
+.ritmiq.motion .fulfilled.burst .p5 { --x: 4px; animation-delay: 1250ms; }
+@keyframes badge-halo {
+  0%, 100% { opacity: 0.55; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.28); }
 }
 @keyframes hours-pulse {
   0%, 100% { transform: scale(1) rotate(0deg); }
@@ -82,8 +91,8 @@
 }
 @keyframes flame-bright {
   0%, 100% { transform: scale(1) rotate(0deg); }
-  35% { transform: scale(1.07) rotate(-1.5deg); -gtk-icon-shadow: 0 0 6px rgba(255,160,60,0.7); }
-  65% { transform: scale(1.05) rotate(1deg); }
+  35% { transform: scale(1.14) rotate(-4deg); color:#ffcb6b; -gtk-icon-shadow: 0 0 8px #ff831f; }
+  65% { transform: scale(1.05) rotate(3deg); }
 }
 @keyframes flame-breathe {
   0%, 100% { transform: scale(1); }
@@ -99,5 +108,5 @@
   0% { opacity: 0; transform: translate(0,6px) scale(0.5); }
   18% { opacity: 1; }
   85% { opacity: 0.7; }
-  100% { opacity: 0; transform: translate(var(--x),-24px) scale(0.2); }
+  100% { opacity: 0; transform: translate(var(--x),-34px) scale(0.2); }
 }

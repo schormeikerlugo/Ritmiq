@@ -505,4 +505,10 @@ El cliente consulta los hitos ya reconocidos por Supabase. Los avisos vistos se 
 
 El visualizador analiza el PCM del sink de GStreamer mientras se reproduce y el panel está visible. La FFT se procesa fuera del hilo de sonido. Las letras se leen desde un documento LRC local o la tabla autenticada del catálogo. Véase [[Desktop-Native-Experiencia]].
 
+## ADR-065 — Estilos e imágenes de Ritmiq Native en Linux (2026-12-31)
+
+El CSS de usuario de GTK4 puede cambiar colores, márgenes y tamaños incluso con el tema propio de la aplicación. En alpha.11 el proveedor de los controles de Ritmiq usa prioridad USER + 1 y selectores del cliente. El tema claro, el oscuro y la reducción de movimiento siguen las preferencias de la aplicación y del sistema. El recorrido aislado admite los estilos de cada equipo.
+
+Las imágenes de pistas se resuelven al mostrarlas, con consultas agrupadas a track_art y una comprobación temporal de Cortex local. Solo la consulta del índice usa la sesión de Supabase. Se acotan dominios, tipos de imagen y bytes descargados. Las correcciones de metadatos excluyen portadas incompatibles. Véase [[Desktop-Native-Interfaz]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

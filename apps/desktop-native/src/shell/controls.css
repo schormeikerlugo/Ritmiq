@@ -1,0 +1,98 @@
+/* Keep desktop widgets independent of gtk-4.0/gtk.css. Only Ritmiq's own
+   components are styled; system dialogs and other applications are untouched. */
+.ritmiq button {
+  margin:0;
+  background-image:none;
+  border-image:none;
+  font-weight:inherit;
+  filter:none;
+}
+.ritmiq button label { color:inherit; text-shadow:none; }
+.ritmiq button label.caption { font-size:inherit; font-weight:inherit; }
+.ritmiq button image { -gtk-icon-shadow:none; }
+.ritmiq switch { font-size:14px; margin:0; transition:none; }
+.ritmiq switch image { margin:0; }
+.ritmiq switch slider { box-shadow:none; }
+.shell scrollbar slider { margin:0; min-height:5px; border-radius:999px; }
+.shell scrollbar.vertical slider { min-height:40px; }
+.shell scrollbar.horizontal slider { min-width:40px; }
+.ritmiq.shell .sidebar { border:none; margin:0; padding:0; }
+.shell .nav .brand { background:transparent; min-height:32px; border-radius:0; }
+.shell .nav .nav-link:not(.selected):not(:hover),
+.shell .rail .nav-link:not(.selected):not(:hover) { background:transparent; box-shadow:none; }
+.shell button.nav-link.selected {
+  box-shadow:none;
+  background-color:var(--color-bg-2);
+  background-image:linear-gradient(var(--color-accent),var(--color-accent));
+  background-repeat:no-repeat;
+  background-size:3px 65%;
+  background-position:left center;
+}
+.shell .nav button.list-link { padding:0 12px; min-height:52px; }
+.shell entry.search { border-spacing:0; }
+.shell entry.search image { margin:0 8px 0 0; }
+.shell .topbar entry.search {
+  min-height:38px; margin:0; padding:0 16px;
+  border-radius:999px; background-image:none; font-size:14px;
+  box-shadow:none;
+}
+.shell .topbar entry.search text { margin:0; padding:0; background:transparent; color:inherit; }
+.shell .account-menu, .shell .account-menu > button, .shell .account-menu > button > box {
+  min-width:36px; min-height:36px;
+  margin:0; padding:0;
+  background:transparent; border:none; border-radius:50%; box-shadow:none;
+}
+.shell .account-menu > button:hover { box-shadow:0 0 0 3px var(--color-accent-soft); }
+.shell .account-menu .avatar { border-radius:50%; background-color:var(--color-accent-soft); }
+.shell .online { margin-right:0; margin-bottom:0; }
+.shell .quick-favorite { background:linear-gradient(135deg,#7c5cff,#5cd0ff); }
+.shell button.hover-play { color:white; padding:0; border:0; border-radius:50%; background:var(--color-accent); }
+.shell button.hover-play.side-play { min-height:24px; min-width:24px; }
+.shell button.hover-play.tile-play {
+  min-height:30px; min-width:30px; margin-right:0;
+  box-shadow:0 4px 12px var(--color-accent-shadow),0 0 10px var(--color-accent-soft);
+}
+.shell button.hover-play:hover, .shell button.hover-play:focus-visible {
+  color:white; background:var(--color-accent-hover);
+  box-shadow:0 4px 14px var(--color-accent-glow);
+}
+.shell button.nav-link button.hover-play image, .shell button.quick button.hover-play image { color:white; }
+.shell button.quick:hover .nav-label, .shell button.quick:focus-within .nav-label { margin-right:32px; }
+.shell button.play-all {
+  min-height:33px; border:none; border-radius:999px; padding:0 14px;
+  background:var(--color-accent); color:white; box-shadow:none;
+  font-size:14px; font-weight:600;
+}
+.shell button.play-all:hover:not(:disabled), .shell button.play-all:focus-visible {
+  background:var(--color-accent-hover); box-shadow:0 6px 18px var(--color-accent-shadow);
+}
+.shell .music-card:hover .card-play, .shell .music-card:focus-visible .card-play {
+  box-shadow:0 4px 14px var(--color-accent-shadow),0 0 12px var(--color-accent-glow);
+}
+.shell button.big-play:hover:not(:disabled), .shell button.big-play:focus-visible {
+  background:var(--color-accent-hover); box-shadow:0 4px 22px var(--color-accent-glow);
+}
+.shell .player button.metadata, .shell .player button.metadata:disabled {
+  background:transparent; border:none; box-shadow:none; padding:0; color:var(--color-text-1); opacity:1;
+}
+.shell .metadata .track-title {color:var(--color-text-1);}
+.shell .metadata .secondary {color:var(--color-text-3);}
+.shell .player button.icon-button:not(.play):not(:hover) { background:transparent; box-shadow:none; }
+.shell .player button.icon-button { border-radius:50%; }
+.shell .player button.play, .shell .player button.play:hover {
+  background:var(--color-text-1); color:var(--color-bg-0);
+  border-radius:50%; padding:0;
+}
+.shell .player button.play:hover { box-shadow:var(--shadow-md); }
+.shell .player button.play image { color:var(--color-bg-0); }
+.shell .player scale, .shell .player scale trough, .shell .player scale slider,
+.shell .player scale highlight { border:0; box-shadow:none; background-image:none; }
+.shell .player scale { margin:0; padding:0; min-height:16px; }
+.shell .player scale trough, .shell .player scale highlight { padding:0; margin:0; border-radius:999px; }
+.shell .player scale.seek trough { background-color:var(--color-bg-2); min-height:4px; }
+.shell .player scale.volume trough { background-color:var(--color-text-1); min-height:6px; }
+.shell .player scale slider, .shell .player scale highlight { background-color:var(--color-accent); }
+.shell .player scale slider { border-radius:50%; min-width:14px; min-height:14px; margin:-4px; }
+.shell .player scale.volume slider { margin:-4px; }
+.shell .player scale.seek slider { min-width:12px; min-height:12px; }
+.shell .player scale.seek:hover slider { box-shadow:0 0 0 4px var(--color-accent-shadow); }

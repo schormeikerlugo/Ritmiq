@@ -68,16 +68,16 @@ impl Metric {
         badge.set_valign(Align::Center);
         badge.set_size_request(44, 44);
         badge.add_css_class("badge");
+        badge.set_overflow(gtk::Overflow::Visible);
+        let halo = row(0);
+        halo.add_css_class("halo");
+        halo.set_can_target(false);
+        badge.add_overlay(&halo);
         let (icon, particles) = match self {
-            Self::Month { .. } => {
-                let halo = row(0);
-                halo.add_css_class("halo");
-                badge.add_overlay(&halo);
-                (Icon::Headphones.image(20), &["♪", "♫", "♪"][..])
-            }
+            Self::Month { .. } => (Icon::Headphones.image(20), &["♪", "♫", "♪"][..]),
             Self::Streak {
                 fulfilled: true, ..
-            } => (Icon::Flame.filled(20), &["", "", "", ""][..]),
+            } => (Icon::Flame.filled(22), &["", "", "", "", "", ""][..]),
             Self::Streak { .. } => (Icon::Flame.image(20), &["", "", "", ""][..]),
         };
         icon.add_css_class("glyph");
@@ -135,6 +135,13 @@ impl Metric {
             .build();
         button.set_cursor_from_name(Some("pointer"));
         button.connect_map(animate_badge);
+        button.connect_state_flags_changed(|button, old| {
+            if old.contains(gtk::StateFlags::BACKDROP)
+                && !button.state_flags().contains(gtk::StateFlags::BACKDROP)
+            {
+                animate_badge(button);
+            }
+        });
         let pointer = gtk::EventControllerMotion::new();
         pointer.connect_enter(glib::clone!(
             #[weak]

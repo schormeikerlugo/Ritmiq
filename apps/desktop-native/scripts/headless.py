@@ -1,5 +1,6 @@
 """Run GTK tests in a private Broadway or headless Wayland session."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +10,22 @@ import time
 
 def main(argv):
     with tempfile.TemporaryDirectory(prefix="ritmiq-gtk-") as tmp:
+        if argv[0] == "--host-theme":
+            # Reproduce the user's CSS priority without sharing the real
+            # profile, SQLite, settings, session bus or credentials.
+            argv = argv[1:]
+            source = Path(os.getenv("XDG_CONFIG_HOME", Path.home()/".config"))/"gtk-4.0"
+            target = Path(tmp)/"gtk-4.0"
+            target.mkdir()
+            for name in ("gtk.css", "gtk-dark.css"):
+                css = (source/name).resolve()
+                if css.is_file():
+                    shutil.copyfile(css, target/name)
+                    for imported in css.parent.glob("*.css"):
+                        if imported.is_file() and not (target/imported.name).exists():
+                            shutil.copyfile(imported, target/imported.name)
+            if (source/"assets").is_dir():
+                (target/"assets").symlink_to((source/"assets").resolve(), target_is_directory=True)
         env = dict(os.environ, XDG_RUNTIME_DIR=tmp, HOME=tmp, XDG_CONFIG_HOME=tmp,
                    XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp, GDK_BACKEND="broadway",
                    BROADWAY_DISPLAY=":7", GTK_A11Y="none", GSK_RENDERER="cairo",

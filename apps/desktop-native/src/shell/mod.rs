@@ -201,7 +201,9 @@ impl Shell {
         let spacer = row(0);
         spacer.set_hexpand(true);
         bar.append(&spacer);
-        let account_slot = row(0);
+        let account_slot = row(12);
+        account_slot.set_halign(Align::End);
+        account_slot.set_valign(Align::Center);
         bar.append(&account_slot);
         middle.append(&bar);
         let main = scroll("main");
@@ -400,6 +402,9 @@ impl Shell {
     fn account(self: &Rc<Self>) {
         clear(&self.account_slot);
         if !self.demo && !self.connected() {
+            let open = ui::icon_button(Icon::FolderPlus, "Abrir archivos de audio · Ctrl+O");
+            self.click(&open, |s| s.choose_files());
+            self.account_slot.append(&open);
             let account = ui::icon_button(Icon::User, "Cuenta y sincronización");
             self.link(&account, View::Account);
             self.account_slot.append(&account);
@@ -407,13 +412,20 @@ impl Shell {
         }
         let avatar = self.avatar(36);
         let profile = gtk::Overlay::new();
+        profile.set_size_request(36, 36);
+        profile.set_halign(Align::Center);
+        profile.set_valign(Align::Center);
         profile.set_child(Some(&avatar));
         let dot = row(0);
         dot.add_css_class("online");
         dot.set_halign(Align::End);
         dot.set_valign(Align::End);
+        dot.set_can_target(false);
         profile.add_overlay(&dot);
         let menu = gtk::MenuButton::builder()
+            .halign(Align::End)
+            .valign(Align::Center)
+            .always_show_arrow(false)
             .child(&profile)
             .css_classes(["account-menu"])
             .tooltip_text("Cuenta")
@@ -440,6 +452,26 @@ impl Shell {
             "secondary",
         ));
         choices.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        if !self.demo {
+            let open = ui::button(
+                "Abrir archivos · Ctrl+O",
+                Some(Icon::FolderPlus),
+                ui::Variant::Ghost,
+                ui::Size::Small,
+            );
+            self.click(
+                &open,
+                glib::clone!(
+                    #[weak]
+                    popup,
+                    move |s| {
+                        popup.popdown();
+                        s.choose_files();
+                    }
+                ),
+            );
+            choices.append(&open);
+        }
         for (caption, view, icon) in [
             ("Mi perfil", View::Profile, Icon::User),
             ("Tu actividad", View::Stats, Icon::TrendingUp),
@@ -718,8 +750,15 @@ impl Shell {
         let next = self.panels.borrow().layout(width, height);
         let prev = self.layout.replace(next);
         self.sidebar.set_width_request(next.sidebar);
-        self.search
-            .set_width_request((next.center - if self.demo { 84 } else { 144 }).min(560));
+        self.search.set_width_request(
+            (next.center
+                - if self.demo || self.connected() {
+                    84
+                } else {
+                    144
+                })
+            .min(560),
+        );
         if first || prev.sidebar != next.sidebar {
             self.navigation();
         }

@@ -334,26 +334,33 @@ impl Shell {
     }
 
     pub(super) fn quick_play(self: &Rc<Self>, line: &gtk::Box, index: usize, class: &str) {
-        let Some(title) = line.last_child() else {
-            return;
-        };
-        line.remove(&title);
-        let wrap = gtk::Overlay::new();
-        wrap.set_child(Some(&title));
-        wrap.set_hexpand(true);
         let b = ui::icon_button(Icon::Play, "Reproducir playlist");
-        b.set_child(Some(&Icon::Play.filled(14)));
+        b.set_child(Some(&Icon::Play.filled(if class == "side-play" {
+            12
+        } else {
+            14
+        })));
         b.add_css_class(class);
         b.add_css_class("hover-play");
         b.set_halign(Align::End);
+        b.set_valign(Align::Center);
         self.click(&b, move |s| {
             let tracks = s.catalog.borrow().tracks(index).to_vec();
             if !tracks.is_empty() {
                 s.play(tracks, 0);
             }
         });
-        wrap.add_overlay(&b);
-        line.append(&wrap);
+        if class == "side-play" {
+            line.append(&b);
+        } else if let Some(title) = line.last_child() {
+            line.remove(&title);
+            let wrap = gtk::Overlay::new();
+            wrap.set_child(Some(&title));
+            wrap.set_hexpand(true);
+            wrap.set_overflow(gtk::Overflow::Visible);
+            wrap.add_overlay(&b);
+            line.append(&wrap);
+        }
     }
 
     pub(super) fn tiles(self: &Rc<Self>, content: &gtk::Box, home: bool) {
@@ -383,7 +390,11 @@ impl Shell {
                 ("Tu biblioteca", View::Library)
             } else {
                 let index = keys[i - usize::from(home)];
-                line.append(&self.list_art(index, 44));
+                let art = self.list_art(index, 44);
+                if index == FAVORITES {
+                    art.add_css_class("quick-favorite");
+                }
+                line.append(&art);
                 (catalog.lists[&index].title.as_str(), View::Playlist(index))
             };
             line.append(&text(title, "nav-label"));
@@ -495,11 +506,11 @@ impl Shell {
         labels.append(&text(title, "shelf-title"));
         labels.append(&text(subtitle, "secondary"));
         header.append(&labels);
-        let play = row(8);
+        let play = row(6);
         play.append(&Icon::Play.filled(14));
         play.append(&label("Reproducir", "caption"));
         let all = gtk::Button::builder()
-            .css_classes(["action", "primary", "pill"])
+            .css_classes(["action", "primary", "pill", "play-all"])
             .child(&play)
             .build();
         name(&all, &format!("Reproducir {title}"));

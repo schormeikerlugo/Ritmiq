@@ -46,6 +46,8 @@ Contra Electron se comparó el par de tarjetas de Inicio. El error medio absolut
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.11: theme::install aplica los estilos propios por encima del CSS de usuario. controls.css normaliza botones, interruptores, deslizadores y cabecera. Véase [[Desktop-Native-Interfaz]].
+
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. experience.css incorpora estados horarios de la racha, variantes de trofeo, tutorial y estilos de letra y espectro.
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. desktop.css amplía las transiciones y estados de interacción; las tarjetas mantienen el halo y limitan las partículas en reposo.

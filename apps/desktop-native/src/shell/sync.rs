@@ -18,6 +18,10 @@ pub(super) fn valid_video(id: &str) -> bool {
 pub(super) struct Identity {
     pub id: Uuid,
     pub yt: Option<String>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub metadata_edited: bool,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +29,9 @@ pub(super) struct Song {
     pub id: Uuid,
     pub user_id: Uuid,
     pub yt_id: Option<String>,
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub metadata_edited: bool,
     pub title: String,
     pub artist: Option<String>,
     pub album: Option<String>,
@@ -229,6 +236,8 @@ impl Catalog {
                 Identity {
                     id: t.id,
                     yt: t.yt_id,
+                    cover_url: t.cover_url,
+                    metadata_edited: t.metadata_edited,
                 },
             );
             lookup.insert(t.id, i);
@@ -429,6 +438,8 @@ mod tests {
         Snapshot {
             owner,
             songs: vec![Song {
+                cover_url: None,
+                metadata_edited: false,
                 id: track,
                 user_id: owner,
                 yt_id: Some("demo0000000".into()),

@@ -38,6 +38,65 @@ fn find(widget: &gtk::Widget, class: &str) -> Option<gtk::Widget> {
     None
 }
 
+fn interactions(dir: PathBuf) -> Result<(), Box<dyn Error>> {
+    std::fs::create_dir_all(&dir)?;
+    let s = Shell::build();
+    let window = gtk::Window::builder()
+        .decorated(false)
+        .child(&s.root)
+        .default_width(1280)
+        .default_height(720)
+        .build();
+    window.present();
+    settle(&s.root);
+    let wait = |ms| {
+        gtk::glib::MainContext::default().block_on(gtk::glib::timeout_future(
+            std::time::Duration::from_millis(ms),
+        ));
+        settle(&s.root);
+    };
+    let get = |class| find(s.root.upcast_ref(), class).unwrap_or_else(|| panic!("Falta {class}"));
+    let [_, _, w, h] = bounds(&get("avatar"), &s);
+    assert_eq!((w, h), (36, 36));
+    assert!(s.root.has_css_class("motion"));
+    wait(450);
+    snapshot(&s.root, dir.join("start.png"))?;
+    wait(650);
+    snapshot(&s.root, dir.join("pulse.png"))?;
+    let tile = get("tile-play");
+    let side = get("side-play");
+    for (button, size) in [(&tile, 30), (&side, 24)] {
+        assert_eq!((button.width(), button.height()), (size, size));
+    }
+    for class in [
+        "list-link",
+        "play-all",
+        "music-card",
+        "side-play",
+        "tile-play",
+    ] {
+        get(class).set_state_flags(gtk::StateFlags::PRELIGHT, false);
+    }
+    tile.parent()
+        .unwrap()
+        .ancestor(gtk::Button::static_type())
+        .unwrap()
+        .set_state_flags(gtk::StateFlags::PRELIGHT, false);
+    wait(360);
+    snapshot(&s.root, dir.join("hover.png"))?;
+    theme::reduce_motion(&s.root, true);
+    wait(320);
+    snapshot(&s.root, dir.join("reduced.png"))?;
+    wait(410);
+    snapshot(&s.root, dir.join("still.png"))?;
+    theme::reduce_motion(&s.root, false);
+    wait(3700);
+    assert!(!get("fulfilled").has_css_class("burst"));
+    assert!(!get("month").has_css_class("burst"));
+    window.destroy();
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let dir = PathBuf::from(
         std::env::args_os()
@@ -51,6 +110,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .set_gtk_cursor_blink(false);
     let _fonts = Fonts::load()?;
     theme::install()?;
+    if std::env::args().any(|arg| arg == "--interaction") {
+        return interactions(dir);
+    }
     let mut records = Vec::new();
     for (width, height) in [
         (934, 1000),

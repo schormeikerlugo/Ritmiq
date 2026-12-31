@@ -45,7 +45,7 @@ impl Shell {
         size: i32,
     ) -> Option<gtk::Image> {
         let session = self.cloud.session.borrow().clone()?;
-        let url = art::storage(env!("VITE_SUPABASE_URL"), url, bucket)?;
+        let url = art::public_picture(env!("VITE_SUPABASE_URL"), url, bucket)?;
         let image = if bucket == "avatars" {
             Icon::User
         } else {
@@ -61,7 +61,7 @@ impl Shell {
         let http = session.api.http.clone();
         image.connect_map(move |img| {
             if let Some(art) = art.upgrade() {
-                art.bind_storage(&http, &url, bucket, img)
+                art.bind_storage(&http, &url, img)
             }
         });
         image.connect_paintable_notify(move |img| img.set_pixel_size(size));
@@ -150,19 +150,13 @@ impl Shell {
         image.add_css_class(&format!("tint-{}", id % 5));
         if let Some(session) = self.cloud.session.borrow().as_ref()
             && (!cfg!(test) || session.realtime_url().is_ok())
-            && let Some(yt) = self
-                .catalog
-                .borrow()
-                .cloud
-                .tracks
-                .get(&id)
-                .and_then(|t| t.yt.clone())
+            && let Some(request) = art::Request::track(&self.catalog.borrow(), id)
         {
             let art = Rc::downgrade(&self.cloud.art.borrow());
-            let http = session.api.http.clone();
+            let session = session.clone();
             image.connect_map(move |image| {
                 if let Some(art) = art.upgrade() {
-                    art.bind(&http, &yt, image)
+                    art.bind(&session, &request, image)
                 }
             });
             image.connect_paintable_notify(move |image| {
@@ -645,6 +639,8 @@ mod tests {
                     );
                 }
                 Song {
+                    cover_url: None,
+                    metadata_edited: false,
                     id: Uuid::new_v4(),
                     user_id: owner,
                     yt_id: Some(yt),

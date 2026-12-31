@@ -562,6 +562,8 @@ mod tests {
         c.cloud.tracks.insert(
             1,
             super::super::sync::Identity {
+                cover_url: None,
+                metadata_edited: false,
                 id: Uuid::new_v4(),
                 yt: Some("demo0000000".into()),
             },
