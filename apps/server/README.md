@@ -167,6 +167,26 @@ local `ritmiq-server:before-beta24-22b47ea783` con el mismo volumen. Conservar
 la copia solo ante daño de datos, después de preservar los cambios posteriores.
 No usar una versión sin control de acceso en un túnel público.
 
+### Conciliar el historial de cuentas autorizadas
+
+Desde la raíz, `node --env-file=.env.local apps/server/scripts/sync-history.mjs`
+compara las escuchas de Supabase con las de Cortex. Requiere el proyecto
+enlazado, acceso a su API de administración y el alias SSH de Cortex verificado.
+La salida contiene solo totales. No se exportan sesiones, direcciones de correo
+ni imágenes. Los datos se envían por SSH al contenedor sin archivo intermedio.
+
+Con `--apply` se verifica una copia de SQLite antes de añadir los eventos que
+faltan. La clave es (cuenta, UUID), se conserva la duración escuchada más larga
+y se rechaza una coincidencia que cambie de vídeo o fecha. Se vuelve a leer el
+resultado. No se autoriza ninguna cuenta ni se elimina el original. Las
+cuentas sin acceso a Cortex permanecen en Supabase.
+
+Durante la transición usar `VITE_RITMIQ_HISTORY=mirror` en las compilaciones de
+Electron y PWA. La cola de reintentos diferencia cuenta, UUID y destino. Native
+mantiene la copia por defecto. Los clientes anteriores pueden seguir escribiendo
+solo en Supabase; repetir la conciliación después de actualizarlos. Mantener el
+historial de Supabase hasta sustituir sus disparadores de rachas y trofeos.
+
 ## Control de acceso y administración (Fase 3c)
 
 **Allowlist (`RITMIQ_ALLOWED_USERS`):** lista de cuentas Supabase de confianza,

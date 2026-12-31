@@ -80,6 +80,8 @@ tags: [migraciones, indice, postgres]
 
 ## Notas / Changelog
 
+- 2026-12-31 — Aplicadas las migraciones 20261231000000 y 20261231010000 en producción. Se comprobó el registro en schema_migrations, los tres disparadores y los permisos de lectura.
+
 - 2026-12-31 — Registrada la migración [[20261231-library-delta]]. Ver [[Cortex-v2]].
 - 2026-12-31: versiones y reportes del buscador nativo.
 - 2026-12-30: catálogo y primera descarga confirmada.

@@ -7,7 +7,7 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 create table auth.users(id uuid primary key);
 create table public.tracks(id uuid primary key,user_id uuid,yt_id text,title text,artist text,
-  album text,duration_seconds int,cover_url text,metadata_edited boolean default false);
+  album text,duration_seconds int,cover_url text,metadata_edited boolean default false,created_at timestamptz default now());
 create table public.playlists(id uuid primary key,user_id uuid,name text,sort_key bigint,
   is_favorites boolean,cover_url text,created_at timestamptz default now());
 create table public.playlist_tracks(playlist_id uuid references public.playlists on delete cascade,
@@ -27,6 +27,7 @@ declare a jsonb:=library_delta(); b jsonb;
 begin
   assert jsonb_array_length(a->'songs')=1014 and jsonb_array_length(a->'lists')=1;
   assert not a::text like '%private%';
+  assert not ((a->'songs'->0) ? 'created_at');
   b:=library_delta((a->>'rev')::bigint);
   assert b->'songs'='[]' and b->'lists'='[]' and b->'ordering'='null';
   perform set_config('fixture.rev',a->>'rev',true);
@@ -42,5 +43,20 @@ begin
   assert jsonb_array_length(d->'songs')=1 and d->'songs'->0->>'title'='new';
   assert d->'lists'->0->'tracks'='[]';
   assert (library_delta(99999999)->>'reset')::boolean;
+end $$;
+reset role;
+update playlists set name='renamed';
+set local role authenticated;
+do $$
+declare n bigint:=(library_delta()->>'rev')::bigint; d jsonb:=library_delta(n-1);
+begin
+  assert n=current_setting('fixture.rev')::bigint+4;
+  assert jsonb_array_length(d->'lists')=1 and d->'lists'->0->>'name'='renamed';
+  assert d->'songs'='[]' and d->'replace'='[]';
+  perform set_config('fixture.uid','22222222-2222-4222-8222-222222222222',true);
+  assert jsonb_array_length(library_delta()->'songs')=1;
+  assert library_delta()->'lists'='[]';
+  assert (select count(*) from library_clock)=1;
+  assert (select count(*) from library_dirty)=1;
 end $$;
 rollback;

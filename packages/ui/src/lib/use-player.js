@@ -420,13 +420,20 @@ function buildResolveDeps(track) {
       }
       return reachable;
     },
-    buildLanStreamUrl: (trackId, base) => {
+    buildLanStreamUrl: async (trackId, base) => {
       // Modelo Y: si esta PWA esta pareada, getAccessTokenSync devuelve
       // device_token y construimos URL directa con ?yt=<ytId> para que el
       // desktop encuentre shared_audio aunque el track no este en su
       // SQLite local. Si NO esta pareada, intentamos sign-stream (HMAC)
       // y caemos a Bearer-token compat.
       const ytQs = track.ytId ? `?yt=${encodeURIComponent(track.ytId)}` : '';
+      // Short-lived grants are bound to a single library track and work on
+      // Cortex even when no device token has been stored on this client.
+      if (base === 'https://ritmiq.org' && track.ytId && !String(trackId).startsWith('yt:')) {
+        const signed = await getSignedStreamUrl(trackId, base, track.ytId);
+        if (signed) return signed;
+        if (!tokenFor(base)) throw new Error('Vincula este equipo a Cortex para reproducir.');
+      }
       if (isDesktop) {
         // El token depende del host activo: el SERVIDOR 24/7 usa su propio
         // access-token (getServerTokenSync); el lan-server LOCAL usa el token

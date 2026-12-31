@@ -25,6 +25,7 @@ import { randomId } from '../lib/id.js';
 
 const HISTORY_LIMIT = 500;
 const privateHistory=import.meta.env?.VITE_RITMIQ_HISTORY==='cortex';
+const mirrorHistory=import.meta.env?.VITE_RITMIQ_HISTORY==='mirror';
 async function cortexHistory(session,action,body) {
   const response=await fetch(`https://ritmiq.org/v2/${action}`,{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
@@ -276,7 +277,7 @@ export const useHistoryStore = create((set, get) => ({
       };
     });
 
-    // Persistir en Supabase, encolando si falla.
+    // Keep retries separate: one destination can be offline while the other works.
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const userId = session?.user?.id;
@@ -285,7 +286,9 @@ export const useHistoryStore = create((set, get) => ({
       event.destination=privateHistory?'cortex':'supabase';
       const row = eventToRow(event, userId);
       if(privateHistory) {await sendEvents(session,[row]);return;}
-      if(import.meta.env?.VITE_RITMIQ_HISTORY==='mirror') void sendEvents(session,[row]).catch(()=>{});
+      if(mirrorHistory) {
+        void sendEvents(session,[row]).catch(()=>pushOfflineQueue({...event,destination:'cortex'}));
+      }
       const { error } = await supabase.from('play_history').insert(row);
       if (error) throw error;
     } catch (err) {
@@ -300,16 +303,21 @@ export const useHistoryStore = create((set, get) => ({
       const { data: { session } } = await supabase.auth.getSession();
       const userId = session?.user?.id;
       if (!userId) return;
-      const pending = (await getOfflineQueue()).filter(e=>e.owner===userId &&
-        e.destination===(privateHistory?'cortex':'supabase'));
-      if (!pending.length) return;
-      const rows = pending.map((p) => eventToRow(p, userId));
-      if (privateHistory) await sendEvents(session,rows);
-      else {
-        const { error } = await supabase.from('play_history').upsert(rows,{onConflict:'id',ignoreDuplicates:true});
-        if (error) throw error;
-      }
-      await clearOfflineQueue(pending.map((p) => p.id));
+      const mine=(await getOfflineQueue()).filter(e=>e.owner===userId && e.eventId);
+      const destinations=privateHistory?['cortex']:mirrorHistory?['supabase','cortex']:['supabase'];
+      await Promise.all(destinations.map(async destination=>{
+        const pending=mine.filter(e=>e.destination===destination);
+        for(let start=0;start<pending.length;start+=16){
+          const batch=pending.slice(start,start+16);
+          const rows=batch.map(e=>eventToRow(e,userId));
+          if(destination==='cortex') await sendEvents(session,rows);
+          else {
+            const { error } = await supabase.from('play_history').upsert(rows,{onConflict:'id',ignoreDuplicates:true});
+            if (error) throw error;
+          }
+          await clearOfflineQueue(batch.map(e=>e.id));
+        }
+      }));
     } catch (err) {
       console.info('[history] flush offline falló', err?.message);
     }

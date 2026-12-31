@@ -512,7 +512,7 @@ export function registerIpc({ db, lan, accessToken }) {
     const finalPath = `${out}.m4a`;
     const delivery = await cortex.download({
       trackId, video: row.yt_id, destination: finalPath, progress,
-      token: payload?.deviceToken, mode: payload?.serverMode,
+      token: payload?.deviceToken, session: activeJwt, mode: payload?.serverMode,
     });
     if (!delivery) {
       try {

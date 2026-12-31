@@ -352,6 +352,8 @@ sequenceDiagram
 
 ## Notas / Changelog
 
+- 2026-12-31 — `library:download` pasa la sesión activa al cliente Cortex para pedir un permiso breve. El token de dispositivo se reserva para el respaldo HTTPS.
+
 - 2026-12-31 — yt:account(scope,action) controla estado, importación local o por HTTPS y desvinculación; las credenciales se quedan fuera del renderer. Se retira owner:exportCookies. Ver [[Cortex-v2]].
 - 2026-12-30: `app:info` incluye `version`. `library:download` acepta `serverMode` y `deviceToken` y puede devolver `{filePath, receipt}`; `library:update` guarda la portada y la marca de edición. Véase [[Desktop-Linux]].
 - 2026-05-22: nivel pleno.

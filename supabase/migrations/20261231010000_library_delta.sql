@@ -19,7 +19,7 @@ create policy own_dirty on public.library_dirty for select using (owner=auth.uid
 
 create function public.mark_library_dirty() returns trigger
 language plpgsql security definer set search_path='' as $$
-declare u uuid; k text; i uuid; r bigint; rowdata jsonb;
+declare u uuid; k text; i uuid; r bigint; rowdata jsonb; previous_owner uuid; previous_id uuid;
 begin
   for rowdata in select distinct x from unnest(array[
     case when tg_op <> 'INSERT' then to_jsonb(old) end,
@@ -32,6 +32,9 @@ begin
       k:=tg_table_name; i:=(rowdata->>'id')::uuid; u:=(rowdata->>'user_id')::uuid;
     end if;
     if u is null or not exists(select 1 from auth.users where id=u) then continue; end if;
+    -- A rename or reorder changes the payload but generally keeps the same key.
+    if u=previous_owner and i=previous_id then continue; end if;
+    previous_owner:=u; previous_id:=i;
     insert into public.library_clock as c values(u,1)
       on conflict(owner) do update set rev=c.rev+1 returning rev into r;
     insert into public.library_dirty values(u,k,i,r)
@@ -63,8 +66,8 @@ with clock as (
 select jsonb_build_object('owner',s.uid,'rev',s.rev,'reset',s.reset,
   'replace',coalesce((select jsonb_agg(item) from changes where kind='tracks'),'[]'),
   'relists',coalesce((select jsonb_agg(item) from changes where kind='playlists'),'[]'),
-  'songs',coalesce((select jsonb_agg(t order by t.id) from (
-    select id,user_id,yt_id,title,artist,album,duration_seconds,cover_url,metadata_edited
+  'songs',coalesce((select jsonb_agg(to_jsonb(t)-'created_at' order by t.created_at desc,t.id) from (
+    select id,user_id,yt_id,title,artist,album,duration_seconds,cover_url,metadata_edited,created_at
     from public.tracks where user_id=s.uid and (s.reset or id in(select item from changes where kind='tracks'))
   ) t),'[]'),
   'lists',coalesce((select jsonb_agg(l) from (

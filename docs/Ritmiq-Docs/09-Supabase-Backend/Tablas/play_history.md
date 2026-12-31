@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: supabase/migrations/20260513000000_play_history_snapshot.sql
 tags: [tabla, historial, snapshot, recomendaciones]
 ---
@@ -42,6 +42,8 @@ Owner-only: `auth.uid() = user_id`.
 - Selectores: `selectRecentTracks`, `selectTopTracks`, `selectTopArtists`, `selectContinueListening`, `selectStatsForPeriod`.
 
 ## Notas / Changelog
+
+- 2026-12-31 — La conciliación de [[Cortex-v2]] lee únicamente los datos necesarios de las cuentas autorizadas, sin reinsertar ni borrar eventos en Supabase. Se mantienen los disparadores de rachas y trofeos.
 - 2026-05-07: schema inicial (FK obligatoria a tracks).
 - 2026-05-13: migración a snapshot — track_id nullable + campos title/artist/cover/duration propios.
 - 2026-10-12: la racha se calcula desde esta tabla (trigger `play_history_refresh_streak`) **más** los días de [[streak_repairs]]. Existen filas `source='restore'` / título "(racha restaurada)" de restauraciones manuales antiguas; las nuevas recuperaciones van a `streak_repairs`. Ver [[Racha]].

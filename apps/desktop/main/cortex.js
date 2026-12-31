@@ -33,9 +33,24 @@ export function createCortex({ fetchImpl = fetch, now = Date.now } = {}) {
     return checking;
   }
 
-  async function download({ trackId, video, destination, token, progress, mode }) {
+  async function download({ trackId, video, destination, token, session, progress, mode }) {
     if (mode === 'prefer-desktop' || !UUID.test(trackId) || !/^[\w-]{11}$/.test(video)) return null;
-    const hosts = await local() ? [HOME, REMOTE] : [REMOTE];
+    const [near, grant] = await Promise.all([
+      local(),
+      session ? fetchImpl(`${REMOTE}/v2/ticket`, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000),
+        headers: { Authorization: `Bearer ${session}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ track: trackId, video }),
+      }).then(r => r.ok ? r.json() : null).catch(() => null) : null,
+    ]);
+    const query = new URLSearchParams({ yt: video, confirm: '1' });
+    const seconds = Math.floor(now() / 1000);
+    if (grant?.yt === video && Number.isSafeInteger(grant.exp) && grant.exp > seconds &&
+        grant.exp <= seconds + 360 && /^[\w-]{43}$/.test(grant.sig)) {
+      query.set('sig', grant.sig);
+      query.set('exp', String(grant.exp));
+    }
+    const hosts = near && (!session || query.has('sig')) ? [HOME, REMOTE] : [REMOTE];
     for (const host of hosts) {
       const tmp = `${destination}.${randomUUID()}.part`;
       const controller = new AbortController();
@@ -43,8 +58,8 @@ export function createCortex({ fetchImpl = fetch, now = Date.now } = {}) {
       try {
         // Only the two configured hosts can be contacted; never accept an
         // arbitrary URL from IPC or send a permanent credential over HTTP.
-        const headers = host === REMOTE && token ? { Authorization: `Bearer ${token}` } : {};
-        const r = await fetchImpl(`${host}/download/${trackId}?yt=${video}&confirm=1`, {
+        const headers = host === REMOTE && token && !query.has('sig') ? { Authorization: `Bearer ${token}` } : {};
+        const r = await fetchImpl(`${host}/download/${trackId}?${query}`, {
           headers, redirect: 'error', signal: controller.signal,
         });
         const size = Number(r.headers.get('content-length'));

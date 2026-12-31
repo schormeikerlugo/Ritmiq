@@ -545,4 +545,8 @@ El cliente consulta primero las texturas en memoria y después una base SQLite d
 
 Se introduce [[Cortex-v2]] con permisos breves de reproducción y metadatos públicos reutilizables. La sesión de YouTube es opcional, por cuenta y solo para consultar metadatos de enlaces. La sincronización de biblioteca conserva autorización de Supabase y usa [[20261231-library-delta]]. El historial propio se activa por separado tras reconciliar las escuchas y verificar los clientes. La publicación del servidor queda condicionada al pareo porque se retira el acceso sin firma.
 
+## ADR-073 — Compatibilidad del historial durante la migración (2026-12-31)
+
+El historial de cuentas aprobadas se copia a [[Cortex-v2]] por UUID, preservando la mayor duración registrada. Se conserva [[play_history]] para que los clientes antiguos y los disparadores de [[Racha]] y trofeos sigan recibiendo los eventos. Las compilaciones de PWA y Electron usan el modo mirror, con reintentos independientes por destino. Native conserva el modo de compatibilidad. Verificar la conciliación y la cobertura de dispositivos antes de activar la lectura exclusiva desde Cortex.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

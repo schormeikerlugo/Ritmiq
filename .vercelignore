@@ -25,3 +25,9 @@ docs
 .env.development
 .env.local
 .env.cloud
+.env.production
+.env.*.local
+apps/server
+apps/desktop-native
+apps/desktop/build
+*.pem

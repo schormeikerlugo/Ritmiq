@@ -217,6 +217,8 @@ for (let i = 0; i < days; i++) {
 
 ## Notas / Changelog
 
+- 2026-12-31 — En la versión publicada de Electron y la PWA se eligió `mirror`. `record` y `flushOffline` mantienen reintentos por cuenta, destino e identificador de evento, en lotes de 16. Un fallo de Cortex no bloquea la racha de Supabase.
+
 - 2026-12-31 — VITE_RITMIQ_HISTORY=cortex selecciona historial en Cortex; mirror añade una réplica opcional. Los eventos diferidos se separan por cuenta y destino con UUID estable. Ver [[Cortex-v2]].
 - 2026-05-22: nivel pleno.
 - 2026-10-12: `repairOffer`/`repairing` + `loadRepairOffer()`/`repairStreak()` para la recuperación de racha (ADR-038).

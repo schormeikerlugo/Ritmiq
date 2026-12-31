@@ -17,4 +17,6 @@ Prueba: `supabase/tests/library_delta.sql` requiere una base vacía independient
 
 ## Notas / Changelog
 
+- 2026-12-31 — Aplicada al proyecto de producción junto con `20261231000000_search_quality.sql`. Una actualización sin cambio de clave avanza una sola revisión. La lectura inicial mantiene el orden de creación descendente y no expone created_at. Se validó el segundo resultado vacío con sesión autenticada.
+
 - 2026-12-31 — Migración y prueba transaccional aisladas. Sin despliegue automático.

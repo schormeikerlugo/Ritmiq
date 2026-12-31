@@ -12,6 +12,23 @@ const health = () => Response.json({ service: 'ritmiq', ok: true });
 const file = (data = audio) => new Response(data, { headers: {
   'Content-Length': String(audio.length), 'Content-Type': 'audio/mp4', 'X-Ritmiq-Delivery': receipt,
 } });
+test('Cortex v2: JWT stays on HTTPS, LAN receives only a temporary grant',async t=>{
+  const calls=[];
+  const {download,args}=await setup(t,async(url,opts)=>{
+    calls.push({url,opts});
+    if(url.endsWith('/health'))return health();
+    if(url.endsWith('/v2/ticket'))return Response.json({yt:'Example1234',exp:Math.floor(Date.now()/1000)+300,sig:'a'.repeat(43)});
+    return file();
+  });
+  assert.equal((await download({...args,session:'fixture-only'})).local,true);
+  const grant=calls.find(c=>c.url.endsWith('/v2/ticket'));
+  assert.equal(grant.url,'https://ritmiq.org/v2/ticket');
+  assert.equal(grant.opts.headers.Authorization,'Bearer fixture-only');
+  const local=calls.find(c=>c.url.includes('/download/'));
+  assert.equal(new URL(local.url).searchParams.get('sig'),'a'.repeat(43));
+  assert.equal(local.opts.headers.Authorization,undefined);
+  assert.ok(!JSON.stringify(local).includes('fixture-only'));
+});
 async function setup(t, fetchImpl) {
   const folder = await mkdtemp(join(tmpdir(), 'ritmiq-desktop-'));
   t.after(() => rm(folder, { force: true, recursive: true }));
