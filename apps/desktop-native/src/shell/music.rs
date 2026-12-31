@@ -388,6 +388,67 @@ pub fn tracks(client: &Client, release: &Release) -> Result<Vec<Value>> {
     Ok(tracks)
 }
 
+impl super::remote::Session {
+    pub(super) fn artist_catalogue(&self, mut artist: Artist) -> Result<(Artist, Vec<Value>)> {
+        let Ok(data) = self.cortex::<Value>("music", json!({"id":artist.id})) else {
+            return discography(&self.api.http, artist);
+        };
+        let name = data["name"].as_str().unwrap_or_default();
+        if !name.is_empty() && clean(name) != clean(&artist.name) {
+            return Err(FAILED.into());
+        }
+        let mut albums =
+            serde_json::from_value::<Vec<Release>>(data["albums"].clone()).unwrap_or_default();
+        if albums.is_empty() {
+            return discography(&self.api.http, artist);
+        }
+        for album in &mut albums {
+            album.artist = artist.name.clone();
+        }
+        artist.albums = albums;
+        artist.portrait = data["portrait"]
+            .as_str()
+            .filter(|s| valid_art(s))
+            .map(str::to_owned);
+        let mut rows = data["music"].as_array().cloned().unwrap_or_default();
+        if let Some(id) = data["topId"]
+            .as_str()
+            .filter(|id| id.starts_with("VL") && browse_id(id))
+            && let Ok(all) = self.cortex::<Value>("music", json!({"id":id}))
+            && let Some(songs) = all["music"].as_array().filter(|s| !s.is_empty())
+        {
+            rows = songs.clone();
+        }
+        for row in &mut rows {
+            if row["uploader"].as_str().is_none_or(str::is_empty) {
+                row["uploader"] = json!(artist.name)
+            }
+        }
+        artist.top = rows
+            .iter()
+            .filter_map(|s| s["id"].as_str().map(str::to_owned))
+            .collect();
+        Ok((artist, rows))
+    }
+    pub(super) fn release_tracks(&self, release: &Release) -> Result<Vec<Value>> {
+        if let Ok(data) = self.cortex::<Value>("music", json!({"id":release.id}))
+            && let Some(rows) = data["music"].as_array().filter(|s| !s.is_empty())
+        {
+            let mut rows = rows.clone();
+            for row in &mut rows {
+                if row["uploader"].as_str().is_none_or(str::is_empty) {
+                    row["uploader"] = json!(release.artist)
+                }
+                row["album"] = json!(release.title);
+                row["albumId"] = json!(release.id);
+                row["albumCover"] = json!(release.cover);
+            }
+            return Ok(rows);
+        }
+        tracks(&self.api.http, release)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

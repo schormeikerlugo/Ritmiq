@@ -446,7 +446,7 @@ function buildResolveDeps(track) {
         return withTokenInUrl(`${base}/stream/${encodeURIComponent(trackId)}${ytQs}`);
       }
       // Sin token local: pedimos firma HMAC al Edge sign-stream.
-      return getSignedStreamUrl(trackId, base).then((signed) => {
+      return getSignedStreamUrl(trackId, base, track.ytId).then((signed) => {
         if (signed) {
           // Conservamos ?yt=<ytId> incluso con firma para que el desktop
           // pueda hacer cache HIT por ytId sin ir a Supabase.
@@ -465,6 +465,7 @@ function buildResolveDeps(track) {
     // (sin red, sin sesion, sin Edge deployed), audio-source.js cae
     // transparente al siguiente paso. Cero regresion.
     getGlobalCachedUrl: async (ytId) => {
+      if (import.meta.env.VITE_ALLOW_CLOUD_AUDIO !== 'true') return null;
       if (!ytId) return null;
       const sup = import.meta.env.VITE_SUPABASE_URL;
       if (!sup) return null;
@@ -491,6 +492,9 @@ function buildResolveDeps(track) {
         return { url };
       }
       if (track.ytId) {
+        if (import.meta.env.VITE_ALLOW_CLOUD_AUDIO !== 'true') {
+          throw new Error('Cortex no está disponible. Conecta un servidor o elige una descarga local.');
+        }
         const base = import.meta.env.VITE_SUPABASE_URL;
         const apikey = import.meta.env.VITE_SUPABASE_ANON_KEY;
         if (!base) throw new Error('Supabase URL no configurado');
@@ -1200,25 +1204,17 @@ export function usePlayerEngine() {
     if (!nextTrack) return;
 
     let cancelled = false;
-    // FASE 3a: pre-DESCARGAR el siguiente en el servidor (no solo resolver
-    // URL). Convierte el swap al siguiente track en un SHARED HIT instantáneo
-    // (el archivo queda en shared-audio) en vez de pagar la resolución+proxy.
-    // Solo cuando hay servidor accesible y el siguiente es un track de
-    // YouTube. prewarmStream deduplica y el servidor omite mixes largos.
+    // Debounce skips; only resolve the actual next track while playing.
+    const timer = setTimeout(async () => {
     try {
       const nextYtId = nextTrack.ytId
         || (typeof nextTrack.id === 'string' && nextTrack.id.startsWith('yt:')
           ? nextTrack.id.slice(3) : null);
-      if (nextYtId && (getServerUrlSync() || getLanBaseUrlSync())) {
-        prewarmStream(nextYtId, { download: 1 });
+      if (nextYtId && !nextTrack.isDownloaded && usePlayerStore.getState().isPlaying && (getServerUrlSync() || getLanBaseUrlSync())) {
+        prewarmStream(nextYtId);
       }
     } catch { /* prewarm best-effort */ }
 
-    // Delay reducido a 200ms (antes 1200ms): con `cookiesFile` cacheado y
-    // MAX_CONCURRENT=3 en el LAN server, la resolución del siguiente NO
-    // compite con la del track actual. Lanzarlo casi inmediatamente
-    // multiplica las probabilidades de que el swap final sea instantáneo.
-    const timer = setTimeout(async () => {
       try {
         // Precarga del siguiente: usar SIEMPRE proxy URL. El swap síncrono
         // (swapAndPlay) no tiene fallback si googlevideo rechaza con 403.
@@ -1241,7 +1237,7 @@ export function usePlayerEngine() {
       } catch {
         nextLocalUrlRef.current = null;
       }
-    }, 200);
+    }, 1200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [currentTrack, queue, index, backend]);
 

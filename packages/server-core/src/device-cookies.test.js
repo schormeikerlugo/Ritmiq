@@ -20,13 +20,25 @@ async function freshModule() {
   return import('./device-cookies.js');
 }
 
-test('plain: round-trip cuando no hay key ni safeStorage', async () => {
+test('sin cifrado no se guarda ni utiliza texto plano', async () => {
   delete process.env.RITMIQ_COOKIES_KEY;
   const { encryptCookies, decryptCookies } = await freshModule();
-  const blob = encryptCookies(SAMPLE);
-  // Debe llevar el prefijo plain: y NO ser texto claro sin marcar.
-  assert.equal(blob.slice(0, 6).toString('utf8'), 'plain:');
-  assert.equal(decryptCookies(blob), SAMPLE);
+  assert.throws(() => encryptCookies(SAMPLE), /cifrado/);
+  assert.equal(decryptCookies(Buffer.from(`plain:${SAMPLE}`)), null);
+});
+
+test('dos consultas independientes eliminan temporales incluso al fallar', async () => {
+  process.env.RITMIQ_COOKIES_KEY = 'solo-para-pruebas';
+  const { encryptCookies, withSession } = await freshModule();
+  const { existsSync, statSync } = await import('node:fs');
+  const paths = [];
+  await Promise.all([0,1].map(() => assert.rejects(withSession(encryptCookies(SAMPLE), async file => {
+    paths.push(file);
+    assert.equal(statSync(file).mode & 0o777, 0o600);
+    throw new Error('cancelada');
+  }), /cancelada/)));
+  assert.notEqual(paths[0], paths[1]);
+  assert.ok(paths.every(file => !existsSync(file)));
 });
 
 test('AES-GCM round-trip con RITMIQ_COOKIES_KEY', async () => {

@@ -1,4 +1,27 @@
-# Ritmiq Native · 2.0.0-beta.12
+# Ritmiq Native · 2.0.0-beta.24
+
+### Cortex y almacenamiento · Beta.13 a Beta.24
+
+- **Ajustes → Conexión → Diagnóstico** muestra el tiempo desde la carga de la
+  última pista hasta el primer búfer PCM en GStreamer. Excluye la latencia física de salida.
+- **Cuenta de YouTube** permite registrar enlaces con una sesión propia. Se puede
+  conservar en Secret Service o vincularla a Cortex mediante HTTPS. Para la vía
+  local se necesitan `secret-tool`, `timeout` y `yt-dlp` en PATH o la ruta absoluta
+  de `RITMIQ_YTDLP_PATH`. Las credenciales personales no se usan al llenar la caché compartida.
+- El buscador prioriza Cortex v2, mantiene los filtros locales y puede consultar
+  directamente metadatos públicos cuando el servidor no ofrece esa API. Los
+  resultados se conservan un día, los álbumes 30 días y las carátulas habituales
+  90 días. La caché se separa por perfil. Los permisos de audio duran cinco minutos.
+- La migración `20261231010000_library_delta.sql` permite descargar los cambios
+  desde la revisión anterior durante cada sesión. La primera consulta reconstruye
+  la réplica. Si la función no existe se vuelve a la lectura paginada.
+- El cliente intenta copiar las escuchas a Cortex y mantiene Supabase para la
+  continuidad del historial, rachas y trofeos. Con `RITMIQ_HISTORY=cortex` los
+  eventos se guardan exclusivamente en Cortex con reintento local; no se migran
+  reproducciones antiguas ni se actualizan las rachas de Supabase en ese modo.
+  La presencia sigue la configuración social independiente.
+- [Servidor y despliegue gradual](../server/README.md). La compilación no modifica
+  los servicios existentes. Las secciones anteriores a Beta.24 describen el desarrollo histórico.
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -222,6 +245,10 @@ cargo build --locked --example audio
 export GST_PLUGIN_PATH_1_0="${XDG_DATA_HOME:-$HOME/.local/share}/ritmiq-native/gstreamer-1.0/$(pkg-config --modversion gstreamer-1.0)"
 python3 -B scripts/headless.py dbus-run-session -- python3 -B scripts/audio-test.py captures/audio --measure 20
 ```
+
+`--settle 15` espera 15 segundos antes de medir cada modo. La opción predeterminada
+es 3 segundos; comparar intervalos de estabilización iguales. En la pantalla de
+acceso con renderizado por software la onda queda en reposo a los 2,4 segundos.
 
 La prueba verifica WAV, FLAC, Vorbis, Opus, MP3, AAC en M4A, WebM/Opus y M4A fragmentado, además de recuperación de un archivo inválido. `--measure` añade pruebas MPRIS y tres mediciones del proceso de la compilación optimizada: reposo, reproducción FLAC y FLAC con ecualizador. `resources.json` recoge PSS de `/proc` y CPU como porcentaje de un núcleo. Se excluyen el servidor PipeWire, el compositor y el gestor de sesión. El coste gráfico de Broadway difiere del de una ventana Wayland.
 

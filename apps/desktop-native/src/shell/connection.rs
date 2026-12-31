@@ -47,10 +47,43 @@ const MODES: [&str; 4] = ["auto", "cortex", "pc", "https"];
 struct State {
     mode: usize,
     cache: Option<(Instant, Option<&'static str>)>,
+    unavailable: std::collections::HashMap<&'static str, Instant>,
+    tickets: std::collections::HashMap<String, (Instant, reqwest::Url)>,
 }
 #[derive(Default)]
 pub(super) struct Route(Mutex<State>);
 impl Route {
+    pub fn can_query(&self, action: &'static str) -> bool {
+        self.0.lock().is_ok_and(|s| {
+            [action, "*"]
+                .iter()
+                .all(|key| s.unavailable.get(key).is_none_or(|t| Instant::now() >= *t))
+        })
+    }
+    pub fn backoff(&self, action: &'static str) {
+        if let Ok(mut state) = self.0.lock() {
+            state.unavailable.insert(
+                action,
+                Instant::now() + Duration::from_secs(if action == "*" { 120 } else { 15 }),
+            );
+        }
+    }
+    pub fn cached_ticket(&self, key: &str) -> Option<reqwest::Url> {
+        let state = self.0.lock().ok()?;
+        state
+            .tickets
+            .get(key)
+            .filter(|(at, _)| at.elapsed() < Duration::from_secs(240))
+            .map(|(_, url)| url.clone())
+    }
+    pub fn save_ticket(&self, key: String, url: reqwest::Url) {
+        if let Ok(mut state) = self.0.lock() {
+            if state.tickets.len() >= 64 {
+                state.tickets.clear();
+            }
+            state.tickets.insert(key, (Instant::now(), url));
+        }
+    }
     pub fn https_only(&self) -> bool {
         self.0.lock().is_ok_and(|s| s.mode == 3)
     }
@@ -58,6 +91,8 @@ impl Route {
         if let Ok(mut state) = self.0.lock() {
             state.mode = MODES.iter().position(|m| *m == mode).unwrap_or_default();
             state.cache = None;
+            state.tickets.clear();
+            state.unavailable.clear();
         }
     }
     pub fn direct(&self, http: &Client) -> Option<&'static str> {
@@ -134,8 +169,16 @@ impl Shell {
         buttons.append(&devices);
         let check = community::button("Diagnóstico", Icon::RefreshCw);
         self.click(&check, |s| {
+            let last = s
+                .sound
+                .latency
+                .lock()
+                .ok()
+                .and_then(|sample| *sample)
+                .map(|(route, ms)| format!(" · Primer PCM ({route}): {ms} ms"))
+                .unwrap_or_default();
             s.social_task(
-                |api| {
+                move |api| {
                     let name = match api.route.direct(&api.api.http) {
                         Some(PC) => "Mi PC",
                         Some(_) => "Cortex en red local",
@@ -143,7 +186,7 @@ impl Shell {
                         None => "Sin respuesta de Cortex",
                     };
                     Ok(format!(
-                        "{name} · Audio progresivo: {}",
+                        "{name} · Audio progresivo: {}{last}",
                         if crate::audio::Engine::supports_http() {
                             "disponible"
                         } else {
@@ -156,6 +199,10 @@ impl Shell {
         });
         buttons.append(&check);
         page.append(&buttons);
+        let music = community::button("Cuenta de YouTube", Icon::User);
+        music.set_halign(Align::Start);
+        self.click(&music, |s| s.music_account());
+        page.append(&music);
         let active = self.tunnel.borrow().is_some();
         let tunnel = community::button(
             if active {
@@ -288,6 +335,23 @@ impl Shell {
             win.present();
         });
     }
+}
+
+#[test]
+fn cache_is_bounded_and_endpoint_failures_are_independent() {
+    let route = Route::default();
+    let url = reqwest::Url::parse("https://example.invalid/test").unwrap();
+    route.backoff("music");
+    assert!(route.can_query("ticket"));
+    assert!(!route.can_query("music"));
+    for i in 0..65 {
+        route.save_ticket(i.to_string(), url.clone());
+    }
+    assert!(route.cached_ticket("0").is_none());
+    assert_eq!(route.cached_ticket("64"), Some(url));
+    route.set("https");
+    assert!(route.cached_ticket("64").is_none());
+    assert!(route.can_query("music"));
 }
 
 #[test]

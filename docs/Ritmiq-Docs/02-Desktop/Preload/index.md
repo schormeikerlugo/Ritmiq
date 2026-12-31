@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-preload
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: apps/desktop/preload/index.cjs
 tags: [desktop, preload, ipc, contextBridge]
 ---
@@ -89,4 +89,6 @@ El patrón se repite en `onDownloadProgress` y `onPairRequest`.
 | Activar `contextIsolation: false` en [[index]] | El renderer pierde acceso a `window.ritmiq`, todas las features nativas se rompen. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — Se expone yt.account(scope,action) y se retira devices.exportOwnerCookies. Ver [[Cortex-v2]].
 - 2026-05-22: nivel simple.

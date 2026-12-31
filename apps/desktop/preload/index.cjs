@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('ritmiq', {
     clearStreamCache: () => ipcRenderer.invoke('lan:clearStreamCache'),
   },
   yt: {
+    account: (scope, action) => ipcRenderer.invoke('yt:account',scope,action),
     metadata: (idOrUrl) => ipcRenderer.invoke('yt:metadata', idOrUrl),
     streamUrl: (idOrUrl) => ipcRenderer.invoke('yt:streamUrl', idOrUrl),
     search: (query) => ipcRenderer.invoke('yt:search', query),
@@ -67,7 +68,6 @@ contextBridge.exposeInMainWorld('ritmiq', {
     forget: (deviceId) => ipcRenderer.invoke('devices:forget', deviceId),
     rename: (deviceId, name) => ipcRenderer.invoke('devices:rename', { deviceId, name }),
     activity: (deviceId, limit) => ipcRenderer.invoke('devices:activity', { deviceId, limit }),
-    exportOwnerCookies: () => ipcRenderer.invoke('owner:exportCookies'),
     onPairRequest: (cb) => {
       const handler = (_e, payload) => cb(payload);
       ipcRenderer.on('devices:pair-request', handler);

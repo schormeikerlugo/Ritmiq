@@ -21,6 +21,7 @@ mod metadata;
 pub mod model;
 mod mpris;
 mod music;
+mod music_account;
 mod panels;
 mod pictures;
 mod player;

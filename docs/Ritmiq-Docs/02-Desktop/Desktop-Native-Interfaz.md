@@ -103,9 +103,11 @@ En Arch se verificaron las tres propiedades de opacidad tras reabrir el ejecutab
 
 `art/cache.rs` guarda una base artwork.sqlite3 por perfil bajo XDG_CACHE_HOME/ritmiq-native/artwork. Se consulta antes de pedir la identificación de una pista, la disponibilidad de Cortex o una nueva imagen. Las referencias enlazan con los datos codificados por contenido. El formato preferido es WebP, con PNG de respaldo. Se generan tamaños de 96, 320 y 640 px según la vista. Las claves de canciones incluyen la portada personalizada y la corrección de título y artista. Las imágenes incrustadas se invalidan por tamaño y modificación del archivo.
 
-Las portadas habituales se revalidan tras 30 días y las miniaturas de vídeo tras un día. Al renovar se puede seguir mostrando la versión anterior. La optimización conserva las referencias fijadas de descargas y descarta las imágenes de menor uso cuando se supera el objetivo de espacio. En Ajustes se puede preparar la biblioteca descargada en lotes de 20 y borrar la caché de forma explícita. Los archivos de audio se mantienen fuera de esta base.
+Las portadas habituales se revalidan tras 90 días y las miniaturas de vídeo tras un día. Al renovar se puede seguir mostrando la versión anterior. La optimización conserva las referencias fijadas de descargas y descarta las imágenes de menor uso cuando se supera el objetivo de espacio. En Ajustes se puede preparar la biblioteca descargada en lotes de 20 y borrar la caché de forma explícita. Los archivos de audio se mantienen fuera de esta base.
 
 ## Notas / Changelog
+
+- 2026-12-31 — El dibujo de la onda de acceso en Cairo descansa tras 2,4 s; en GPU conserva su animación. Las carátulas habituales se renuevan tras 90 días. Cuenta de YouTube permite elegir el llavero local o Cortex por HTTPS. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Beta.8–12: almacenamiento en disco, preparación sin conexión, tamaños adaptados y controles de caché. ADR-071.
 

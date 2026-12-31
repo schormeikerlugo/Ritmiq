@@ -151,6 +151,16 @@ impl Shell {
                 if kind == "artist" {
                     api.get::<Value>("functions/v1/artist-detail", &[("name", seed)])
                 } else {
+                    if let Ok(data) = api.cortex::<Value>(
+                        "recommendations",
+                        serde_json::json!({"kind":kind,"seed":seed}),
+                    ) && data["tracks"].as_array().is_some_and(|t| !t.is_empty())
+                    {
+                        return Ok(data);
+                    }
+                    if remote::Session::private_history() {
+                        return Ok(Value::Null);
+                    }
                     api.get::<Value>(
                         "functions/v1/recommendations",
                         &[("kind", kind.into()), ("seed", seed)],

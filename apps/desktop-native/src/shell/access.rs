@@ -98,8 +98,17 @@ fn waveform(root: &gtk::Overlay) -> gtk::DrawingArea {
     let epoch = Instant::now();
     let weak = root.downgrade();
     bars.set_draw_func(move |_, ctx, w, h| {
-        let motion = weak.upgrade().is_some_and(|r| r.has_css_class("motion"));
-        let time = motion.then(|| epoch.elapsed().as_secs_f64());
+        let time = weak
+            .upgrade()
+            .filter(|r| r.has_css_class("motion"))
+            .map(|r| {
+                let t = epoch.elapsed().as_secs_f64();
+                if r.has_css_class("software") {
+                    t.min(2.4)
+                } else {
+                    t
+                }
+            });
         let width = (w as f64).min(576.);
         let unit = width / 448.;
         let inset = (w as f64 - width) / 2.;
@@ -135,7 +144,11 @@ fn waveform(root: &gtk::Overlay) -> gtk::DrawingArea {
         #[weak]
         bars,
         move || {
-            if !root.has_css_class("motion") || !bars.is_mapped() || ticking.replace(true) {
+            if !root.has_css_class("motion")
+                || !bars.is_mapped()
+                || (root.has_css_class("software") && epoch.elapsed().as_secs_f64() >= 2.4)
+                || ticking.replace(true)
+            {
                 return;
             }
             let period = if root
@@ -156,7 +169,9 @@ fn waveform(root: &gtk::Overlay) -> gtk::DrawingArea {
                 #[upgrade_or]
                 glib::ControlFlow::Break,
                 move |bars, clock| {
-                    if !root.has_css_class("motion") {
+                    if !root.has_css_class("motion")
+                        || (root.has_css_class("software") && epoch.elapsed().as_secs_f64() >= 2.4)
+                    {
                         ticking.set(false);
                         bars.queue_draw();
                         return glib::ControlFlow::Break;

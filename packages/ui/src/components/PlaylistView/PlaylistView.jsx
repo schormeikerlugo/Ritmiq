@@ -150,15 +150,6 @@ export function PlaylistView({ playlistId }) {
     return ids.map((id) => byId.get(id)).filter(Boolean);
   }, [contents, playlistId, allTracks]);
 
-  // Prewarm de los primeros 3 tracks de la playlist al abrirla. yt-dlp +
-  // signature solving tarda ~4s en frío; calentar el cache antes de que el
-  // usuario pulse play reduce la latencia percibida a ~0. Dedup por ytId
-  // dentro de `prewarmStream` (5 min) → no spamea.
-  useEffect(() => {
-    const ytIds = tracks.slice(0, 3).map((t) => t.ytId).filter(Boolean);
-    for (const id of ytIds) prewarmStream(id);
-  }, [tracks]);
-
   const filteredTracks = useMemo(() => {
     const q = normalize(filter.trim());
     if (!q) return tracks;

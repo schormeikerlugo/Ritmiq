@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/components/AlbumView/AlbumView.jsx
 tags: [componente, album, artista, tracklist, playlist]
 ---
@@ -35,4 +35,6 @@ Sin props. Lee `view.artist` y `view.album` del store.
 - **Progreso de guardado**: `saves[key].progress` — barra de progreso `0..100` por track.
 
 ## Notas / Changelog
+
+- 2026-12-31 — La apertura de la vista no inicia la resolución ni la descarga especulativa de las primeras pistas. Ver [[Cortex-v2]].
 - 2026-05-22: nivel medio.

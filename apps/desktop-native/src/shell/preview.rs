@@ -10,6 +10,11 @@ impl remote::Session {
             return Err("Vídeo no válido.".into());
         }
         let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
+        if (base == cortex::HOME || base == remote::CORTEX)
+            && let Some(url) = self.ticket(format!("yt:{video}"), video, base)
+        {
+            return Ok(url);
+        }
         let error = "La escucha temporal no está disponible en este servidor.";
         let reply = self
             .api

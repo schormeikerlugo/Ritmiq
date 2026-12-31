@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-28
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/lib/use-player.js
 tags: [servidor, endpoints, tunnel, seleccion-host, multi-endpoint]
 ---
@@ -77,3 +77,8 @@ servidor 24/7.
 ## Ver también
 
 - [[Cache-y-Rendimiento]], [[Tunnel-Cloudflared]], [[tunnel-registry]], [[use-player]].
+
+
+## Notas / Changelog
+
+- 2026-12-31 — El host remoto usa permisos temporales por pista. La PWA solo activa el proxy de audio externo con VITE_ALLOW_CLOUD_AUDIO=true. Ver [[Cortex-v2]].

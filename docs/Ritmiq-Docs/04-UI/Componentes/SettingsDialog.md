@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/components/SettingsDialog/SettingsDialog.jsx
 tags: [componente, settings, secciones, conexion, dispositivos, tunnel]
 ---
@@ -57,4 +57,6 @@ tags: [componente, settings, secciones, conexion, dispositivos, tunnel]
 Las secciones pueden moverse a `SettingsView/sections/` cuando se rediseñen con `SettingRow`/`SettingsGroup`. Por ahora se renderizan dentro de un wrapper `.embed` que neutraliza estilos legacy.
 
 ## Notas / Changelog
+
+- 2026-12-31 — La aprobación de un dispositivo queda separada de la vinculación de su sesión musical. Ver [[Cortex-v2]].
 - 2026-05-22: nivel pleno. El modal original ya no existe; solo viven las secciones.

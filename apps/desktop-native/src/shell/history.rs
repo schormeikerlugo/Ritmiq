@@ -87,6 +87,9 @@ impl Shell {
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
+                if remote::Session::private_history() {
+                    return api.cortex::<Vec<Record>>("history", serde_json::json!({}));
+                }
                 api.get::<Vec<Record>>(
                     "rest/v1/play_history",
                     &[

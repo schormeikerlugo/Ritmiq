@@ -24,6 +24,16 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { dashDurationOffset, HEADER_BYTES } from './dash-duration.js';
 
+export function byteRange(header, size) {
+  if (!Number.isSafeInteger(size) || size<=0) return null;
+  if (header==null) return { start:0, end:size-1 };
+  const m=/^bytes=(\d*)-(\d*)$/i.exec(header);
+  if (!m || (!m[1] && !m[2])) return null;
+  const start=m[1] ? Number(m[1]) : Math.max(0,size-Number(m[2]));
+  const end=m[1] && m[2] ? Math.min(Number(m[2]),size-1) : size-1;
+  return start<=end && start<size ? {start,end} : null;
+}
+
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 // googlevideo estrangula conexiones lineales largas; pedir por bloques (como
@@ -235,22 +245,12 @@ export function createProgressiveAudio({ dir, firstByteTimeoutMs = 4000, onCompl
     }
     const total = /** @type {number} */ (entry.total);
     const rangeHeader = req.headers.range ? String(req.headers.range) : null;
-    let start = 0;
-    let end = total - 1;
-    if (rangeHeader) {
-      const m = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
-      if (m && m[1] === '' && m[2] !== '') {
-        start = Math.max(0, total - Number(m[2])); // sufijo: últimos N bytes
-      } else if (m) {
-        start = Number(m[1] || 0);
-        if (m[2] !== '') end = Math.min(Number(m[2]), total - 1);
-      }
-      if (start >= total || start > end) {
-        res.writeHead(416, { 'Content-Range': `bytes */${total}` });
-        res.end();
-        return 'served';
-      }
+    const range=byteRange(rangeHeader,total);
+    if(!range){
+      res.writeHead(416, { 'Content-Range': `bytes */${total}` }).end();
+      return 'served';
     }
+    const {start,end}=range;
     if (!entry.done && start > entry.written + FAR_SEEK_BYTES) return 'far';
 
     const headers = {
@@ -265,6 +265,7 @@ export function createProgressiveAudio({ dir, firstByteTimeoutMs = 4000, onCompl
       res.writeHead(200, headers);
     }
 
+    if(req.method==='HEAD'){res.end();return 'served';}
     let closed = false;
     res.on('close', () => { closed = true; });
 

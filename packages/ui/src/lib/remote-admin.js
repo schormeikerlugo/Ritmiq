@@ -66,10 +66,3 @@ export function remoteRevoke(deviceId) {
 export function remoteRename(deviceId, name) {
   return req('/devices/rename', { method: 'POST', body: { device_id: deviceId, name } });
 }
-/** Aporta cookies (Netscape en base64) a un device del servidor remoto. */
-export function remoteSetCookies(deviceId, cookiesB64) {
-  return req('/devices/cookies', {
-    method: 'POST',
-    body: { device_id: deviceId, cookies_b64: cookiesB64 },
-  });
-}

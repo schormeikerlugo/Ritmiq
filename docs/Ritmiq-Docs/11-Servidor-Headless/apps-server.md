@@ -3,7 +3,7 @@ tipo: aplicacion
 capa: servidor
 plataforma: servidor
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: apps/server/src/index.js
 tags: [ servidor, headless, docker, systemd, cli ]
 ---
@@ -11,6 +11,8 @@ tags: [ servidor, headless, docker, systemd, cli ]
 # `apps/server` — Bootstrap headless
 
 ## Notas / Changelog
+
+- 2026-12-31 — Los trabajos de biblioteca y portadas se espacian hasta 6 h en reposo. El registro del túnel deja de publicar el token de administración. La consola tampoco lo imprime. Ver [[Cortex-v2]].
 - 2026-12-30: `startLanServer({ catalogServer: true })` activa los comprobantes y la revisión de metadatos cada minuto mediante la cuenta de servicio.
 
 > Servicio Node 24/7 que arranca el LAN server ([[server-core]]) fuera de

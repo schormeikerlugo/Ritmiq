@@ -66,6 +66,8 @@ En Arch pasaron 67 pruebas ordinarias. Se reprodujo el caso de la captura con on
 
 ## Notas / Changelog
 
+- 2026-12-31 — El buscador y la discografía consultan primero Cortex v2. La caché SQLite por perfil conserva 96 consultas durante 24 h y álbumes 30 días. Canales y playlists se consultan al abrir su pestaña. Ver [[Cortex-v2]].
+
 - 2026-12-31 — Beta.9–12: canciones de YouTube Music, separación de contenido extenso y navegación por álbumes. ADR-071.
 
 - 2026-12-31 — Beta.2 a beta.7: búsqueda rápida, FTS5, variantes, duración, reproducción temporal, reportes y análisis de audio. ADR-070.

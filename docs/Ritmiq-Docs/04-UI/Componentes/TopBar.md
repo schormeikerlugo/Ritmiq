@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-27
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/components/TopBar/TopBar.jsx
 tags: [componente, topbar, busqueda, dropdown, prewarm]
 ---
@@ -93,5 +93,7 @@ const sortedResults = useMemo(() => {
 | Quitar `SEARCH_INPUT_ID` del input | `Ctrl+K` y `/` no hacen focus en el input. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La apertura de la vista no inicia la resolución ni la descarga especulativa de las primeras pistas. Ver [[Cortex-v2]].
 - 2026-05-22: nivel pleno.
 - 2026-05-27 (Fase 3.3): hint visual `<kbd>⌘</kbd><kbd>K</kbd>` (o `Ctrl`/`K` en no-Mac) dentro del search input lado derecho. Visible solo en desktop con input vacío y sin focus. State `searchFocused` + `isMac` memoizado para mostrar símbolo correcto. Commit `57a0647`.

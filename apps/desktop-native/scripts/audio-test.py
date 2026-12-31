@@ -108,9 +108,9 @@ def mpris(env):
     print("MPRIS: estado, metadatos, pausa, volumen, posición, aleatorio, repetición y parada OK")
 
 
-def measure(env, root, seconds):
+def measure(env, root, seconds, settle):
     long = root / "calibración.flac"
-    tone(long, "flac", seconds+15)
+    tone(long, "flac", seconds+settle+15)
     metrics = {}
     # The integration run left an enabled custom EQ in this private profile.
     settings = root / "ritmiq-native/audio.ini"
@@ -122,10 +122,11 @@ def measure(env, root, seconds):
             settings.write_bytes(original)
         with subprocess.Popen([ROOT / "target/release/ritmiq-native", *files], env=env) as app:
             try:
-                time.sleep(3)
+                time.sleep(settle)
                 assert app.poll() is None
                 assert bool(nodes(env, "Stream/Output/Audio")) == bool(files)
                 metrics[mode] = sample(app.pid, seconds)
+                metrics[mode]["settle_seconds"] = settle
                 assert bool(nodes(env, "Stream/Output/Audio")) == bool(files)
                 if mode == "flac":
                     mpris(env)
@@ -134,7 +135,7 @@ def measure(env, root, seconds):
     return metrics
 
 
-def run(output, seconds):
+def run(output, seconds, settle=3):
     output.mkdir(parents=True, exist_ok=True)
     # The outer headless.py supplies a fresh HOME, a private Broadway socket
     # and a memory-only preferences backend.
@@ -162,7 +163,7 @@ def run(output, seconds):
         subprocess.run([ROOT / "target/debug/examples/audio", output, invalid, *files],
                        env=dict(env, G_DEBUG="fatal-warnings"), check=True, timeout=100)
         if seconds:
-            data = measure(env, root, seconds)
+            data = measure(env, root, seconds, settle)
             print(data)
             (output / "resources.json").write_text(json.dumps(data, indent=2))
 
@@ -171,9 +172,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--measure", type=int, default=0, metavar="SECONDS")
+    parser.add_argument("--settle", type=int, default=3, choices=range(3, 21), metavar="SECONDS")
     args = parser.parse_args()
     if not 0 <= args.measure <= 40:
         sys.exit("El intervalo de medición debe estar entre 0 y 40 segundos")
     if os.environ.get("GDK_BACKEND") != "broadway" and os.environ.get("WLR_BACKENDS") != "headless":
         sys.exit("Ejecutar con scripts/headless.py en una sesión D-Bus aislada")
-    run(args.output.resolve(), args.measure)
+    run(args.output.resolve(), args.measure, args.settle)

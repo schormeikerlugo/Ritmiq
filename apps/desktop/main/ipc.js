@@ -3,7 +3,10 @@
  * @module main/ipc
  */
 
-import { ipcMain, app, BrowserWindow } from 'electron';
+import { ipcMain, app, BrowserWindow, dialog } from 'electron';
+import { readFile } from 'node:fs/promises';
+import { createJwtVerifier } from '@ritmiq/server-core/auth-jwt';
+import { musicAccount, youtubeSession } from '@ritmiq/server-core/music-account';
 import { join } from 'node:path';
 import { mkdirSync, statSync, existsSync, unlinkSync, chmodSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -25,7 +28,7 @@ import { cloudflared, getStoredToken, setStoredToken, getCustomUrl, setCustomUrl
 import {
   getYtDlpPath, getYtDlpUserDataPath,
   getOrCreateAccessToken, regenerateAccessToken,
-  detectCookiesBrowser, detectJsRuntime, exportCookiesToFile,
+  detectJsRuntime,
   approveDevice, rejectPairRequest, revokeDevice, renameDevice,
   listDevices, listPairRequests, getDeviceActivity, forgetDevice,
   invalidateDeviceCookies,
@@ -137,25 +140,67 @@ export function registerIpc({ db, lan, accessToken }) {
   const binary = getYtDlpPath();
   // Cookies + JS runtime + cache para yt-dlp.
   // Ver `cookies-detect.js` y `ytdlp-wrapper.js` para el "por qué".
-  const cookiesFromBrowser = detectCookiesBrowser();
   const jsRuntime = detectJsRuntime();
   const cacheDir = join(app.getPath('userData'), 'yt-dlp-cache');
   try { mkdirSync(cacheDir, { recursive: true }); } catch {}
   const ytOpts = {
     binary,
-    cookiesFromBrowser: cookiesFromBrowser ?? undefined,
+    cookiesFromBrowser: undefined,
     cookiesFile: undefined,
     jsRuntime: jsRuntime ?? undefined,
     cacheDir,
   };
-  if (cookiesFromBrowser) {
-    console.log(`[ipc] yt-dlp cookies: ${cookiesFromBrowser}`);
-    // Reusar el cookie file que cachea lan-server (mismo path en tmpdir).
-    // Lo intentamos resolver una sola vez; si no existe aún, dejamos
-    // cookiesFromBrowser como fallback.
-    exportCookiesToFile(binary, cookiesFromBrowser).then((file) => {
-      if (file) ytOpts.cookiesFile = file;
+  const verifier = createJwtVerifier({supabaseUrl:process.env.VITE_SUPABASE_URL});
+  const personal = musicAccount(db,(id,cookiesFile)=>getMetadata(id,{...ytOpts,cookiesFile}));
+  let activeJwt=null;
+  async function identity() {
+    const token=activeJwt;
+    if(!token || !verifier.isConfigured()) return null;
+    const user=await verifier.verify(token);
+    return token===activeJwt && user?.payload?.role==='authenticated' ? user.userId : null;
+  }
+  async function remoteAccount(body) {
+    if (!activeJwt) throw new Error('Inicia sesión para vincular tu cuenta.');
+    const r=await fetch('https://ritmiq.org/v2/account',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{'Content-Type':'application/json',Authorization:`Bearer ${activeJwt}`},
+      body:JSON.stringify(body),
     });
+    if(!r.ok) throw new Error('Vinculación de Cortex no disponible.');
+    return r.json();
+  }
+  ipcMain.handle('yt:account',async(event,scope,action)=>{
+    if (!['local','cortex'].includes(scope) || !['link','status','unlink'].includes(action)) throw new Error('Acción inválida');
+    const token=activeJwt;
+    const owner=await identity();
+    if(!owner) throw new Error('Se requiere una cuenta verificada.');
+    const body={action};
+    if(action==='link'){
+      const {filePaths,canceled}=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{
+        title:scope==='local'?'Guardar en el llavero local':'Enviar a Cortex por HTTPS',
+        properties:['openFile'],filters:[{name:'Sesión de YouTube',extensions:['txt']}],
+      });
+      if(canceled) return null;
+      const info=statSync(filePaths[0]);
+      if(!info.isFile() || info.size>48000) throw new Error('Archivo inválido o demasiado grande.');
+      body.session=youtubeSession(await readFile(filePaths[0],'utf8'));
+      if(!body.session) throw new Error('Selecciona un archivo Netscape exclusivo de YouTube.');
+    }
+    if(activeJwt!==token) throw new Error('La sesión cambió.');
+    const state=scope==='local'?await personal(body,owner):await remoteAccount(body);
+    return {linked:state?.linked===true};
+  });
+  async function metadata(input,userId) {
+    const video=ID_RE.test(input)?input:String(input).match(YT_RE)?.[1];
+    if(!video || !activeJwt) return getMetadata(input,ytOpts);
+    const owner=await identity();
+    if(!owner || (userId && userId!==owner)) return getMetadata(input,ytOpts);
+    const token=activeJwt;
+    const body={action:'metadata',video};
+    let result=await personal(body,owner);
+    if(!result?.linked && token===activeJwt) result=await remoteAccount(body).catch(()=>null);
+    if(token!==activeJwt) throw new Error('La sesión cambió.');
+    return result?.metadata?.id===video ? result.metadata : getMetadata(input,ytOpts);
   }
   if (jsRuntime) console.log(`[ipc] yt-dlp js-runtime: ${jsRuntime}`);
   else console.log('[ipc] yt-dlp SIN runtime JS — instala Deno o Node para reproducción fiable');
@@ -201,6 +246,7 @@ export function registerIpc({ db, lan, accessToken }) {
   // Sin esto el publish-stream-url Edge devuelve 401 invalid token
   // porque exige user JWT real, no acepta ANON_KEY.
   ipcMain.handle('settings:setSupabaseToken', async (_e, token) => {
+    activeJwt=typeof token==='string'?token:null;
     const mod = await import('@ritmiq/server-core');
     if (typeof mod.setSupabaseUserJwt === 'function') {
       mod.setSupabaseUserJwt(token);
@@ -278,7 +324,7 @@ export function registerIpc({ db, lan, accessToken }) {
   ipcMain.handle('auth:token', () => getOrCreateAccessToken());
   ipcMain.handle('auth:regenerateToken', () => regenerateAccessToken());
 
-  ipcMain.handle('yt:metadata', (_e, idOrUrl) => getMetadata(idOrUrl, ytOpts));
+  ipcMain.handle('yt:metadata', (_e, idOrUrl) => metadata(idOrUrl));
 
   // yt:streamUrl — bypass directo a yt-dlp usado por audio-source.js
   // -> resolveCloudStream cuando el track es ephemeral (no esta en
@@ -323,7 +369,7 @@ export function registerIpc({ db, lan, accessToken }) {
 
   ipcMain.handle('library:addFromYoutube', async (_e, payload) => {
     const { idOrUrl, userId } = payload;
-    const meta = await getMetadata(idOrUrl, ytOpts);
+    const meta = await metadata(idOrUrl,userId);
     // Limpieza canonica antes de persistir: cubre el caso de pegar URL
     // de YouTube directo (no pasa por Edge search-youtube). Ver
     // packages/core/src/clean-track-meta/.
@@ -682,31 +728,6 @@ export function registerIpc({ db, lan, accessToken }) {
   ipcMain.handle('devices:activity', (_e, { deviceId, limit }) =>
     getDeviceActivity(db, deviceId, Number(limit) || 50)
   );
-
-  // Exporta las cookies de YouTube del navegador de ESTE desktop a texto
-  // Netscape y las devuelve en base64. La UI las sube al servidor remoto
-  // (POST /devices/:id/cookies) para "aportar mis cookies" a un device al
-  // aprobarlo. Reutiliza el login del navegador del owner, sin noVNC.
-  ipcMain.handle('owner:exportCookies', async () => {
-    const browser = detectCookiesBrowser();
-    if (!browser) {
-      return { ok: false, error: 'no_browser', message: 'No se detectó navegador con sesión de YouTube. Inicia sesión en Firefox/Chrome.' };
-    }
-    try {
-      const file = await exportCookiesToFile(getYtDlpPath(), browser, 0);
-      if (!file || !existsSync(file)) {
-        return { ok: false, error: 'export_failed', message: 'No se pudieron exportar las cookies del navegador.' };
-      }
-      const { readFileSync } = await import('node:fs');
-      const raw = readFileSync(file, 'utf8');
-      if (!raw || raw.length < 10) {
-        return { ok: false, error: 'empty', message: 'El archivo de cookies quedó vacío.' };
-      }
-      return { ok: true, cookies_b64: Buffer.from(raw, 'utf8').toString('base64'), browser };
-    } catch (err) {
-      return { ok: false, error: 'exception', message: err?.message ?? String(err) };
-    }
-  });
 
   // Notificacion en vivo cuando llega un pair_request: subscribe al
   // hook expuesto por lan-server y reenvia al renderer + notification.

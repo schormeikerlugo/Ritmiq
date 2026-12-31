@@ -15,8 +15,7 @@ el bootstrap del entorno headless + una CLI de administración.
 - **yt-dlp** en el `PATH` (o `RITMIQ_YTDLP_PATH`).
 - Un **runtime JS** para yt-dlp: `deno` o `node` (imprescindible para resolver
   el signature challenge de YouTube). Ej: `RITMIQ_YTDLP_JS_RUNTIME=deno:/usr/bin/deno`.
-- Opcional: **Firefox** con sesión iniciada en YouTube (cookies del dueño como
-  fallback para cuentas que no suben las suyas).
+- Para vinculación privada en el servidor: clave externa `RITMIQ_COOKIES_KEY`.
 
 ## Instalación
 
@@ -51,7 +50,7 @@ RITMIQ_STREAM_SIGNING_SECRET=... \
 node apps/server/src/index.js
 ```
 
-Al arrancar imprime el `access-token` del dueño y el puerto. Verifica salud:
+Al arrancar muestra el puerto. El token de administración solo se consulta de forma local. Verifica salud:
 
 ```bash
 curl http://localhost:3939/health     # {"ok":true,"service":"ritmiq",...}
@@ -105,40 +104,49 @@ En *Ajustes → Servidor de reproducción* el usuario elige el **Modo de conexi�
 
 El indicador "Conectado a" muestra el endpoint activo (LAN / PC túnel / Servidor).
 
-## Cuentas propias de YouTube por usuario (Fase 3)
+## Cortex v2 · Beta.24
 
-Cada usuario pareado puede reproducir con **su propia cuenta de YouTube**.
-Sin cuenta propia, se usan las cookies del dueño del servidor (fallback).
+`POST /v2/{music,metadata,art,spotify,ticket,account,plays,history,stats,recommendations}`
+requiere JWT verificado y cuenta autorizada. El cliente envía el token por HTTPS al
+origen configurado de Ritmiq. Las peticiones de audio admiten dispositivos aprobados
+o firmas de cinco minutos. La escucha temporal firmada se limita a copias existentes.
+`GET /admin/api/metrics` requiere el token de administración y devuelve contadores,
+bytes y percentiles de las últimas 256 muestras por categoría.
 
-Dos vías (en *Ajustes → Acceso remoto → Usar mi cuenta de YouTube*):
+La caché de metadatos usa RAM y SQLite (objetivo de 64 MiB), agrupa consultas
+simultáneas y vuelve a comprobar datos caducados. Los periodos son 24 h para
+búsquedas, 7 días para artistas, 30 días para álbumes y 15 min para resultados
+vacíos. El catálogo conserva hasta 50.000 pistas públicas además de las revisadas.
+Los trabajos de biblioteca y portadas espacian sus consultas hasta seis horas en
+reposo. Las correcciones esperan como máximo 30 min entre sondeos.
 
-- **Opción A — Login por navegador (recomendada, 3b):** el servidor levanta
-  un contenedor con un navegador remoto (noVNC) bajo demanda. El usuario abre
-  la ventana, inicia sesión en YouTube, y el servidor captura sus cookies
-  automáticamente. Requiere construir la imagen del contenedor de login:
+La vinculación personal para consultar metadatos de enlaces requiere un archivo
+Netscape exclusivo de YouTube y consentimiento. La sesión se guarda en el equipo
+o se envía por HTTPS a Cortex. El servidor necesita `RITMIQ_COOKIES_KEY` fuera del
+repositorio. Los registros antiguos en texto plano requieren volver a vincular
+la cuenta. Desvincular elimina la sesión correspondiente. La distribución
+compartida de audio no utiliza esas credenciales. Compose omite el socket de
+Docker, por lo que la antigua opción noVNC requiere infraestructura aparte.
 
-  ```bash
-  docker build -f apps/login-agent/Dockerfile -t ritmiq-login:latest .
-  ```
+### Despliegue gradual
 
-  Y que el servidor tenga acceso al socket de Docker (ya montado en
-  `docker-compose.yml`) para lanzarlo. El contenedor se autodestruye al
-  terminar (login OK o timeout de ~5 min).
+1. Comprobar copias de seguridad y restauración de SQLite, archivos de audio y
+   secretos por separado. Verificar JWT, `RITMIQ_STREAM_SIGNING_SECRET` y permisos.
+2. Actualizar clientes y comprobar el pareo por cuenta antes del cambio. Los
+   clientes antiguos que usan LAN sin firma requieren actualización. Configurar
+   `RITMIQ_PUBLISH_URL_CACHE=false`; `RITMIQ_ACCEPT_UNSIGNED_STREAMS` se ignora en
+   el servidor 24/7. Revisar la disponibilidad de contenidos sin sesión compartida.
+3. Probar con una cuenta de ensayo. Activar `library_delta` mediante la migración
+   `20261231010000` una vez validada en staging. Mantener el respaldo REST.
+4. Conservar Supabase para autenticación, permisos, rachas y compatibilidad.
+   `RITMIQ_HISTORY=cortex` (Native) y `VITE_RITMIQ_HISTORY=cortex` (web)
+   seleccionan historial propio. Habilitarlo tras reconciliar los datos históricos:
+   las rachas y los trofeos de la nube dependen de sus registros de escucha.
+5. Si hay regresiones, volver a la imagen anterior conservando los volúmenes,
+   mantener la clave de cifrado y restaurar el modo de historial anterior.
 
-  > **Aviso al usuario:** usa una cuenta de YouTube **sin verificación en dos
-  > pasos (2FA)** o secundaria. El 2FA/captcha puede complicar el flujo y las
-  > cookies dan acceso a la sesión.
-
-- **Opción B — Subida manual:** el usuario exporta su `cookies.txt` (extensión
-  «Get cookies.txt LOCALLY») y lo sube.
-
-- **Opción C — Aportar cookies desde el desktop (Fase 4):** al aprobar un
-  dispositivo desde la app desktop, el aprobador puede subirle **sus propias
-  cookies de YouTube del navegador del desktop** (botón *Aprobar + mis
-  cookies*). Reutiliza el login del navegador, sin noVNC ni archivos.
-
-Las cookies se guardan **cifradas** (`devices.cookies_blob`). Para cifrado en
-reposo real en headless, define `RITMIQ_COOKIES_KEY` (si no, fallback 0600).
+Prueba física: `python3 -B apps/server/scripts/measure-cortex.py` utiliza SSH y
+un contenedor desechable con WAV de silencio, sin perfil ni volumen de producción.
 
 ## Control de acceso y administración (Fase 3c)
 
@@ -147,8 +155,7 @@ separadas por coma. Un dispositivo cuya cuenta esté en la lista se **auto-aprue
 sin PIN** al parear. Fuera de la lista → aprobación manual.
 
 **Panel web de administración:** disponible en `https://<servidor>/admin`.
-- Pega el **access-token del dueño** (el que imprime el servidor al arrancar,
-  o `ritmiq-admin token`).
+- Pega el **access-token del dueño** desde una sesión local privada (`ritmiq-admin token`).
 - Muestra solicitudes pendientes (con su PIN) y dispositivos pareados; permite
   aprobar / rechazar / revocar desde el móvil sin SSH. Marca qué dispositivos
   tienen su propia cuenta de YouTube vinculada.
@@ -178,13 +185,13 @@ otra cuenta. Con `VITE_SUPABASE_URL` definido, la firma se verifica contra el
   configurado). No ve ni puede tocar los dispositivos de otras cuentas (403).
 
 Endpoints (auth por cuenta): `GET /devices/mine`, `POST /devices/{approve,
-reject,revoke,rename,cookies}`. El owner usa el access-token; el sub-admin, su
+reject,revoke,rename}`. El owner usa el access-token; el sub-admin, su
 JWT de Supabase.
 
 > **Nota de arquitectura:** exigir la app desktop para parear NO es un control
 > de seguridad (un atacante usaría `curl`). La seguridad real es **JWT
-> verificado + aprobación del dueño**. El desktop es la vía cómoda para aprobar
-> y aportar cookies.
+> verificado + aprobación del dueño**. La aprobación es independiente de la
+> vinculación musical.
 
 ## Rendimiento: caché y prewarm
 

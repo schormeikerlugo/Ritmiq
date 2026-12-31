@@ -70,6 +70,10 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — `scripts/audio-test.py --measure 20 --settle 15` separa la carga inicial de la medición. El valor predeterminado sigue siendo 3 s. Cada muestra registra el intervalo de estabilización.
+
+- 2026-12-31 — Engine::first_buffer instala una sonda de un solo uso en la salida. Diagnóstico muestra los milisegundos hasta el primer PCM. Ver [[Cortex-v2]].
+
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Vista previa de pistas disponibles en el servidor y análisis de silencios por petición.
 
 - 2026-12-31 — Alpha.19 a beta.1: La conexión HTTP puede prepararse en los últimos 15 s resolviendo solo la URL. Ante corte se intenta recuperar la posición desde una copia temporal. ADR-069.

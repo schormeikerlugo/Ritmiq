@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: packages/server-core/src/lan-server.js
 tags:
   [
@@ -21,6 +21,8 @@ tags:
 # Caché y rendimiento (Fases A-D + 1-4)
 
 ## Notas / Changelog
+
+- 2026-12-31 — Caché RAM + SQLite de resultados musicales, ventanas de revalidación y rangos HTTP coherentes para archivo y flujo progresivo. El servidor 24/7 deja de publicar URLs globales. Ver [[Cortex-v2]].
 - 2026-12-30: `music-catalog.js` implementa comprobantes de entrega y procesa correcciones aprobadas desde `music_jobs`. La caché de audio se mantiene. Véase [[20261230-music-catalog]].
 
 > Cómo el servidor minimiza el tiempo de respuesta (buscar → sonar) sacando

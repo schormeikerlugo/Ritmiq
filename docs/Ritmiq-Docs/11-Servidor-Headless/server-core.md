@@ -3,7 +3,7 @@ tipo: paquete
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-17
+ultima-revision: 2026-12-31
 archivo: packages/server-core/src/index.js
 tags: [servidor, server-core, host-aware, monorepo]
 ---
@@ -80,3 +80,8 @@ De `dataDir` derivan la SQLite (`ritmiq.sqlite`) y los subdirectorios
 - [[apps-server]] — el bootstrap headless que lo consume.
 - [[lan-server]] — el servidor HTTP.
 - [[Autenticacion-y-JWT]], [[Administracion-Dispositivos]], [[Cache-y-Rendimiento]].
+
+
+## Notas / Changelog
+
+- 2026-12-31 — El router de Cortex v2 usa operaciones POST autenticadas, con límites por usuario y métricas locales sin identificadores. Ver [[Cortex-v2]].

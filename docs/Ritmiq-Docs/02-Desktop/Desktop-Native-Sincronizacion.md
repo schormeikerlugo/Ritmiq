@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Session::fetch aplica library_delta por sesión y conserva la lectura paginada como respaldo. El alta reutiliza la representación devuelta por PostgREST. Véase [[20261231-library-delta]]. Ver [[Cortex-v2]].
+
 - 2026-12-31 — Beta.12: La caché de imágenes se aísla por cuenta y las carátulas de descargas se protegen al optimizar. Véase [[Desktop-Native-Busqueda]].
 
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. SQLite guarda respuestas y consultas recientes por perfil. Los reportes globales necesitan moderación.

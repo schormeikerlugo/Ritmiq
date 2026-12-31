@@ -58,6 +58,8 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — El registro de canciones nuevas incorpora las filas devueltas por el servidor, sin volver a leer todas las listas después del alta. Ver [[Cortex-v2]].
+
 - 2026-12-31 — Beta.12: Se conserva la referencia al último avatar público de la cuenta para mostrarlo durante el inicio. Véase [[Desktop-Native-Busqueda]].
 
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Guardar, marcar como favorita y descargar conservan la confirmación de importación.

@@ -281,7 +281,7 @@ impl Load {
                         alias,
                         pin,
                         category: kind,
-                        ttl: if fallback { 86400 } else { 30 * 86400 },
+                        ttl: if fallback { 86400 } else { 90 * 86400 },
                     },
                     &pixels,
                     generation,
@@ -607,8 +607,12 @@ impl Artwork {
                 if !ids.is_empty() {
                     let api = session.clone();
                     let filter = format!("in.({})", ids.join(","));
-                    let result =
-                        gio::spawn_blocking(move || api.track_art::<Vec<Match>>(&filter)).await;
+                    let body = serde_json::json!({"ids":ids});
+                    let result = gio::spawn_blocking(move || {
+                        api.cortex::<Vec<Match>>("art", body)
+                            .or_else(|_| api.track_art::<Vec<Match>>(&filter))
+                    })
+                    .await;
                     if let Ok(Ok(rows)) = result
                         && let Some(art) = weak.upgrade()
                     {

@@ -214,20 +214,28 @@ impl Session {
         )?;
         let mut plays = Vec::new();
         loop {
-            let rows: Vec<Play> = self.get(
-                "rest/v1/play_history",
-                &[
-                    ("user_id", user.clone()),
-                    ("order", "played_at.desc,id.desc".into()),
-                    (
-                        "select",
-                        "yt_id,artist,duration_seconds,duration_played_seconds,played_at".into(),
-                    ),
-                    ("played_at", format!("gte.{start}")),
-                    ("limit", "500".into()),
-                    ("offset", plays.len().to_string()),
-                ],
-            )?;
+            let rows: Vec<Play> = if Self::private_history() {
+                self.cortex(
+                    "history",
+                    serde_json::json!({"since":start.as_str(),"offset":plays.len()}),
+                )?
+            } else {
+                self.get(
+                    "rest/v1/play_history",
+                    &[
+                        ("user_id", user.clone()),
+                        ("order", "played_at.desc,id.desc".into()),
+                        (
+                            "select",
+                            "yt_id,artist,duration_seconds,duration_played_seconds,played_at"
+                                .into(),
+                        ),
+                        ("played_at", format!("gte.{start}")),
+                        ("limit", "500".into()),
+                        ("offset", plays.len().to_string()),
+                    ],
+                )?
+            };
             let last = rows.len() < 500;
             plays.extend(rows);
             if last {

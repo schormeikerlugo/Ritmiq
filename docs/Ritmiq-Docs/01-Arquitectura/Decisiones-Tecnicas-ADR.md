@@ -541,4 +541,8 @@ Desktop consulta metadatos de YouTube Music directamente, sin credenciales de Ri
 
 El cliente consulta primero las texturas en memoria y después una base SQLite de imágenes por perfil. La identidad de la canción y el contenido de la imagen se almacenan por separado. Se deduplican portadas, se protegen las descargas durante la optimización y la limpieza explícita solo afecta a la caché. Véase [[Desktop-Native-Interfaz]].
 
+## ADR-072 — Catálogo y escucha bajo control de Cortex (2026-12-31)
+
+Se introduce [[Cortex-v2]] con permisos breves de reproducción y metadatos públicos reutilizables. La sesión de YouTube es opcional, por cuenta y solo para consultar metadatos de enlaces. La sincronización de biblioteca conserva autorización de Supabase y usa [[20261231-library-delta]]. El historial propio se activa por separado tras reconciliar las escuchas y verificar los clientes. La publicación del servidor queda condicionada al pareo porque se retira el acceso sin firma.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

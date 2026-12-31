@@ -23,7 +23,7 @@ import {
 import { api, isDesktop } from '../../lib/api.js';
 import {
   hasRemoteServer, remoteState, remoteApprove, remoteReject,
-  remoteRevoke, remoteRename, remoteSetCookies,
+  remoteRevoke, remoteRename,
 } from '../../lib/remote-admin.js';
 import { publishTunnelUrl, clearTunnelUrl } from '../../lib/tunnel-registry.js';
 import { supabase } from '../../lib/supabase.js';
@@ -567,36 +567,6 @@ export function DevicesSection() {
     }
   };
 
-  // Aprobar y ADEMÁS aportar las cookies de YouTube de este desktop al
-  // dispositivo, para que descargue con la cuenta logueada aquí. Reutiliza
-  // el login del navegador del owner (sin noVNC ni cookies.txt manual).
-  const onApproveWithCookies = async (deviceId) => {
-    setBusy(true);
-    try {
-      if (remote) await remoteApprove(deviceId);
-      else await api.devicesApprove(deviceId);
-      const exp = await api.devicesExportOwnerCookies?.();
-      if (!exp?.ok) {
-        setMsg({ ok: false, text: `Aprobado, pero no se pudieron aportar cookies: ${exp?.message ?? 'error'}` });
-        refresh();
-        return;
-      }
-      if (remote) {
-        await remoteSetCookies(deviceId, exp.cookies_b64);
-      } else {
-        setMsg({ ok: false, text: 'Aprobado. Aportar cookies solo aplica a servidor remoto.' });
-        refresh();
-        return;
-      }
-      setMsg({ ok: true, text: `Aprobado y cookies de ${exp.browser} aportadas.` });
-      refresh();
-    } catch (err) {
-      setMsg({ ok: false, text: mapErr(err) });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const onReject = async (deviceId) => {
     try {
       if (remote) await remoteReject(deviceId);
@@ -723,16 +693,6 @@ export function DevicesSection() {
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <button className={styles.btnPrimary} disabled={busy} onClick={() => onApprove(p.device_id)}>Aprobar</button>
-                {remote && (
-                  <button
-                    className={styles.btnSecondary}
-                    disabled={busy}
-                    title="Aprueba y sube las cookies de YouTube de este desktop al dispositivo para que descargue con tu cuenta"
-                    onClick={() => onApproveWithCookies(p.device_id)}
-                  >
-                    Aprobar + mis cookies
-                  </button>
-                )}
                 <button className={styles.btnSecondary} disabled={busy} onClick={() => onReject(p.device_id)}>Rechazar</button>
               </div>
             </div>
@@ -759,7 +719,7 @@ export function DevicesSection() {
                         <strong>{d.display_name}</strong>
                         <div className={styles.muted}>
                           {d.last_seen_at ? `Visto ${new Date(d.last_seen_at).toLocaleString()}` : 'Sin uso aun'}
-                          {d.cookies_updated_at ? ' · cookies subidas' : ' · cookies del owner'}
+                          {d.cookies_updated_at ? ' · sesión vinculada' : ' · sin sesión musical'}
                         </div>
                       </div>
                       <div className={styles.deviceActions}>

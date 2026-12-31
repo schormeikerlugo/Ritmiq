@@ -68,6 +68,7 @@ tags: [migraciones, indice, postgres]
 | `20261212000000_friend_cache.sql` | [[profiles]]: publicación Realtime y RPC diferencial `friend_changes`. |
 | `20261230000000_music_catalog.sql` | [[20261230-music-catalog]]: permisos de edición de [[tracks_global]], vista previa, propuestas y originales personales de [[tracks]]. |
 | `20261231000000_search_quality.sql` | [[audio_versions]]: reportes de audio, moderación y catálogo de versiones revisadas. |
+| `20261231010000_library_delta.sql` | [[20261231-library-delta]]: revisiones y cambios por cuenta. |
 
 ## Cómo añadir una migración
 
@@ -78,6 +79,8 @@ tags: [migraciones, indice, postgres]
 5. Documentar en este índice + actualizar la nota de la tabla afectada.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Registrada la migración [[20261231-library-delta]]. Ver [[Cortex-v2]].
 - 2026-12-31: versiones y reportes del buscador nativo.
 - 2026-12-30: catálogo y primera descarga confirmada.
 - 2026-12-12: sincronización de amigos por versiones.

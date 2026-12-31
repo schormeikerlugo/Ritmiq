@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-17
+ultima-revision: 2026-12-31
 archivo: packages/server-core/src/devices.js
 tags: [servidor, dispositivos, pareo, admin, allowlist, cookies]
 ---
@@ -134,3 +134,8 @@ Una persona = una cuenta con sus dispositivos dentro. `GET /admin/api/overview` 
 - **Cuentas de servicio** (sub del JWT del servidor, p. ej. servidor@ritmiq.org) se aprueban solas y no aparecen.
 - PIN solo para dispositivos sin cuenta. Contador en la pestaña, refresco cada 10 s, adaptado a móvil.
 - **Aviso push** al administrador en la 1ª solicitud: el servidor llama a la función `notify-access-request` (solo cuentas `is_art_writer()`), que usa `send-push-notification` con `data.type = 'access_request'` → abre `RITMIQ_ADMIN_URL` (por defecto `https://ritmiq.org/admin`). **Pendiente de desplegar** (token de Management API revocado).
+
+
+## Notas / Changelog
+
+- 2026-12-31 — Al revocar o volver a aprobar un dispositivo se eliminan sus sesiones anteriores. La aprobación ya no transfiere cookies del administrador. Ver [[Cortex-v2]].

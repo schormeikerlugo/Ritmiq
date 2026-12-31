@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-27
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/stores/settings.js
 tags: [store, settings, audio, eq, crossfade, persistencia]
 ---
@@ -94,5 +94,7 @@ Este store almacena **preferencias**, no aplica nada. La aplicación al backend 
 | Quitar la clave `v1` | Si se cambia a `ritmiq.settings`, versiones viejas y nuevas leen del mismo bucket → incompatibilidades. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — publishUrlCache pasa a false por defecto para nuevas preferencias. Ver [[Cortex-v2]].
 - 2026-05-22: nivel medio.
 - 2026-05-27 (Fase 4.5): nuevo setting `visualizerEnabled` (default `false`) + setter `setVisualizerEnabled(enabled)`. Persistido en localStorage junto al resto. Consumido por [[Visualizer]] vía [[NowPlaying]]. Commit `5f7ec2e`.

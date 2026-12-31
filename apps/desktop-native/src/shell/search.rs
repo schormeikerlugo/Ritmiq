@@ -60,6 +60,7 @@ impl Online {
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Results {
+    needs_extras: bool,
     artist: Option<music::Artist>,
     releases: Vec<music::Release>,
     tracks: Vec<Shared>,
@@ -341,6 +342,7 @@ fn parse(payload: &Value) -> Results {
         .take(8)
         .collect();
     Results {
+        needs_extras: payload["cortex"] == true,
         releases,
         artist: None,
         tracks,
@@ -388,6 +390,13 @@ impl Session {
         };
         if !native {
             return edge();
+        }
+        if !quick_search::private_input(query)
+            && let Ok(mut data) = self.cortex::<Value>("music", serde_json::json!({"query":query}))
+            && data["music"].as_array().is_some_and(|s| !s.is_empty())
+        {
+            data["cortex"] = true.into();
+            return Ok(data);
         }
         let (songs, extra) = if full {
             std::thread::scope(|scope| {
@@ -471,20 +480,26 @@ impl Session {
                 false,
             ),
             PlaylistLink::Spotify(id) => {
-                let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
-                let res = self
-                    .api
-                    .http
-                    .get(format!("{base}/spotify/playlist"))
-                    .query(&[("url", format!("https://open.spotify.com/playlist/{id}"))])
-                    .send()
-                    .and_then(|r| r.error_for_status())
-                    .map_err(|_| "No se pudo leer la playlist pública de Spotify desde Cortex.")?;
-                (
-                    serde_json::from_reader(std::io::Read::take(res, 4_194_304))
-                        .map_err(|_| "Respuesta de Spotify no válida.")?,
-                    true,
-                )
+                if let Ok(value) = self.cortex::<Value>("spotify", serde_json::json!({"id":id})) {
+                    (value, true)
+                } else {
+                    let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
+                    let res = self
+                        .api
+                        .http
+                        .get(format!("{base}/spotify/playlist"))
+                        .query(&[("url", format!("https://open.spotify.com/playlist/{id}"))])
+                        .send()
+                        .and_then(|r| r.error_for_status())
+                        .map_err(
+                            |_| "No se pudo leer la playlist pública de Spotify desde Cortex.",
+                        )?;
+                    (
+                        serde_json::from_reader(std::io::Read::take(res, 4_194_304))
+                            .map_err(|_| "Respuesta de Spotify no válida.")?,
+                        true,
+                    )
+                }
             }
         };
         let rows = payload["tracks"]
@@ -522,6 +537,22 @@ impl Session {
             return Err("Revisa la búsqueda.".into());
         }
         if let Some(id) = video_link(query)? {
+            if let Some(metadata) = self.personal_metadata(&id)?
+                && let Some(track) = item(&metadata).filter(|t| t.yt_id == id)
+            {
+                return Ok(Results {
+                    tracks: vec![track],
+                    ..Default::default()
+                });
+            }
+            if let Ok(metadata) = self.cortex::<Value>("metadata", serde_json::json!({"video":id}))
+                && let Some(track) = item(&metadata).filter(|t| t.yt_id == id)
+            {
+                return Ok(Results {
+                    tracks: vec![track],
+                    ..Default::default()
+                });
+            }
             let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
             let response = self
                 .api
@@ -561,7 +592,7 @@ impl Session {
             });
         }
         if full && !found.tracks.is_empty() {
-            if found.references.is_empty() {
+            if found.references.is_empty() && payload["cortex"] != true {
                 ranking::rank(query, &mut found.tracks, &mut found.evidence, &[]);
                 found.references = self.reference_fallback(&found.tracks[0]);
             }
@@ -570,10 +601,12 @@ impl Session {
                 .iter()
                 .map(|t| t.yt_id.as_str())
                 .collect::<Vec<_>>();
-            if let Ok(rows) = self.post::<Value>(
-                "rest/v1/rpc/audio_versions",
-                serde_json::json!({"p_videos":ids}),
-            ) && let Some(map) = rows.as_object()
+            if payload["cortex"] != true
+                && let Ok(rows) = self.post::<Value>(
+                    "rest/v1/rpc/audio_versions",
+                    serde_json::json!({"p_videos":ids}),
+                )
+                && let Some(map) = rows.as_object()
             {
                 for (id, info) in map {
                     if let Some(e) = found.evidence.get_mut(id) {
@@ -787,7 +820,7 @@ impl Shell {
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let Ok(Ok((artist, tracks))) =
-                gio::spawn_blocking(move || music::discography(&api.api.http, artist)).await
+                gio::spawn_blocking(move || api.artist_catalogue(artist)).await
             else {
                 return;
             };
@@ -976,7 +1009,7 @@ impl Shell {
         let weak = Rc::downgrade(self);
         let epoch = self.cloud.epoch.get();
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || music::tracks(&api.api.http, &release)).await;
+            let result = gio::spawn_blocking(move || api.release_tracks(&release)).await;
             let Some(s) = weak.upgrade().filter(|s| s.cloud.epoch.get() == epoch) else {
                 return;
             };
@@ -1114,6 +1147,40 @@ impl Shell {
             }
         }
     }
+    fn extra_results(self: &Rc<Self>) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        let Some(Ok(found)) = &mut *self.online.results.borrow_mut() else {
+            return;
+        };
+        if !found.needs_extras {
+            return;
+        }
+        found.needs_extras = false;
+        let serial = self.online.serial.get();
+        let q = self.online.query.borrow().clone();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let extra = gio::spawn_blocking(move || {
+                api.search_metadata(&[("q", q), ("type", "all".into())])
+            })
+            .await;
+            let Some(s) = weak.upgrade().filter(|s| s.online.serial.get() == serial) else {
+                return;
+            };
+            if let Some(Ok(target)) = &mut *s.online.results.borrow_mut() {
+                if let Ok(Ok(value)) = extra {
+                    let parsed = parse(&value);
+                    target.channels = parsed.channels;
+                    target.lists = parsed.lists;
+                } else {
+                    target.needs_extras = true;
+                }
+            }
+            s.page(false);
+        });
+    }
     fn results_page(self: &Rc<Self>, page: &gtk::Box, query: &str, found: &Results) {
         let tab = self.online.tab.get();
         let tabs = row(6);
@@ -1141,6 +1208,9 @@ impl Shell {
             b.add_css_class("search-tab");
             self.click(&b, move |s| {
                 s.online.tab.set(i);
+                if matches!(i, 2 | 4) {
+                    s.extra_results();
+                }
                 s.page(true);
             });
             tabs.append(&b);
@@ -1524,6 +1594,11 @@ impl Shell {
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 if let Some(token) = next.strip_prefix("music:") {
+                    if let Ok(data) =
+                        api.cortex::<Value>("music", serde_json::json!({"query":q,"next":token}))
+                    {
+                        return Ok(data);
+                    }
                     let page = music::search(&api.api.http, &q, Some(token))?;
                     return Ok(
                         serde_json::json!({"music":page.items,"musicContinuation":page.next}),

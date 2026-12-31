@@ -3,17 +3,16 @@
  *
  * - Las cookies se almacenan cifradas en `devices.cookies_blob` (BLOB).
  * - Usamos el `safeStorage` del host (keyring del OS vía Electron) cuando
- *   está disponible. En headless (host.safeStorage === null) se usa el
- *   fallback plaintext con permisos 0600 en un FS protegido.
- * - Para yt-dlp escribimos cada device a un archivo temporal en
- *   `<dataDir>/device-cookies/<device_id>.txt` y le pasamos `--cookies`.
+ *   está disponible. En headless se requiere una clave externa.
+ * - Solo se materializan durante una operación privada autorizada.
  *
  * @module @ritmiq/server-core/device-cookies
  */
-import { writeFileSync, chmodSync, existsSync, unlinkSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { getHost, dataSubdir } from './host.js';
+import { getHost } from './host.js';
 
 let safeStorageWarned = false;
 
@@ -74,19 +73,18 @@ function getSafeStorage() {
   if (!ss) {
     if (!safeStorageWarned) {
       console.warn(
-        '[device-cookies] sin safeStorage (headless) — cookies se guardan en ' +
-        'plaintext con permisos 0600. Asegura un FS protegido en el servidor.'
+        '[device-cookies] sin almacén del sistema: se requiere cifrado del servidor.'
       );
       safeStorageWarned = true;
     }
     return null;
   }
   try {
-    if (ss.isEncryptionAvailable && ss.isEncryptionAvailable()) return ss;
+    if (ss.isEncryptionAvailable?.() && ss.getSelectedStorageBackend?.() !== 'basic_text') return ss;
   } catch {}
   if (!safeStorageWarned) {
     console.warn(
-      '[device-cookies] safeStorage no disponible — cookies en plaintext. ' +
+      '[device-cookies] safeStorage no disponible. ' +
       'Asegura un keyring del OS (gnome-keyring, kwallet, Keychain, DPAPI).'
     );
     safeStorageWarned = true;
@@ -97,7 +95,7 @@ function getSafeStorage() {
 /**
  * Cifra una string de cookies y devuelve Buffer.
  * Orden de preferencia: safeStorage (Electron keyring) → AES-GCM
- * (RITMIQ_COOKIES_KEY, headless real) → plaintext 0600 (fallback).
+ * (RITMIQ_COOKIES_KEY, headless). No crear nuevos registros sin cifrar.
  * @param {string} plain
  * @returns {Buffer}
  */
@@ -107,8 +105,7 @@ export function encryptCookies(plain) {
   if (ss) return ss.encryptString(plain);
   const key = getAesKey();
   if (key) return aesEncrypt(plain, key);
-  // Fallback: marca "plain:" para distinguir en decrypt.
-  return Buffer.concat([PLAIN_PREFIX, Buffer.from(plain, 'utf8')]);
+  throw new Error('El almacén cifrado no está disponible');
 }
 
 /**
@@ -122,7 +119,7 @@ export function decryptCookies(blob) {
   // 1) Texto plano marcado.
   if (blob.length >= PLAIN_PREFIX.length &&
       blob.slice(0, PLAIN_PREFIX.length).equals(PLAIN_PREFIX)) {
-    return blob.slice(PLAIN_PREFIX.length).toString('utf8');
+    return null;
   }
   // 2) AES-GCM (requiere la misma RITMIQ_COOKIES_KEY que al cifrar).
   if (blob.length >= AGCM_PREFIX.length &&
@@ -147,16 +144,7 @@ export function decryptCookies(blob) {
   return null;
 }
 
-/**
- * Cache en memoria de paths ya escritos al disco para evitar I/O
- * repetidos. Invalida cuando `cookies_updated_at` cambia.
- * @type {Map<string, { path: string, updatedAt: string }>}
- */
 const fileCache = new Map();
-
-function cookiesDir() {
-  return dataSubdir('device-cookies');
-}
 
 /**
  * Devuelve un path con las cookies del device en formato Netscape para
@@ -175,10 +163,16 @@ export function getCookieFileForDevice(device) {
   }
   const text = decryptCookies(device.cookies_blob);
   if (!text) return null;
-  const p = join(cookiesDir(), `${device.device_id}.txt`);
-  writeFileSync(p, text, { encoding: 'utf8', mode: 0o600 });
-  try { chmodSync(p, 0o600); } catch {}
-  fileCache.set(device.device_id, { path: p, updatedAt });
+  invalidateDeviceCookies(device.device_id);
+  const dir = mkdtempSync(join(existsSync('/dev/shm') ? '/dev/shm' : tmpdir(), 'ritmiq-'));
+  const p = join(dir, 'session.txt');
+  try {
+    writeFileSync(p, text, { encoding: 'utf8', mode: 0o600, flag:'wx' });
+  } catch (e) {
+    rmSync(dir, { recursive:true, force:true });
+    throw e;
+  }
+  fileCache.set(device.device_id, { path: p, dir, updatedAt });
   return p;
 }
 
@@ -188,10 +182,17 @@ export function getCookieFileForDevice(device) {
  */
 export function invalidateDeviceCookies(deviceId) {
   const hit = fileCache.get(deviceId);
-  if (hit?.path && existsSync(hit.path)) {
-    try { unlinkSync(hit.path); } catch {}
-  }
+  if (hit) rmSync(hit.dir, { recursive:true, force:true });
   fileCache.delete(deviceId);
+}
+
+// Each operation owns its temporary file, including simultaneous calls.
+export async function withSession(blob, run) {
+  const key = Symbol();
+  const file = getCookieFileForDevice({device_id:key, cookies_blob:blob});
+  if (!file) throw new Error('Vuelve a vincular la cuenta musical');
+  try { return await run(file); }
+  finally { invalidateDeviceCookies(key); }
 }
 
 /**

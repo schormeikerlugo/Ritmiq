@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-06-13
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/components/PlaylistView/PlaylistView.jsx
 tags: [componente, playlist, dnd-kit, drag-drop, color-dominante]
 ---
@@ -78,6 +78,8 @@ Barra de acciones sticky con: seleccionar todo, Reproducir, Cola, Favoritos (`to
 | `reorder` sin optimistic update | El usuario ve el rebote visual al reordenar por drag (150-500ms de latencia). |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La apertura de la vista no inicia la resolución ni la descarga especulativa de las primeras pistas. Ver [[Cortex-v2]].
 - 2026-06-13 (selección múltiple): modo de selección de N canciones con barra de acciones
   de lote; toda la fila como área de toque en `selectMode` (sin DnD); indicador de descarga
   en verde; sin `React.memo`. El hero desktop dejó de usar `margin-top` negativo (ya no hay

@@ -46,3 +46,8 @@ SORT file.name ASC
 
 - [[supabase|cliente packages/api]]
 - [[supabase|helper UI]]
+
+
+## Notas / Changelog
+
+- 2026-12-31 — [[20261231-library-delta]]: [[library_clock]] y [[library_dirty]] para sincronización incremental. Ver [[Cortex-v2]].

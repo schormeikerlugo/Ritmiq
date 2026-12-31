@@ -24,7 +24,7 @@ pub(super) struct Identity {
     pub metadata_edited: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct Song {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -62,6 +62,75 @@ pub(super) struct Snapshot {
     pub songs: Vec<Song>,
     pub lists: Vec<List>,
     pub files: HashMap<String, super::store::Existing>,
+}
+
+#[derive(Default)]
+pub(super) struct Replica {
+    rev: Option<i64>,
+    songs: Vec<Song>,
+    lists: Vec<List>,
+    pub legacy: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct Delta {
+    owner: Uuid,
+    rev: i64,
+    reset: bool,
+    replace: HashSet<Uuid>,
+    relists: HashSet<Uuid>,
+    songs: Vec<Song>,
+    lists: Vec<List>,
+    ordering: Option<Vec<Uuid>>,
+}
+
+impl Replica {
+    pub fn cursor(&self) -> i64 {
+        self.rev.unwrap_or(-1)
+    }
+    pub fn apply(&mut self, owner: Uuid, delta: Delta) -> Result<Snapshot> {
+        let invalid = "Revisión de biblioteca no válida.";
+        if delta.owner != owner
+            || delta.rev < 0
+            || (!delta.reset && (self.rev.is_none() || delta.rev < self.cursor()))
+        {
+            return Err(invalid.into());
+        }
+        let (mut songs, mut lists) = if delta.reset {
+            (vec![], vec![])
+        } else {
+            (self.songs.clone(), self.lists.clone())
+        };
+        songs.retain(|s| !delta.replace.contains(&s.id));
+        lists.retain(|l| !delta.relists.contains(&l.id));
+        songs.extend(delta.songs);
+        lists.extend(delta.lists);
+        if let Some(order) = delta.ordering {
+            let indices: HashMap<_, _> = order.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+            if indices.len() != lists.len() || lists.iter().any(|l| !indices.contains_key(&l.id)) {
+                return Err(invalid.into());
+            }
+            lists.sort_by_key(|l| indices[&l.id]);
+        }
+        let ids: HashSet<_> = songs.iter().map(|s| s.id).collect();
+        if ids.len() != songs.len()
+            || songs.iter().any(|s| s.user_id != owner)
+            || lists
+                .iter()
+                .any(|l| l.user_id != owner || l.tracks.iter().any(|id| !ids.contains(id)))
+        {
+            return Err(invalid.into());
+        }
+        self.rev = Some(delta.rev);
+        self.songs = songs.clone();
+        self.lists = lists.clone();
+        Ok(Snapshot {
+            owner,
+            songs,
+            lists,
+            files: Default::default(),
+        })
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -442,6 +511,25 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn incremental_snapshot_removes_deleted_rows_and_rejects_foreign_data() {
+        let owner = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let mut replica = Replica::default();
+        let mut data = serde_json::json!({"owner":owner,"rev":3,"reset":true,
+          "replace":[],"relists":[],"songs":[{"id":id,"user_id":owner,"title":"demo"}],"lists":[]});
+        let read = |data: &serde_json::Value| serde_json::from_value(data.clone()).unwrap();
+        assert_eq!(replica.apply(owner, read(&data)).unwrap().songs.len(), 1);
+        assert!(replica.apply(Uuid::new_v4(), read(&data)).is_err());
+        data["reset"] = false.into();
+        data["rev"] = 4.into();
+        data["replace"] = serde_json::json!([id]);
+        data["songs"] = serde_json::json!([]);
+        assert!(replica.apply(owner, read(&data)).unwrap().songs.is_empty());
+        data["rev"] = 2.into();
+        assert!(replica.apply(owner, read(&data)).is_err());
+        assert_eq!(replica.cursor(), 4);
+    }
     fn snapshot(owner: Uuid, track: Uuid, list: Uuid) -> Snapshot {
         Snapshot {
             owner,

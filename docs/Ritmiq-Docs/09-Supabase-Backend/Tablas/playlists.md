@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-12-11
+ultima-revision: 2026-12-31
 archivo: supabase/migrations/20260507000000_initial_schema.sql
 tags: [tabla, playlists, rls]
 ---
@@ -50,6 +50,8 @@ RLS: `"playlist_tracks: via playlist"` — acceso permitido si la `playlists.use
 - [[PlaylistView]], [[Library]] componentes.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Los cambios de playlist y de sus miembros invalidan únicamente la lista afectada. Ver [[20261231-library-delta]]. Ver [[Cortex-v2]].
 - 2026-12-11: identidad de Favoritas y guardado transaccional de snapshots.
 - 2026-05-22: schema inicial.
 - 20260508: añadido `cover_url`.

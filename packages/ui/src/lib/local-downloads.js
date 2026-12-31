@@ -224,7 +224,7 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
     // en lugar de proxiar bytes en vivo (limitado al bitrate del audio,
     // tardaría minutos). La firma HMAC es la misma — el payload no se
     // ata al endpoint, solo a (trackId, ytId, exp).
-    const signed = await getSignedStreamUrl(trackId, reachable.replace(/\/$/, ''));
+    const signed = await getSignedStreamUrl(trackId, reachable.replace(/\/$/, ''),ytId);
     // Adjuntamos ?yt=<ytId> para que el desktop pueda servir desde shared_audio
     // aunque el track no este en su SQLite local (caso device pareado de
     // otra cuenta — Modelo Y).
@@ -235,7 +235,7 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
     const target = new URL(base.replace('/stream/', '/download/'));
     target.searchParams.set('confirm', '1');
     url = target.href;
-  } else if (ytId) {
+  } else if (ytId && import.meta.env.VITE_ALLOW_CLOUD_AUDIO === 'true') {
     const sup = import.meta.env.VITE_SUPABASE_URL;
     if (!sup) throw new Error('Conecta tu PC para descargar canciones.');
     url = `${sup}/functions/v1/resolve-stream?ytId=${encodeURIComponent(ytId)}&proxy=1`;

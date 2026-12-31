@@ -168,12 +168,14 @@ export async function unlinkYoutube(baseUrl) {
  * @returns {Promise<{ ok: boolean }>}
  */
 export async function uploadCookiesTxt(baseUrl, cookiesText) {
+  if (new URL(baseUrl).protocol !== 'https:') throw new Error('Vincula la cuenta mediante HTTPS.');
   const token = getDeviceToken();
   if (!token) throw new Error('Este dispositivo no está pareado con el servidor.');
   if (!cookiesText || !cookiesText.trim()) throw new Error('El archivo de cookies está vacío.');
   const cookies_b64 = btoa(unescape(encodeURIComponent(cookiesText)));
   const r = await fetch(`${baseUrl.replace(/\/$/, '')}/cookies/upload`, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,

@@ -58,7 +58,7 @@ async function getOwnerClient() {
       const { data } = await sb.auth.getUser();
       ownerUserId = data?.user?.id ?? null;
       if (!ownerUserId) throw new Error('no se pudo resolver el user del dueño');
-      console.log('[endpoint-registry] autenticado como dueño:', data.user.email);
+      console.log('[endpoint-registry] sesión de servicio activa');
       return sb;
     } catch (e) {
       console.warn('[endpoint-registry] auth del dueño falló:', e?.message ?? e);
@@ -72,9 +72,8 @@ async function getOwnerClient() {
  * Publica (upsert) el endpoint del servidor.
  * @param {string} url  URL pública del túnel.
  * @param {'quick'|'named'|'custom'} source
- * @param {string} accessToken  Bearer del LAN server (para clientes).
  */
-export async function publishServerEndpoint(url, source, accessToken) {
+export async function publishServerEndpoint(url, source) {
   const sb = await getOwnerClient();
   if (!sb || !ownerUserId || !url) return;
   const { error } = await sb.from('tunnel_endpoints').upsert({
@@ -82,7 +81,7 @@ export async function publishServerEndpoint(url, source, accessToken) {
     kind: 'server',
     url,
     source,
-    access_token: accessToken ?? null,
+    access_token: null,
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id,kind' });
   if (error) console.warn('[endpoint-registry] upsert falló:', error.message);

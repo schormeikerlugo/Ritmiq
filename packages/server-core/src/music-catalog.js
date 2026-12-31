@@ -19,13 +19,15 @@ export function attachDelivery(req, res, track, video, deliver) {
 // Corrections come exclusively from the database, never from a public
 // /art/resolve payload. A later decision has its own revision and survives
 // an acknowledgment for the previous one.
-export function catalogWorker({ rpc, art, lyrics, lookup }) {
+export function catalogWorker({ rpc, art, lyrics, lookup, correct }) {
   let busy = false;
   return async function run() {
     if (busy) return;
     busy = true;
     try {
-      for (const row of await rpc('music_jobs', {})) {
+      const jobs = await rpc('music_jobs', {});
+      for (const row of jobs) {
+        correct?.(row);
         const track = { ytId: row.yt_id, title: row.title, artist: row.artist,
           durationSeconds: row.duration_seconds };
         const lrc = await lookup(track);
@@ -33,6 +35,7 @@ export function catalogWorker({ rpc, art, lyrics, lookup }) {
         await lyrics.recheck({ ...track, lrc });
         await rpc('music_jobs', { p_done: row.revision });
       }
+      return jobs.length > 0;
     } finally { busy = false; }
   };
 }

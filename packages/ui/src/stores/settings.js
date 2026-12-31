@@ -38,7 +38,7 @@ const DEFAULTS = {
   // resuelve una URL con yt-dlp, la publica al cache compartido para
   // que otros users sin desktop propio puedan reproducir al instante.
   // Opt-out via toggle en Settings -> Reproduccion.
-  publishUrlCache: true,
+  publishUrlCache: false,
   // Visualizer canvas en NowPlaying. Default OFF para no drenar bateria
   // en mobile; usuario lo activa explicitamente desde NowPlaying.
   visualizerEnabled: false,

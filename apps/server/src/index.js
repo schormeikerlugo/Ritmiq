@@ -15,6 +15,7 @@
  * @module @ritmiq/server
  */
 import { loadEnv } from './env.js';
+import { maintenance } from '@ritmiq/server-core/maintenance';
 loadEnv();
 
 import {
@@ -28,7 +29,7 @@ async function main() {
   const dataDir = resolveDataDir();
   const port = resolvePort();
 
-  // Host headless: sin safeStorage (fallback plaintext 0600), sin binarios
+  // Host headless: sin safeStorage (requiere clave externa), sin binarios
   // empaquetados (yt-dlp/cloudflared vienen del PATH o RITMIQ_YTDLP_PATH).
   setHost({
     dataDir,
@@ -51,8 +52,6 @@ async function main() {
   }
 
   console.log(`[ritmiq-server] listo en el puerto ${lan.port}`);
-  console.log('[ritmiq-server] access-token (Bearer del dueño):');
-  console.log(`    ${accessToken}`);
   console.log('[ritmiq-server] aprueba dispositivos con: ritmiq-admin approve <device_id>,');
   console.log('    el panel web /admin, o desde la app desktop (cada cuenta gestiona los suyos).');
 
@@ -80,6 +79,7 @@ async function main() {
   jwtTimer = setInterval(syncOwnerJwt, 10 * 60 * 1000);
   if (jwtTimer.unref) jwtTimer.unref();
 
+  const timers = [];
   // ── Prefetch de bibliotecas (todas las cuentas) a shared-audio ─────────
   // El 87% de las reproducciones son repeticiones: con todo lo que está en
   // bibliotecas/historial ya en disco, suenan en ~0.5s. Cada ciclo encola como
@@ -93,12 +93,12 @@ async function main() {
         if (ids.length === 0) return;
         const r = lan.prefetch(ids, { limit: perCycle });
         console.log(`[ritmiq-server] prefetch bibliotecas: ${ids.length} objetivo, ${r.missing} sin descargar, ${r.queued} encoladas (cola=${r.pending})`);
+        return r.queued > 0;
       } catch (e) {
         console.warn('[ritmiq-server] prefetch bibliotecas falló:', e?.message ?? e);
       }
     };
-    setTimeout(runPrefetch, 60_000).unref?.();
-    setInterval(runPrefetch, 10 * 60_000).unref?.();
+    timers.push(maintenance(runPrefetch, { initial:60_000, minimum:600_000, maximum:6*3600_000 }));
   }
 
   // ── Portadas oficiales de las bibliotecas (art-resolver) ──────────────
@@ -111,16 +111,16 @@ async function main() {
         if (rep) console.log(`[ritmiq-server] portadas: ${rep} republicadas en Supabase`);
         if (lan.artStats().pending > 50) return;
         const targets = await fetchArtTargets(150);
-        if (targets.length === 0) return;
+        if (targets.length === 0) return !!rep;
         const n = lan.artEnqueue(targets);
         const st = lan.artStats();
         console.log(`[ritmiq-server] portadas: ${targets.length} sin identificar, ${n} encoladas (encontradas ${st.found}, sin resultado ${st.none}, cola ${st.pending})`);
+        return n > 0 || !!rep;
       } catch (e) {
         console.warn('[ritmiq-server] pasada de portadas falló:', e?.message ?? e);
       }
     };
-    setTimeout(runArt, 30_000).unref?.();
-    setInterval(runArt, 10 * 60_000).unref?.();
+    timers.push(maintenance(runArt, { initial:30_000, minimum:600_000, maximum:6*3600_000 }));
   }
 
   // ── Cloudflare Tunnel + publicación del endpoint 'server' ──────────────
@@ -135,7 +135,7 @@ async function main() {
         const source = /\.trycloudflare\.com$/.test(st.url) ? 'quick'
                      : /\.cfargotunnel\.com$/.test(st.url) ? 'named' : 'custom';
         console.log(`[ritmiq-server] tunnel activo: ${st.url} (${source})`);
-        publishServerEndpoint(st.url, source, accessToken).catch((e) =>
+        publishServerEndpoint(st.url, source).catch((e) =>
           console.warn('[ritmiq-server] publish endpoint falló:', e?.message ?? e));
       } else if (st.status === 'error') {
         console.warn('[ritmiq-server] tunnel error:', st.error);
@@ -161,6 +161,7 @@ async function main() {
   }
 
   const shutdown = async (sig) => {
+    timers.forEach(t => t.stop());
     console.log(`[ritmiq-server] ${sig} — apagando…`);
     try { if (jwtTimer) clearInterval(jwtTimer); } catch {}
     try { await lan._tunnel?.stop?.(); } catch {}

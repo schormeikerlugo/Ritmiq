@@ -85,7 +85,6 @@ const electronApi = isElectron
       devicesForget:           (id) => window.ritmiq.devices.forget(id),
       devicesRename:           (id, name) => window.ritmiq.devices.rename(id, name),
       devicesActivity:         (id, limit) => window.ritmiq.devices.activity(id, limit),
-      devicesExportOwnerCookies: optionalCall(window.ritmiq.devices.exportOwnerCookies),
       devicesOnPairRequest:    (cb) => window.ritmiq.devices.onPairRequest(cb),
 
       playlistsList:           (uid) => window.ritmiq.playlists.list(uid),
@@ -275,7 +274,33 @@ async function edgeSearch(q) {
  * Búsqueda multi-tipo: { videos, channels, playlists } — 5 de cada.
  * @param {string} q
  */
+let unavailableUntil = 0;
+async function cortexSongs(query, next) {
+  if (Date.now() < unavailableUntil || extractYtId(query) || /@|https?:|[\\\0]|^\s*\//i.test(query)) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  try {
+    const r = await fetch('https://ritmiq.org/v2/music', {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
+      headers:{'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}`},
+      body:JSON.stringify({query,next}),
+    });
+    if (!r.ok) {
+      if (r.status !== 400) unavailableUntil=Date.now()+120000;
+      return null;
+    }
+    const result=await r.json();
+    if (!result.music?.length) return null;
+    return { items:result.music, continuation:result.musicContinuation ? `music:${result.musicContinuation}` : null };
+  } catch {
+    unavailableUntil=Date.now()+120000;
+    return null;
+  }
+}
+
 async function edgeSearchAll(q) {
+  const songs=await cortexSongs(q);
+  if (songs) return {videos:songs.items,videosContinuation:songs.continuation,channels:[],playlists:[],known:[]};
   const base = import.meta.env.VITE_SUPABASE_URL;
   if (!base) throw new Error('Sin Supabase configurado');
   const url = `${base}/functions/v1/search-youtube?q=${encodeURIComponent(q)}&type=all`;
@@ -296,6 +321,11 @@ async function edgeSearchAll(q) {
  * @returns {Promise<{ items: any[], continuation: string|null }>}
  */
 async function edgeSearchByType(q, type, max = 20, continuation = null) {
+  if (type==='videos' && (!continuation || continuation.startsWith('music:'))) {
+    const songs=await cortexSongs(q,continuation?.slice(6));
+    if (songs) return songs;
+    if (continuation) throw new Error('No se pudo continuar la búsqueda musical. Vuelve a intentarlo.');
+  }
   const base = import.meta.env.VITE_SUPABASE_URL;
   if (!base) throw new Error('Sin Supabase configurado');
   let url = `${base}/functions/v1/search-youtube?q=${encodeURIComponent(q)}&type=${type}&max=${max}`;

@@ -110,7 +110,7 @@ impl Store {
     }
 
     pub fn read_search(&self, owner: &str, q: &str) -> Option<String> {
-        self.db.query_row("SELECT payload FROM search_cache WHERE owner=? AND query=? AND saved BETWEEN unixepoch()-900 AND unixepoch()",params![owner,q],|r|r.get(0)).ok()
+        self.db.query_row("SELECT payload FROM search_cache WHERE owner=? AND query=? AND saved BETWEEN unixepoch()-? AND unixepoch()",params![owner,q,if q.starts_with("release-"){30*86400}else{86400}],|r|r.get(0)).ok()
     }
     pub fn save_search(&self, owner: &str, q: &str, data: &str) -> Result<()> {
         if data.len() > 512 * 1024 {
@@ -122,8 +122,8 @@ impl Store {
                 params![owner, q, data],
             )
             .map_err(|_| DB_ERROR)?;
-        self.db.execute("DELETE FROM search_cache WHERE owner=?1 AND (saved<unixepoch()-900 OR rowid NOT IN
-            (SELECT rowid FROM search_cache WHERE owner=?1 ORDER BY saved DESC,rowid DESC LIMIT 32))",[owner]).map_err(|_|DB_ERROR)?;
+        self.db.execute("DELETE FROM search_cache WHERE owner=?1 AND (saved<unixepoch()-CASE WHEN query LIKE 'release-%' THEN 2592000 ELSE 86400 END OR rowid NOT IN
+            (SELECT rowid FROM search_cache WHERE owner=?1 ORDER BY saved DESC,rowid DESC LIMIT 96))",[owner]).map_err(|_|DB_ERROR)?;
         Ok(())
     }
     pub fn clear_search(&self, owner: &str) {

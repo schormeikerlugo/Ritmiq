@@ -27,6 +27,28 @@ function preferredBase() {
   return getServerUrlSync() || getTunnelUrlSync() || getLanBaseUrlSync() || '';
 }
 
+export function DesktopMusicAccount() {
+  const [busy,setBusy]=useState(false);
+  const [status,setStatus]=useState({});
+  async function run(scope,action) {
+    setBusy(true);
+    try {
+      const result=await window.ritmiq.yt.account(scope,action);
+      if (result) setStatus(s=>({...s,[scope]:result.linked?'Vinculada':'Sin vincular'}));
+    } catch (e) {
+      toast.error(e?.message ?? 'No se pudo completar la operación.');
+    } finally {setBusy(false);}
+  }
+  return <div className={styles.embed}>
+    <p>Selecciona un archivo de sesión exclusivo de YouTube. Se utilizará primero la sesión local. La opción Cortex envía el archivo a tu servidor por HTTPS.</p>
+    {['local','cortex'].map(scope=><div key={scope}>
+      <p aria-live="polite">{scope==='local'?'Este equipo':'Cortex'} · {status[scope]??'Sin consultar'}</p>
+      {[['status','Consultar estado'],['link','Vincular o renovar'],['unlink','Desvincular']].map(([key,title])=>
+        <Button key={key} disabled={busy} onClick={()=>run(scope,key)}>{title}</Button>)}
+    </div>)}
+  </div>;
+}
+
 export function YoutubeAccountSection() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,9 +139,8 @@ export function YoutubeAccountSection() {
   return (
     <div className={styles.embed}>
       <p style={{ color: 'var(--color-text-2)', fontSize: 'var(--fs-sm)' }}>
-        Sube tu <strong>cookies.txt</strong> de YouTube para que el servidor
-        reproduzca con <strong>tu cuenta</strong>. Si no lo haces, se usan las
-        cookies del dueño del servidor.
+        Puedes vincular tu cuenta para consultar metadatos de enlaces de YouTube
+        desde este dispositivo. La sesión es personal.
       </p>
 
       <div

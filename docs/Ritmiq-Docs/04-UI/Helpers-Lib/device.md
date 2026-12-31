@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: pwa
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/lib/device.js
 tags: [helper, device, pairing, modelo-y, token]
 ---
@@ -85,4 +85,6 @@ sequenceDiagram
 | `getDeviceId` que genere ID diferente cada vez | El server nunca reconoce el mismo dispositivo → re-pareo infinito. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La vinculación manual de sesiones por dispositivo exige HTTPS y rechaza redirecciones. Ver [[Cortex-v2]].
 - 2026-05-22: nivel medio.

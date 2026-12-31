@@ -14,7 +14,7 @@ import {
   DesktopAccessTokenSection,
 } from '../../SettingsDialog/SettingsDialog.jsx';
 import { SettingsGroup } from '../SettingsGroup.jsx';
-import { YoutubeAccountSection } from './YoutubeAccountSection.jsx';
+import { YoutubeAccountSection, DesktopMusicAccount } from './YoutubeAccountSection.jsx';
 import { Icon } from '../../Icon/Icon.jsx';
 import styles from '../SettingsView.module.css';
 
@@ -34,6 +34,11 @@ export function RemoteAccessView({ onBack }) {
 
       {isDesktop ? (
         <>
+          {window.ritmiq?.yt?.account && (
+            <SettingsGroup title="Cuenta de YouTube" hint="Para registrar canciones desde un enlace.">
+              <DesktopMusicAccount />
+            </SettingsGroup>
+          )}
           <SettingsGroup
             title="Tunel Cloudflare"
             hint="URL publica para que tu telefono se conecte fuera de casa."

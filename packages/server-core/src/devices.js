@@ -190,10 +190,10 @@ export function approveDevice(db, {
         display_name = excluded.display_name,
         supabase_user_id = excluded.supabase_user_id,
         status = 'approved',
-        cookies_blob = COALESCE(excluded.cookies_blob, devices.cookies_blob),
+        cookies_blob = excluded.cookies_blob,
         cookies_updated_at = CASE
           WHEN excluded.cookies_blob IS NOT NULL THEN excluded.cookies_updated_at
-          ELSE devices.cookies_updated_at END,
+          ELSE NULL END,
         approved_at = excluded.approved_at,
         revoked_at = NULL
     `).run(
@@ -225,7 +225,7 @@ export function rejectPairRequest(db, deviceId) {
  */
 export function revokeDevice(db, deviceId) {
   db.prepare(/* sql */ `
-    UPDATE devices SET status = 'revoked', revoked_at = ?
+    UPDATE devices SET status = 'revoked', revoked_at = ?, cookies_blob = NULL, cookies_updated_at = NULL
     WHERE device_id = ?
   `).run(new Date().toISOString(), deviceId);
 }

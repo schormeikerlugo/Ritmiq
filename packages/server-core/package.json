@@ -7,6 +7,9 @@
   "exports": {
     ".": "./src/index.js",
     "./host": "./src/host.js",
+    "./maintenance": "./src/maintenance.js",
+    "./music-account": "./src/music-account.js",
+    "./auth-jwt": "./src/auth-jwt.js",
     "./lan-server": "./src/lan-server.js",
     "./dash-duration": "./src/dash-duration.js",
     "./cloudflared": "./src/cloudflared.js",

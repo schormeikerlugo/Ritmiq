@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-31
 archivo: apps/desktop/main/device-cookies.js
 tags: [desktop, devices, cookies, safe-storage]
 ---
@@ -168,4 +168,6 @@ export function looksLikeCookieExpired(stderrOutput) {
 | Quitar `looksLikeCookieExpired` | UI no detecta caducidad → user ve "error desconocido" en lugar de "subí cookies nuevas". |
 
 ## Notas / Changelog
+
+- 2026-12-31 — Se exige almacén cifrado; withSession(blob,run) usa archivos privados por operación y los elimina al salir. Los registros plain: requieren revinculación. Ver [[Cortex-v2]].
 - 2026-05-22: nivel medio.

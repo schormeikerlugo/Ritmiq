@@ -1,0 +1,46 @@
+-- Run only against an isolated PostgreSQL database with the Supabase roles.
+\set ON_ERROR_STOP on
+begin;
+create schema auth;
+create function auth.uid() returns uuid language sql stable as $$
+  select current_setting('fixture.uid')::uuid
+$$;
+create table auth.users(id uuid primary key);
+create table public.tracks(id uuid primary key,user_id uuid,yt_id text,title text,artist text,
+  album text,duration_seconds int,cover_url text,metadata_edited boolean default false);
+create table public.playlists(id uuid primary key,user_id uuid,name text,sort_key bigint,
+  is_favorites boolean,cover_url text,created_at timestamptz default now());
+create table public.playlist_tracks(playlist_id uuid references public.playlists on delete cascade,
+  track_id uuid references public.tracks on delete cascade,position int);
+grant usage on schema auth to authenticated;
+grant select on public.tracks,public.playlists,public.playlist_tracks to authenticated;
+\ir ../migrations/20261231010000_library_delta.sql
+set fixture.uid='11111111-1111-4111-8111-111111111111';
+insert into auth.users values(auth.uid()),('22222222-2222-4222-8222-222222222222');
+insert into tracks(id,user_id,title) select gen_random_uuid(),auth.uid(),'fixture' from generate_series(1,1014);
+insert into tracks(id,user_id,title) values(gen_random_uuid(),'22222222-2222-4222-8222-222222222222','private');
+insert into playlists(id,user_id,name) values(gen_random_uuid(),auth.uid(),'list');
+insert into playlist_tracks select p.id,t.id,0 from playlists p,tracks t where t.user_id=auth.uid() limit 1;
+set local role authenticated;
+do $$
+declare a jsonb:=library_delta(); b jsonb;
+begin
+  assert jsonb_array_length(a->'songs')=1014 and jsonb_array_length(a->'lists')=1;
+  assert not a::text like '%private%';
+  b:=library_delta((a->>'rev')::bigint);
+  assert b->'songs'='[]' and b->'lists'='[]' and b->'ordering'='null';
+  perform set_config('fixture.rev',a->>'rev',true);
+end $$;
+reset role;
+delete from tracks where id in (select track_id from playlist_tracks);
+insert into tracks(id,user_id,title) values(gen_random_uuid(),auth.uid(),'new');
+set local role authenticated;
+do $$
+declare d jsonb:=library_delta(current_setting('fixture.rev')::bigint);
+begin
+  assert jsonb_array_length(d->'replace')=2;
+  assert jsonb_array_length(d->'songs')=1 and d->'songs'->0->>'title'='new';
+  assert d->'lists'->0->'tracks'='[]';
+  assert (library_delta(99999999)->>'reset')::boolean;
+end $$;
+rollback;

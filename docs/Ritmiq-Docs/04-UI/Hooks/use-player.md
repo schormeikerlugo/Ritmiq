@@ -3,7 +3,7 @@ tipo: hook
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/lib/use-player.js
 tags: [ hook, player, audio, mediasession, ios, precarga ]
 ---
@@ -280,6 +280,8 @@ sequenceDiagram
 | Precarga en shuffle | Se precarga un track que no es el próximo → precarga desperdiciada, sin mejora de latencia. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La preparación de la próxima URL espera 1,2 s y evita descargas automáticas al saltar. El transporte de audio mediante Supabase se habilita de forma explícita. Ver [[Cortex-v2]].
 - 2026-12-30: la reproducción de Electron usa `tokenFor(base)` para separar el token de su servidor local de las credenciales de Cortex.
 - 2026-12-30: `publishTrackMeta` omite las ediciones personales identificadas con `metadataEdited`.
 - 2026-10-12 (b): `isLoading`/`loadingStartedAt` en el store durante `loadAndPlayCurrent` (barra de carga, [[use-loading-bar]]). **`play()` en paralelo con `load()`**: Safari iOS ignora `preload='auto'` y no bufferiza sin un `play()` pendiente; esperar `loadeddata` antes de `play()` daba 13-30 s en iPhone (medido en `playback_metrics`) aunque el servidor ya hubiera servido el audio en ~3 s.

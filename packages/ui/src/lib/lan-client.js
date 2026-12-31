@@ -84,26 +84,41 @@ const REFRESH_BUFFER_SEC = 30;
  * @param {string} lanBaseUrl  Base URL del LAN server (LAN o Tunnel).
  * @returns {Promise<string|null>}
  */
-export async function getSignedStreamUrl(trackId, lanBaseUrl) {
+export async function getSignedStreamUrl(trackId, lanBaseUrl, video) {
   if (!trackId || !lanBaseUrl) return null;
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return null;
+  const key=JSON.stringify([session.user.id,lanBaseUrl,trackId,video]);
 
   // Cache hit (si queda margen razonable).
-  const cached = signedCache.get(trackId);
+  const cached = signedCache.get(key);
   const now = Math.floor(Date.now() / 1000);
   if (cached && cached.expiresAt - now > REFRESH_BUFFER_SEC) {
     return cached.url;
   }
 
+  if (video && (lanBaseUrl === 'https://ritmiq.org' || (SERVER_LAN_URL && lanBaseUrl === SERVER_LAN_URL))) {
+    try {
+      const r=await fetch('https://ritmiq.org/v2/ticket',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(3500),
+        headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},
+        body:JSON.stringify({track:trackId,video}),
+      });
+      if(r.ok){
+        const {exp,sig,yt}=await r.json();
+        if(yt===video && Number.isSafeInteger(exp) && exp>now && exp<=now+360 && /^[\w-]{43}$/.test(sig)){
+          const url=`${lanBaseUrl}/stream/${encodeURIComponent(trackId)}?${new URLSearchParams({exp,sig,yt})}`;
+          if (signedCache.size>=128) signedCache.delete(signedCache.keys().next().value);
+          signedCache.set(key,{url,expiresAt:exp});
+          return url;
+        }
+      }
+    }catch{ /* Existing deployments can still use sign-stream. */ }
+  }
   if (!SUPABASE_URL) {
     console.warn('[lan-client] sign-stream: VITE_SUPABASE_URL no configurado');
     return null;
   }
-  const { data: { session } } = await supabase.auth.getSession();
-  if (!session) {
-    console.warn('[lan-client] sign-stream: sin sesión Supabase');
-    return null;
-  }
-
   try {
     const r = await fetch(`${SUPABASE_URL}/functions/v1/sign-stream`, {
       method: 'POST',
@@ -115,7 +130,6 @@ export async function getSignedStreamUrl(trackId, lanBaseUrl) {
       body: JSON.stringify({
         trackId,
         lanBaseUrl,
-        lanBearer: getAccessTokenSync() ?? undefined,
       }),
     });
     if (!r.ok) {
@@ -125,7 +139,8 @@ export async function getSignedStreamUrl(trackId, lanBaseUrl) {
       return null;
     }
     const { url, expiresAt } = await r.json();
-    signedCache.set(trackId, { url, expiresAt });
+    if (signedCache.size>=128) signedCache.delete(signedCache.keys().next().value);
+    signedCache.set(key, { url, expiresAt });
     return url;
   } catch (err) {
     console.warn('[lan-client] sign-stream error:', err?.message);

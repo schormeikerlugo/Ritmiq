@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/stores/history.js
 tags: [store, historial, reproduccion, estadisticas, offline, racha]
 ---
@@ -216,5 +216,7 @@ for (let i = 0; i < days; i++) {
 | `selectContinueListening` sin umbral 30s | Tracks saltados en 5 segundos aparecen en "Seguir escuchando". |
 
 ## Notas / Changelog
+
+- 2026-12-31 — VITE_RITMIQ_HISTORY=cortex selecciona historial en Cortex; mirror añade una réplica opcional. Los eventos diferidos se separan por cuenta y destino con UUID estable. Ver [[Cortex-v2]].
 - 2026-05-22: nivel pleno.
 - 2026-10-12: `repairOffer`/`repairing` + `loadRepairOffer()`/`repairStreak()` para la recuperación de racha (ADR-038).

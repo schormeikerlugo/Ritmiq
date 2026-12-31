@@ -4,6 +4,8 @@ use gtk::gio;
 use std::{path::PathBuf, time::Duration};
 
 pub(super) struct Sound {
+    started: Cell<std::time::Instant>,
+    pub(super) latency: std::sync::Arc<std::sync::Mutex<Option<(&'static str, u128)>>>,
     pub(super) engine: RefCell<Option<Engine>>,
     epoch: Cell<u64>,
     request: Cell<u64>,
@@ -36,6 +38,8 @@ impl Sound {
             .build();
         root.add_overlay(&notice);
         Self {
+            started: Cell::new(std::time::Instant::now()),
+            latency: Default::default(),
             engine: RefCell::default(),
             epoch: Cell::default(),
             request: Cell::default(),
@@ -274,6 +278,7 @@ impl Shell {
     }
 
     pub(super) fn load_audio(self: &Rc<Self>) {
+        self.sound.started.set(std::time::Instant::now());
         self.finish_listen(true);
         self.flush_plays();
         self.listening.invalidate_notice();
@@ -303,6 +308,14 @@ impl Shell {
     }
 
     pub(super) fn open_source(self: &Rc<Self>, id: usize, source: transfers::Source) {
+        let route = match &source {
+            transfers::Source::Stream(url) if url.scheme() == "https" => "HTTPS",
+            transfers::Source::Stream(_) => "LAN",
+            transfers::Source::File(_) if self.catalog.borrow().media[id].path.is_none() => {
+                "Copia temporal"
+            }
+            _ => "Archivo local",
+        };
         let remote = matches!(source, transfers::Source::Stream(_));
         let epoch = self.sound.epoch.get();
         let weak = Rc::downgrade(self);
@@ -353,6 +366,13 @@ impl Shell {
                 return;
             }
         };
+        let latency = self.sound.latency.clone();
+        let start = self.sound.started.get();
+        engine.first_buffer(move || {
+            if let Ok(mut sample) = latency.lock() {
+                *sample = Some((route, start.elapsed().as_millis()));
+            }
+        });
         let settings = self.sound.settings.get();
         self.sound.counted.set(false);
         self.sound.fade_ms.set(settings.fade_seconds as u64 * 1000);

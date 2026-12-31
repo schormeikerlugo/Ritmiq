@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-31
 archivo: supabase/migrations/20261012000200_playback_metrics.sql
 tags:
   - tabla
@@ -53,4 +53,6 @@ group by 1, 2 order by 1, 2;
 El desglose disco/progresivo lo da el log del servidor (`SHARED HIT` / `PROGRESSIVE`).
 
 ## Notas / Changelog
+
+- 2026-12-31 — Electron y PWA guardan las últimas 256 muestras solo en memoria sin identidad. La tabla permanece para clientes antiguos. Ver [[Cortex-v2]].
 - 2026-10-12: creación (ADR-039).

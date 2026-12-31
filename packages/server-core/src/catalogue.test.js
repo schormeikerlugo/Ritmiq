@@ -1,0 +1,22 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { catalogue } from './catalogue.js';
+test('approved changes override previous public results and survive re-indexing', () => {
+  const db = new DatabaseSync(':memory:');
+  let time = 0;
+  const songs = catalogue(db, () => time);
+  const row = { id: 'abcdefghijk', title: 'Demo', uploader: 'Demo artist', duration: 180 };
+  const page = { music: [row, { ...row, id: '12345678901', musicTrack: false }] };
+  songs.index(page);
+  assert.equal(songs.byArtist('demo artist').length, 1);
+  assert.equal(songs.get('12345678901'), undefined);
+  time += 31 * 86400_000;
+  assert.equal(songs.get(row.id), undefined);
+  songs.correct({ yt_id: row.id, title: 'Correction', artist: 'Artist', duration_seconds: 190 });
+  songs.index(page);
+  assert.equal(songs.apply(page).music[0].title, 'Correction');
+  assert.equal(page.music[0].title, 'Demo');
+  assert.equal(songs.byArtist('Artist')[0].duration, 190);
+  db.close();
+});

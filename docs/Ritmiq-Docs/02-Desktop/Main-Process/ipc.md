@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: apps/desktop/main/ipc.js
 tags: [desktop, ipc, electron]
 ---
@@ -351,5 +351,7 @@ sequenceDiagram
 | Quitar el log `[ipc] cache hit/miss` | Diagnóstico de regresiones de cache se vuelve adivinanza. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — yt:account(scope,action) controla estado, importación local o por HTTPS y desvinculación; las credenciales se quedan fuera del renderer. Se retira owner:exportCookies. Ver [[Cortex-v2]].
 - 2026-12-30: `app:info` incluye `version`. `library:download` acepta `serverMode` y `deviceToken` y puede devolver `{filePath, receipt}`; `library:update` guarda la portada y la marca de edición. Véase [[Desktop-Linux]].
 - 2026-05-22: nivel pleno.

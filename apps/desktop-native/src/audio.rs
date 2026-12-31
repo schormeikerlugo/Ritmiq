@@ -294,6 +294,16 @@ impl Engine {
             .map(|_| ())
             .map_err(|_| "No se pudo cambiar el estado de reproducción".into())
     }
+    // First decoded buffer at the sink, including source resolution. This is
+    // independent of the UI polling interval and excludes hardware latency.
+    pub(crate) fn first_buffer(&self, ready: impl Fn() + Send + Sync + 'static) {
+        if let Some(pad) = self.output.static_pad("sink") {
+            pad.add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                ready();
+                gst::PadProbeReturn::Remove
+            });
+        }
+    }
     pub(crate) fn analyzer(&self) -> Option<crate::spectrum::Analyzer> {
         crate::spectrum::Analyzer::attach(self.output.static_pad("sink")?)
     }
@@ -376,7 +386,16 @@ mod tests {
             .build()
             .unwrap();
         let engine = Engine::play_uri(&uri, &sink, |_| {}).unwrap();
+        let start = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        engine.first_buffer(move || {
+            let _ = tx.send(start.elapsed());
+        });
         engine.set_playing(true).unwrap();
+        println!(
+            "Primer PCM: {:?}",
+            rx.recv_timeout(Duration::from_secs(4)).unwrap()
+        );
         assert_eq!(
             engine.pipeline.state(gst::ClockTime::from_seconds(4)).1,
             gst::State::Playing

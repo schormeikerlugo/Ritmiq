@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: supabase/migrations/20260507000000_initial_schema.sql
 tags: [tabla, tracks, biblioteca, rls]
 ---
@@ -58,5 +58,7 @@ BEFORE UPDATE: touch_updated_at() → new.updated_at := now()
 - [[dexie-adapter]] en PWA (cache local).
 
 ## Notas / Changelog
+
+- 2026-12-31 — El trigger library_songs registra las claves cambiadas en [[library_dirty]]. Ver [[Cortex-v2]].
 - 2026-12-30: edición por cuenta, restauración y revisión de información musical.
 - 2026-05-22: tabla del schema inicial.

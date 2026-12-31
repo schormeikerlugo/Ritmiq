@@ -3,7 +3,7 @@ tipo: moc
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-17
+ultima-revision: 2026-12-31
 tags: [moc, raiz]
 ---
 
@@ -95,3 +95,8 @@ LIMIT 20
 2. **Por capa**: usá los MOCs de capa con queries Dataview que listan todas las notas de cada carpeta.
 3. **Por grafo**: abrí Obsidian → vista Graph. Los wikilinks crean un grafo navegable de dependencias.
 4. **Por archivo de código**: cada nota tiene `archivo:` en el frontmatter — buscá por ese campo para encontrar la documentación de un archivo concreto.
+
+
+## Notas / Changelog
+
+- 2026-12-31 — [[Cortex-v2]] reúne las rutas de metadatos, caché persistente, credenciales y servicios de escucha de Beta.24.

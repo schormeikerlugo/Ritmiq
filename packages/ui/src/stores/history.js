@@ -21,8 +21,26 @@ import { create } from 'zustand';
 import { supabase } from '../lib/supabase.js';
 import { db as localDb } from '../lib/local-downloads.js';
 import { isEphemeralId } from '../lib/track-helpers.js';
+import { randomId } from '../lib/id.js';
 
 const HISTORY_LIMIT = 500;
+const privateHistory=import.meta.env?.VITE_RITMIQ_HISTORY==='cortex';
+async function cortexHistory(session,action,body) {
+  const response=await fetch(`https://ritmiq.org/v2/${action}`,{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+    headers:{Authorization:`Bearer ${session.access_token}`,'Content-Type':'application/json'},
+    body:JSON.stringify(body),
+  });
+  if(!response.ok) throw new Error('Cortex no está disponible.');
+  return response.json();
+}
+async function sendEvents(session,rows) {
+  for(let offset=0;offset<rows.length;offset+=16){
+    const batch=rows.slice(offset,offset+16);
+    const reply=await cortexHistory(session,'plays',{rows:batch});
+    if(reply.accepted!==batch.length) throw new Error('Falta confirmación de Cortex.');
+  }
+}
 
 // Gate de 24h para el "welcome milestone" (el modal del trofeo que se
 // re-muestra al arrancar la app). Sin esto reaparece en cada inicio porque
@@ -179,7 +197,7 @@ export const useHistoryStore = create((set, get) => ({
       // Flush primero la cola pendiente.
       await get().flushOffline();
 
-      const { data, error } = await supabase
+      const { data, error } = privateHistory ? {data:await cortexHistory(session,'history',{})} : await supabase
         .from('play_history')
         .select('*')
         .order('played_at', { ascending: false })
@@ -216,6 +234,7 @@ export const useHistoryStore = create((set, get) => ({
     const ephemeral = isEphemeralId(track.id);
     /** @type {HistoryEvent} */
     const event = {
+      eventId:randomId(),
       ytId: track.ytId ?? null,
       trackId: ephemeral ? null : (track.id ?? null),
       title: track.title || 'Desconocido',
@@ -262,7 +281,11 @@ export const useHistoryStore = create((set, get) => ({
       const { data: { session } } = await supabase.auth.getSession();
       const userId = session?.user?.id;
       if (!userId) return;
+      event.owner=userId;
+      event.destination=privateHistory?'cortex':'supabase';
       const row = eventToRow(event, userId);
+      if(privateHistory) {await sendEvents(session,[row]);return;}
+      if(import.meta.env?.VITE_RITMIQ_HISTORY==='mirror') void sendEvents(session,[row]).catch(()=>{});
       const { error } = await supabase.from('play_history').insert(row);
       if (error) throw error;
     } catch (err) {
@@ -274,14 +297,18 @@ export const useHistoryStore = create((set, get) => ({
   /** Reintenta enviar la cola pendiente a Supabase. */
   async flushOffline() {
     try {
-      const pending = await getOfflineQueue();
-      if (!pending.length) return;
       const { data: { session } } = await supabase.auth.getSession();
       const userId = session?.user?.id;
       if (!userId) return;
+      const pending = (await getOfflineQueue()).filter(e=>e.owner===userId &&
+        e.destination===(privateHistory?'cortex':'supabase'));
+      if (!pending.length) return;
       const rows = pending.map((p) => eventToRow(p, userId));
-      const { error } = await supabase.from('play_history').insert(rows);
-      if (error) throw error;
+      if (privateHistory) await sendEvents(session,rows);
+      else {
+        const { error } = await supabase.from('play_history').upsert(rows,{onConflict:'id',ignoreDuplicates:true});
+        if (error) throw error;
+      }
       await clearOfflineQueue(pending.map((p) => p.id));
     } catch (err) {
       console.info('[history] flush offline falló', err?.message);
@@ -740,6 +767,7 @@ export const useHistoryStore = create((set, get) => ({
    * @returns {() => void} unsubscribe
    */
   subscribeRealtime(userId) {
+    if(privateHistory) return ()=>{};
     if (!userId) return () => {};
     // Si ya hay un canal activo, ciérralo primero (cambio de user, etc.)
     const existing = get()._channel;
@@ -859,6 +887,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function eventToRow(e, userId) {
   const isValidUuid = typeof e.trackId === 'string' && UUID_RE.test(e.trackId);
   return {
+    id:e.eventId,
     user_id: userId,
     track_id: isValidUuid ? e.trackId : null,
     yt_id: e.ytId ?? null,

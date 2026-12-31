@@ -243,13 +243,51 @@ fn signed_download(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
 }
 
 impl Session {
+    pub(super) fn ticket(
+        &self,
+        track: impl std::fmt::Display,
+        yt: &str,
+        base: &str,
+    ) -> Option<Url> {
+        let track = track.to_string();
+        let key = format!("{}:{base}:{track}:{yt}", self.owner);
+        if let Some(url) = self.route.cached_ticket(&key) {
+            return Some(url);
+        }
+        let t: serde_json::Value = self
+            .cortex("ticket", json!({"track":track,"video":yt}))
+            .ok()?;
+        if t["yt"] != yt {
+            return None;
+        }
+        let sig = t["sig"].as_str().filter(|s| {
+            s.len() == 43
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+        })?;
+        let exp = t["exp"].as_u64()?;
+        let url = Url::parse(&format!(
+            "{base}/stream/{track}?yt={yt}&exp={exp}&sig={sig}"
+        ))
+        .ok()?;
+        if !track.starts_with("yt:") {
+            self.route.save_ticket(key, url.clone());
+        }
+        Some(url)
+    }
     pub fn stream_url(&self, track: &Identity) -> Result<Url> {
         let yt = track
             .yt
             .as_deref()
             .filter(|v| valid_video(v))
             .ok_or(INVALID)?;
-        if let Some(base) = self.route.direct(&self.api.http) {
+        let direct = self.route.direct(&self.api.http);
+        if direct.is_none_or(|base| base == HOME)
+            && let Some(url) = self.ticket(track.id, yt, direct.unwrap_or(CORTEX))
+        {
+            return Ok(url);
+        }
+        if let Some(base) = direct {
             return Url::parse(&format!("{base}/stream/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID.into());
         }
@@ -285,7 +323,17 @@ impl Session {
                 .map_err(|_| "No se pudo contactar con Cortex.")?;
             receive(response, dir, progress)
         };
-        if let Some(base) = self.route.direct(&self.api.http) {
+        let direct = self.route.direct(&self.api.http);
+        if direct.is_none_or(|base| base == HOME)
+            && let Some(mut url) = self.ticket(track.id, yt, direct.unwrap_or(CORTEX))
+        {
+            url.set_path(&format!("/download/{}", track.id));
+            match get(url) {
+                Ok(t) => return Ok(t),
+                Err(e) if e == IO => return Err(e),
+                Err(_) => progress.check()?,
+            }
+        } else if let Some(base) = direct {
             let url = Url::parse(&format!("{base}/download/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID)?;
             match get(url) {

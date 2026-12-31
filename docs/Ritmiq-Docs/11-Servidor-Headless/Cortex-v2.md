@@ -1,0 +1,57 @@
+---
+tipo: modulo
+capa: api
+plataforma: backend
+estado: beta
+ultima-revision: 2026-12-31
+archivo: packages/server-core/src/cortex-api.js
+tags:
+  - dominio/sync
+  - estado/beta
+archivos:
+  - packages/server-core/src/catalogue.js
+  - packages/server-core/src/cortex-api.js
+  - packages/server-core/src/listening.js
+  - packages/server-core/src/music-account.js
+  - packages/server-core/src/music-index.js
+  - packages/server-core/src/metadata-cache.js
+  - packages/server-core/src/metrics.js
+  - packages/server-core/src/maintenance.js
+  - packages/server-core/src/media-file.test.js
+  - packages/server-core/src/progressive-audio.js
+  - packages/server-core/src/music-catalog.js
+  - packages/server-core/src/lan-server.js
+  - packages/server-core/src/devices.js
+  - packages/server-core/src/device-cookies.js
+  - apps/server/src/cortex.integration.test.js
+  - apps/server/src/endpoint-registry.js
+  - apps/server/scripts/measure-cortex.py
+  - apps/server/docker-compose.yml
+  - packages/ui/src/lib/remote-admin.js
+  - apps/desktop-native/src/shell/music_account.rs
+---
+# Cortex v2 · Beta.24
+
+## Solicitudes y permisos
+
+`POST /v2/{music,metadata,art,spotify,ticket,account,plays,history,stats,recommendations}` comprueba el JWT, el rol authenticated, el vencimiento y el acceso de la cuenta. Cada operación admite 120 solicitudes por cuenta y minuto y un cuerpo JSON de hasta 64 KiB. La identidad proviene del token. Los clientes usan el origen HTTPS de Ritmiq para la sesión y una firma de cinco minutos por pista para el audio. Los dispositivos aprobados conservan su propia autorización. Las escuchas temporales firmadas solo leen copias presentes.
+
+## Catálogo
+
+`music-index.js` normaliza consultas de metadatos de YouTube Music y procesa canciones, artistas, continuaciones y álbumes. Las consultas idénticas comparten trabajo. `metadata-cache.js` guarda hasta 128 entradas en RAM y 64 MiB de datos JSON en SQLite; revalida resultados anteriores durante un día adicional. Búsqueda: 24 h; artista: 7 días; álbum: 30 días; vacíos: 15 minutos. El catálogo de `catalogue.js` conserva hasta 50.000 pistas públicas más las revisadas. Las correcciones aprobadas tienen prioridad. Los archivos personales y las sesiones quedan fuera del índice.
+
+## Privacidad y operaciones
+
+`music-account.js` admite estado, vinculación explícita, metadatos y desvinculación. En el servidor la clave externa es obligatoria; Electron usa safeStorage y Native usa Secret Service. Los trabajos compartidos no usan la cuenta del propietario. En Compose no se monta el socket de Docker. El anterior noVNC depende de una instalación separada.
+
+`listening.js` registra escuchas por (cuenta, UUID), conserva la mayor duración y calcula estadísticas y mezclas del catálogo. La selección de historial propio requiere reconciliar antes el histórico y validar rachas entre clientes. La biblioteca permanece bajo autorización de Supabase con [[20261231-library-delta]]. Ver [[Desktop-Native-Sincronizacion]].
+
+`maintenance.js` espacia los sondeos sin trabajo hasta 6 h (biblioteca y portadas) o 30 min (correcciones). `GET /admin/api/metrics` requiere autorización de administración y mide bytes escritos, primera escritura HTTP y final, con percentiles sobre 256 muestras. Las mediciones de decodificación se hacen en el cliente.
+
+## Validación y despliegue
+
+El ensayo de Cortex se ejecutó en un contenedor separado, con cuentas sintéticas, sin volumen real y con red externa deshabilitada. La prueba `apps/server/scripts/measure-cortex.py` usa el servicio de archivos de la compilación, SSH y un WAV sintético. No incluye firma, túnel público, hardware ni resolución externa. Para desplegar, verificar acceso de todos los clientes, restauración de copias y configuración de secretos según `apps/server/README.md`. El servidor anterior puede continuar activo durante las pruebas.
+
+## Notas / Changelog
+
+- 2026-12-31 — Beta.13–24: API, caché persistente, credenciales, mediciones y servicios por cuenta. ADR-072.

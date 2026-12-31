@@ -19,6 +19,14 @@ import { dataSubdir } from './host.js';
 import { getStreamUrl, getMetadata, search, downloadAudio, isNativeM4aUrl } from '@ritmiq/yt/ytdlp';
 import { normalizeDashFile } from './dash-duration.js';
 import { attachDelivery, catalogWorker } from './music-catalog.js';
+import { createMetrics } from './metrics.js';
+import { maintenance } from './maintenance.js';
+import { cortexApi, ticket, videoId } from './cortex-api.js';
+import { fetchMusic, normalizeMusic } from './music-index.js';
+import { metadataCache, musicTTL } from './metadata-cache.js';
+import { musicAccount, youtubeSession } from './music-account.js';
+import { catalogue } from './catalogue.js';
+import { listening } from './listening.js';
 import { translateYtdlpError } from '@ritmiq/yt';
 import { resolveStreamUrlInnertube } from '@ritmiq/yt/innertube';
 import {
@@ -29,7 +37,7 @@ import {
   listAccessRequests, recordAccessRequest,
 } from '@ritmiq/db/sqlite';
 import { getYtDlpPath } from './ytdlp-path.js';
-import { detectCookiesBrowser, detectJsRuntime, exportCookiesToFile } from './cookies-detect.js';
+import { detectJsRuntime } from './cookies-detect.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   createPairRequest, approveDevice, rejectPairRequest,
@@ -39,8 +47,10 @@ import {
   getDeviceActivity,
   listDevicesForUser, listPairRequestsForUser, getDeviceOwnerUserId,
 } from './devices.js';
-import { getCookieFileForDevice, invalidateDeviceCookies, encryptCookies } from './device-cookies.js';
-import { createProgressiveAudio, durationFromUrl } from './progressive-audio.js';
+import { withSession, invalidateDeviceCookies, encryptCookies } from './device-cookies.js';
+import { createProgressiveAudio, durationFromUrl, byteRange } from './progressive-audio.js';
+import { open } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
 import {
   startLoginSession, getLoginStatus, stopLoginSession, isDockerAvailable,
 } from './youtube-login.js';
@@ -75,8 +85,7 @@ export function setPublishUrlCacheEnabled(enabled) {
 
 function publishUrlCacheEnabled() {
   if (publishUrlCacheRuntime !== null) return publishUrlCacheRuntime;
-  // Default ON. Para desactivar via env: RITMIQ_PUBLISH_URL_CACHE=false
-  const v = String(process.env.RITMIQ_PUBLISH_URL_CACHE ?? 'true').toLowerCase();
+  const v = String(process.env.RITMIQ_PUBLISH_URL_CACHE ?? 'false').toLowerCase();
   return v === 'true' || v === '1' || v === 'yes' || v === 'on';
 }
 
@@ -527,7 +536,8 @@ export async function startLanServer({
   catalogServer = false,
 }) {
   const ytBinary = getYtDlpPath();
-  const cookiesFromBrowser = detectCookiesBrowser();
+  if(catalogServer && !accessToken) throw new Error('Falta el secreto de administración local');
+  if(catalogServer) setPublishUrlCacheEnabled(false);
   const jsRuntime = detectJsRuntime();
   // Secret compartido con la Edge Function `sign-stream`. Sin esto el LAN
   // server no puede validar firmas y rechaza requests `/stream/` salvo
@@ -540,7 +550,7 @@ export async function startLanServer({
   // Portadas oficiales + fotos de artista (art-resolver.js): caché en SQLite
   // e imágenes en <dataDir>/art/, publicadas en Supabase track_art.
   const art = createArtResolver({ db, dir: dataSubdir('art'), publish: publishTrackArt });
-  const ACCEPT_UNSIGNED =
+  const ACCEPT_UNSIGNED = !catalogServer &&
     String(process.env.RITMIQ_ACCEPT_UNSIGNED_STREAMS ?? '').toLowerCase() === 'true';
   if (!STREAM_SIGNING_SECRET) {
     console.warn('[lan-server] sin RITMIQ_STREAM_SIGNING_SECRET — firmas DESHABILITADAS');
@@ -571,11 +581,10 @@ export async function startLanServer({
   });
   // Exigir login para parear. Por defecto ON cuando hay verificación
   // configurada; se puede forzar OFF con RITMIQ_REQUIRE_AUTH_FOR_PAIR=false.
-  const REQUIRE_AUTH_FOR_PAIR =
-    requireAuthForPair ??
+  const REQUIRE_AUTH_FOR_PAIR = catalogServer || (requireAuthForPair ??
     (String(process.env.RITMIQ_REQUIRE_AUTH_FOR_PAIR ?? '').toLowerCase() === 'false'
       ? false
-      : jwtVerifier.isConfigured());
+      : jwtVerifier.isConfigured()));
   if (jwtVerifier.isConfigured()) {
     console.log(
       `[lan-server] verificación JWT Supabase activa${REQUIRE_AUTH_FOR_PAIR ? ' (login requerido para parear)' : ''}`
@@ -590,31 +599,13 @@ export async function startLanServer({
   // 3-5MB de player.js cada vez. Pinneamos en userData.
   const cacheDir = dataSubdir('yt-dlp-cache');
   console.log(
-    cookiesFromBrowser
-      ? `[lan-server] yt-dlp cookies: ${cookiesFromBrowser} (override RITMIQ_YTDLP_COOKIES_BROWSER)`
-      : '[lan-server] yt-dlp sin cookies — instala Firefox/Chrome y loguéate a YouTube'
-  );
-  console.log(
     jsRuntime
       ? `[lan-server] yt-dlp js-runtime: ${jsRuntime} (override RITMIQ_YTDLP_JS_RUNTIME)`
       : '[lan-server] yt-dlp SIN runtime JS — algunos vídeos sólo darán storyboards. ' +
         'Instala Deno (sudo pacman -S deno) o Node (sudo pacman -S nodejs) para reproducción fiable'
   );
-  // `ytOpts` se mutará una vez `cookiesFile` esté listo (async). Mientras
-  // tanto las primeras llamadas usan `cookiesFromBrowser` (más lento pero
-  // funcional). El refresh periódico mantiene el archivo fresco para que
-  // YouTube no rote las cookies.
-  // Archivo de cookies Netscape explícito (headless/Docker, sin navegador).
-  // Tiene prioridad sobre --cookies-from-browser. Se monta como volumen.
-  const cookiesFileEnv = process.env.RITMIQ_YTDLP_COOKIES_FILE || undefined;
-  if (cookiesFileEnv) {
-    console.log(`[lan-server] yt-dlp cookies file (env): ${cookiesFileEnv}`);
-  }
-
   const ytOpts = {
     binary: ytBinary,
-    cookiesFromBrowser: cookiesFileEnv ? undefined : (cookiesFromBrowser ?? undefined),
-    cookiesFile: cookiesFileEnv,
     jsRuntime: jsRuntime ?? undefined,
     cacheDir,
     // m4a/AAC obligatorio: el LAN server sirve también al PWA (iOS Safari)
@@ -664,35 +655,16 @@ export async function startLanServer({
     return text ? JSON.parse(text) : null;
   }
   const rpc = (name, body) => catalogRequest(`rest/v1/rpc/${name}`, body);
-  const syncCatalog = catalogWorker({ rpc, art, lyrics: lyricsSync, lookup: t =>
+  const songs = catalogue(db);
+  const listens = listening(db,songs);
+  const syncCatalog = catalogWorker({ rpc, art, lyrics: lyricsSync, correct:songs.correct, lookup: t =>
     catalogRequest(`functions/v1/lyrics?${new URLSearchParams({
       title: t.title, artist: t.artist, duration: String(t.durationSeconds ?? 0),
     })}`) });
-  const catalogTimer = catalogServer ? setInterval(() => {
-    if (supabaseUserJwt) syncCatalog().catch(() => console.warn('[catalog] Reintentando correcciones pendientes en un minuto.'));
-  }, 60000) : null;
-  catalogTimer?.unref();
-  if (cookiesFromBrowser && !cookiesFileEnv) {
-    // Background — no bloquear el arranque del LAN server. Cuando termine,
-    // mutamos `ytOpts` para que los próximos plays vayan por la vía rápida.
-    const t0 = Date.now();
-    exportCookiesToFile(ytBinary, cookiesFromBrowser).then((file) => {
-      if (file) {
-        ytOpts.cookiesFile = file;
-        console.log(`[lan-server] cookies file cacheado en ${file} (${Date.now() - t0}ms) — los próximos plays serán más rápidos`);
-      }
-    });
-    // Refresh periódico cada 50 min (TTL pragmático: YouTube suele rotar
-    // cookies cada ~1h; nos adelantamos un poco).
-    setInterval(() => {
-      exportCookiesToFile(ytBinary, cookiesFromBrowser, 0).then((file) => {
-        if (file) {
-          ytOpts.cookiesFile = file;
-          console.log('[lan-server] cookies file refrescado');
-        }
-      });
-    }, 50 * 60 * 1000).unref();
-  }
+  const catalogTimer = catalogServer ? maintenance(
+    () => supabaseUserJwt ? syncCatalog() : false,
+    { initial:60_000, minimum:60_000, maximum:30*60_000 }
+  ) : null;
 
   /**
    * Verifica si el request está autenticado. Acepta:
@@ -767,21 +739,9 @@ export async function startLanServer({
     return null;
   }
 
-  /**
-   * Devuelve opciones de yt-dlp para un request. Si el caller autorizo
-   * con device_token y el device tiene cookies subidas, las usamos. Si
-   * no, fallback a las cookies del owner (Firefox export).
-   */
-  function ytOptsFor(principal) {
-    if (principal && principal.owner !== true) {
-      try {
-        const file = getCookieFileForDevice(principal);
-        if (file) return { ...ytOpts, cookiesFile: file, cookiesFromBrowser: undefined };
-      } catch (e) {
-        console.warn('[lan-server] device cookies failed, fallback to owner:', e?.message ?? e);
-      }
-    }
-    return ytOpts;
+  // Shared jobs and caches are never populated from personal sessions.
+  function ytOptsFor() {
+    return { ...ytOpts, cookiesFile: undefined, cookiesFromBrowser: undefined };
   }
 
   // ── Rate limit en pareo (5/min/IP) ─────────────────────────────────
@@ -860,7 +820,7 @@ export async function startLanServer({
       const t0 = Date.now();
       console.log(`[lan-server] download ${ytId} START`);
       await downloadAudio(ytId, outBase, {
-        ...dlOpts,
+        ...ytOptsFor(),
         // m4a obligatorio: la PWA en iOS Safari no decodifica opus/webm.
         // El mismo archivo se sirve después al elemento <audio> sin
         // conversión, así que tiene que ser un contenedor compatible.
@@ -938,7 +898,7 @@ export async function startLanServer({
     const tStart = Date.now();
     try {
       const shared = findSharedAudio(db, ytId);
-      if (shared?.filePath && existsSync(shared.filePath)) {
+      if (shared?.filePath) {
         console.log(`[lan-server] stream ${label} SHARED HIT ${Date.now() - tStart}ms`);
         return serveLocalFile(req, res, shared.filePath);
       }
@@ -1304,12 +1264,7 @@ export async function startLanServer({
             } catch { /* InnerTube falló → yt-dlp */ }
           }
 
-          // Cache-miss: resolver con las cookies del solicitante si se pasaron
-          // (dlOpts, p.ej. las de un device con cuenta propia); si no, las del
-          // owner. El resultado se cachea por ytId (caché global compartido):
-          // el primero que resuelve fija la URL para todos, que es el
-          // comportamiento deseado del caché compartido en el servidor.
-          const cp = getStreamUrl(ytId, dlOpts || ytOpts);
+          const cp = getStreamUrl(ytId, ytOptsFor());
           job.childPromise = cp;
           const url = await cp;
           const dt = Date.now() - t0;
@@ -1390,9 +1345,52 @@ export async function startLanServer({
     return { ok: true, ytId: yt || null };
   }
 
+  const metrics = createMetrics();
+  const cached = metadataCache(db,{report:name=>metrics.observe(`metadata.${name}`,0)});
+  const v2 = cortexApi({
+    verify: async token => {
+      const user = await jwtVerifier.verify(token);
+      if (!user || !Number.isFinite(user.payload.exp) || user.payload.role !== 'authenticated') return null;
+      return user;
+    },
+    allowed: ({userId, email}) => serviceUserIds.has(userId) || ADMIN_USER_IDS.has(userId)
+      || ALLOWED_USERS.has(userId) || (email && ALLOWED_USERS.has(email.toLowerCase()))
+      || isAccountAllowed(db, userId)
+      || listDevicesForUser(db, userId).some(d => d.status === 'approved'),
+    operations: {
+      '/v2/plays': listens.record,
+      '/v2/history': listens.history,
+      '/v2/stats': listens.stats,
+      '/v2/recommendations': listens.recommend,
+      '/v2/account': musicAccount(db,(id,cookiesFile)=>getMetadata(id,{...ytOptsFor(),cookiesFile})),
+      '/v2/ticket': body => {
+        if (body.track===`yt:${body.video}` && !findSharedAudio(db,body.video)) return null;
+        return ticket(body, STREAM_SIGNING_SECRET);
+      },
+      '/v2/spotify': ({id}) => typeof id==='string' && /^[a-zA-Z0-9]{10,40}$/.test(id)
+        ? fetchSpotifyPlaylist(`https://open.spotify.com/playlist/${id}`) : null,
+      '/v2/art': ({ids}) => Array.isArray(ids) && ids.length<=100 && ids.every(videoId)
+        ? [...new Set(ids)].map(id=>art.get(id)).filter(Boolean) : null,
+      '/v2/metadata': async ({video}) => {
+        if(!videoId(video)) return null;
+        const known=songs.get(video);
+        if(known) return known;
+        const result=await cached('public-metadata',video,async()=>({items:[await getMetadata(video,ytOptsFor())]}),30*86400_000);
+        return result.items[0];
+      },
+      '/v2/music': async body => {
+        const query=normalizeMusic(body);
+        if(!query) return null;
+        const result=await cached('music-v1',query,async()=>songs.index(await fetchMusic(query)),musicTTL(query));
+        return songs.apply(result);
+      },
+    },
+  });
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+      const category = /^\/(stream|download|art|yt|v2|lyrics)\//.exec(url.pathname)?.[1];
+      if (category && req.method !== 'OPTIONS') metrics.attach(res, category);
 
       // CORS — restringido a orígenes esperados (PWA Vercel + dev local).
       // Reflejamos el origin si pertenece a una lista blanca; si no, '*'
@@ -1437,9 +1435,10 @@ export async function startLanServer({
         return;
       }
 
+      if (catalogServer && url.pathname.startsWith('/v2/')) return await v2(req,res,url.pathname);
       if (url.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, service: 'ritmiq', version: '0.1.0' }));
+        res.end(JSON.stringify({ ok: true, service: 'ritmiq', version: '0.1.0', api:catalogServer ? 2 : 1 }));
         return;
       }
 
@@ -1456,6 +1455,10 @@ export async function startLanServer({
           res.writeHead(401, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ error: 'unauthorized' }));
           return;
+        }
+        if (url.pathname === '/admin/api/metrics' && req.method === 'GET') {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          return res.end(JSON.stringify(metrics.snapshot()));
         }
         // GET /admin/api/state → dispositivos + solicitudes pendientes.
         if (url.pathname === '/admin/api/state' && req.method === 'GET') {
@@ -1665,16 +1668,6 @@ export async function startLanServer({
               } else if (url.pathname === '/devices/rename') {
                 renameDevice(db, id, String(body.name || ''));
                 res.writeHead(200).end(JSON.stringify({ ok: true }));
-              } else if (url.pathname === '/devices/cookies') {
-                // Aportar cookies a un device (Fase 4c). Body: { cookies_b64 }.
-                const cookiesB64 = body.cookies_b64;
-                if (!cookiesB64) { res.writeHead(400).end('cookies_b64 required'); return; }
-                const raw = Buffer.from(String(cookiesB64), 'base64').toString('utf8');
-                if (raw.length > 1024 * 1024) { res.writeHead(413).end('cookies too large'); return; }
-                const blob = encryptCookies(raw);
-                updateDeviceCookies(db, id, blob);
-                try { invalidateDeviceCookies(id); } catch {}
-                res.writeHead(200).end(JSON.stringify({ ok: true }));
               } else {
                 res.writeHead(404).end('not found');
               }
@@ -1731,9 +1724,8 @@ export async function startLanServer({
               ? trustedUserId
               : (REQUIRE_AUTH_FOR_PAIR ? null : (supabase_user_id ? String(supabase_user_id) : null));
             // Cifrar cookies (si vienen) antes de guardarlas en el pair_request.
-            const cookiesBlob = cookies_b64
-              ? encryptCookies(Buffer.from(String(cookies_b64), 'base64').toString('utf8'))
-              : null;
+            if (cookies_b64) return res.writeHead(400).end('Vincula la sesión después de aprobar el dispositivo.');
+            const cookiesBlob = null;
             const out = createPairRequest(db, {
               deviceId: String(device_id),
               displayName: String(display_name),
@@ -1878,16 +1870,6 @@ export async function startLanServer({
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ items }));
 
-        if (principal && principal.owner !== true) {
-          try { logActivity(db, { deviceId: principal.device_id, action: 'search', meta: { q } }); } catch {}
-        }
-
-        // Pre-resolver los stream URLs de los primeros resultados en
-        // background con prioridad BAJA. El click real será prioridad ALTA
-        // y saltará la cola. (top-N se ajusta en Fase C.)
-        for (const it of items.slice(0, 3)) {
-          if (it?.id) resolveCached(it.id, 1).catch(() => {});
-        }
         return;
       }
 
@@ -1901,7 +1883,7 @@ export async function startLanServer({
       // con baja concurrencia para no saturar disco/red.
       if (url.pathname === '/yt/prewarm') {
         const ytId = url.searchParams.get('q');
-        if (!ytId) { res.writeHead(400).end('q required'); return; }
+        if (!videoId(ytId)) { res.writeHead(400).end('video id required'); return; }
         const wantDownload = url.searchParams.get('download') === '1';
         // Dedupe: si ya hay archivo cacheado o URL vigente/inflight, el prewarm
         // no aporta nada → evitamos re-encolar yt-dlp (los "resolve START"
@@ -2037,7 +2019,9 @@ export async function startLanServer({
               return;
             }
             // Cifrar antes de persistir (safeStorage / AES-GCM / plain:).
-            const blob = encryptCookies(text);
+            const clean=youtubeSession(text);
+            if (!clean) return res.writeHead(400).end('Solo se admite una sesión de YouTube.');
+            const blob = encryptCookies(clean);
             updateDeviceCookies(db, principal.device_id, blob);
             invalidateDeviceCookies(principal.device_id);
             logActivity(db, {
@@ -2145,8 +2129,12 @@ export async function startLanServer({
       if (url.pathname === '/yt/metadata') {
         const idOrUrl = url.searchParams.get('q');
         if (!idOrUrl) { res.writeHead(400).end('q required'); return; }
-        const meta = await getMetadata(idOrUrl, ytOptsFor(principal));
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        const personal = principal?.cookies_blob;
+        if (personal && !videoId(idOrUrl)) return res.writeHead(400).end('video id required');
+        const meta = personal
+          ? await withSession(personal, cookiesFile => getMetadata(idOrUrl, { ...ytOptsFor(), cookiesFile }))
+          : await getMetadata(idOrUrl, ytOptsFor());
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control':'private, no-store' });
         res.end(JSON.stringify(meta));
         return;
       }
@@ -2219,6 +2207,7 @@ export async function startLanServer({
       // local — mucho más rápido que el proxy actual.
       if (url.pathname.startsWith('/download/')) {
         const trackId = decodeURIComponent(url.pathname.slice('/download/'.length));
+        if (trackId.startsWith('yt:') && !isDeviceAuth) return res.writeHead(403).end();
         const sigCheck = validateStreamSignature(trackId, url.searchParams);
         const localRow = db.prepare('SELECT * FROM tracks WHERE id = ?').get(trackId);
 
@@ -2248,7 +2237,7 @@ export async function startLanServer({
           res.end(JSON.stringify({ error: sigCheck.reason ?? 'unauthorized' }));
           return;
         }
-        if (!ytId) {
+        if (!videoId(ytId)) {
           res.writeHead(404).end('source unavailable');
           return;
         }
@@ -2306,6 +2295,14 @@ export async function startLanServer({
         // efimero pero el archivo SI existe localmente.
         if (trackId.startsWith('yt:')) {
           const ytId = trackId.slice(3);
+          if (!videoId(ytId)) return res.writeHead(400).end();
+          if (!isDeviceAuth && !isCompatExempt) {
+            const signature=validateStreamSignature(trackId,url.searchParams);
+            if(!signature.ok || signature.ytId!==ytId) return res.writeHead(403).end();
+            const cached=findSharedAudio(db,ytId);
+            if (!cached) return res.writeHead(404).end();
+            return serveLocalFile(req,res,cached.filePath);
+          }
           const tStart = Date.now();
 
           // 1. Tracks descargados del owner (lookup por yt_id).
@@ -2357,7 +2354,7 @@ export async function startLanServer({
         // Path A: firma HMAC
         if (sigCheck.ok) {
           const ytId = sigCheck.ytId || localRow?.yt_id;
-          if (localRow?.is_downloaded && localRow.file_path && existsSync(localRow.file_path)) {
+          if (localRow?.yt_id === ytId && localRow?.is_downloaded && localRow.file_path && existsSync(localRow.file_path)) {
             return serveLocalFile(req, res, localRow.file_path);
           }
           if (ytId) return serveYouTube(req, res, ytId, null, `${trackId} ytId=${ytId}`);
@@ -2368,7 +2365,7 @@ export async function startLanServer({
         // Path B: device pareado (Modelo Y). El device conoce el ytId.
         if (principal && (principal.owner !== true || !catalogServer)) {
           const ytId = ytFromQs || localRow?.yt_id || null;
-          if (!ytId) {
+          if (!videoId(ytId)) {
             res.writeHead(404).end('source unavailable (no ytId)');
             return;
           }
@@ -2422,6 +2419,7 @@ export async function startLanServer({
   let bonjour = null;
   let advert = null;
   try {
+    if (port!==0) {
     bonjour = new Bonjour();
     advert = bonjour.publish({
       name: 'Ritmiq',
@@ -2430,6 +2428,7 @@ export async function startLanServer({
       port: actualPort,
       txt: { version: '0.1.0' },
     });
+    }
   } catch (err) {
     console.warn('[lan-server] mDNS no disponible:', err.message);
   }
@@ -2445,7 +2444,7 @@ export async function startLanServer({
     artStats: () => ({ ...art.stats, pending: art.pending() }),
     artRepublish: (limit) => art.republish(limit),
     stop: async () => {
-      if (catalogTimer) clearInterval(catalogTimer);
+      catalogTimer?.stop();
       try { advert?.stop?.(); } catch {}
       try { bonjour?.destroy(); } catch {}
       await new Promise((r) => server.close(r));
@@ -2473,9 +2472,9 @@ function listenWithFallback(server, startPort, tries = 5) {
         }
       };
       server.once('error', onError);
-      server.listen(p, () => {
+      server.listen(p, p===0?'127.0.0.1':undefined, () => {
         server.removeListener('error', onError);
-        resolve(p);
+        resolve(server.address().port);
       });
     };
     tryPort(startPort);
@@ -2681,33 +2680,27 @@ async function fetchSpotifyPlaylist(input) {
  * @param {http.ServerResponse} res
  * @param {string} filePath
  */
-function serveLocalFile(req, res, filePath) {
-  const stat = statSync(filePath);
-  const range = req.headers.range;
-  const mime = filePath.endsWith('.opus') ? 'audio/ogg'
-             : filePath.endsWith('.m4a')  ? 'audio/mp4'
-             : filePath.endsWith('.mp3')  ? 'audio/mpeg'
-             : 'application/octet-stream';
-
-  if (range) {
-    const m = /bytes=(\d+)-(\d*)/.exec(range);
-    const start = m ? parseInt(m[1], 10) : 0;
-    const end = m && m[2] ? parseInt(m[2], 10) : stat.size - 1;
-    res.writeHead(206, {
-      'Content-Type': mime,
-      'Content-Range': `bytes ${start}-${end}/${stat.size}`,
-      'Accept-Ranges': 'bytes',
-      'Content-Length': end - start + 1,
+export async function serveLocalFile(req,res,filePath) {
+  let file;
+  try {
+    file=await open(filePath,'r');
+    const {size}=await file.stat();
+    const range=byteRange(req.headers.range,size);
+    if (!range) return res.writeHead(416,{'Content-Range':`bytes */${size}`}).end();
+    const {start,end}=range;
+    const mime={opus:'audio/ogg',m4a:'audio/mp4',mp3:'audio/mpeg',flac:'audio/flac',wav:'audio/wav'};
+    const partial=req.headers.range!=null;
+    res.writeHead(partial?206:200,{
+      'Content-Type':mime[filePath.split('.').pop().toLowerCase()]??'application/octet-stream',
+      'Content-Length':end-start+1,'Accept-Ranges':'bytes','Cache-Control':'private, no-store',
+      ...(partial?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})
     });
-    createReadStream(filePath, { start, end }).pipe(res);
-  } else {
-    res.writeHead(200, {
-      'Content-Type': mime,
-      'Content-Length': stat.size,
-      'Accept-Ranges': 'bytes',
-    });
-    createReadStream(filePath).pipe(res);
-  }
+    if (req.method==='HEAD') return res.end();
+    await pipeline(file.createReadStream({start,end}),res);
+  } catch (e) {
+    if (!res.headersSent && !res.destroyed) res.writeHead(e.code==='ENOENT'?404:500).end();
+    else res.destroy();
+  } finally {await file?.close().catch(()=>{});}
 }
 
 // ─────────────────────────────────────────────────────────────────────

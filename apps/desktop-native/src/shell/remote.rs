@@ -55,18 +55,22 @@ struct Credentials {
 // Only the new application's own keyring item is accessed. No token in
 // arguments, logs, SQLite, files or the Electron profile.
 fn secret(action: &str, owner: Uuid, data: Option<&[u8]>) -> Result<Vec<u8>> {
+    keyring("org.ritmiq.Native", action, owner, data)
+}
+
+pub(super) fn keyring(
+    application: &str,
+    action: &str,
+    owner: Uuid,
+    data: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     let mut command = Command::new("secret-tool");
     command.arg(action);
     if action == "store" {
         command.arg("--label=Ritmiq Native");
     }
     let mut child = command
-        .args([
-            "application",
-            "org.ritmiq.Native",
-            "profile",
-            &owner.to_string(),
-        ])
+        .args(["application", application, "profile", &owner.to_string()])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -210,6 +214,7 @@ impl Api {
         };
         credentials.update(grant)?;
         Ok(Session {
+            replica: Default::default(),
             api: self,
             route: Default::default(),
             owner,
@@ -224,6 +229,7 @@ impl Api {
             return Err(LOGIN.into());
         }
         Ok(Session {
+            replica: Default::default(),
             api: self,
             route: Default::default(),
             owner,
@@ -259,6 +265,7 @@ impl Credentials {
 
 #[derive(Clone)]
 pub(super) struct Session {
+    replica: Arc<Mutex<super::sync::Replica>>,
     pub api: Api,
     pub route: Arc<super::connection::Route>,
     pub owner: Uuid,
@@ -273,6 +280,43 @@ struct Membership {
 }
 
 impl Session {
+    // Always use the fixed HTTPS origin. LAN HTTP is reserved for media with
+    // a short-lived, track-specific ticket, never for a user's session.
+    pub(super) fn cortex<T: DeserializeOwned>(
+        &self,
+        action: &'static str,
+        body: Value,
+    ) -> Result<T> {
+        if !self.route.can_query(action) || self.realtime_url().is_err() {
+            return Err(OFFLINE.into());
+        }
+        let response = self
+            .api
+            .http
+            .post(format!("{CORTEX}/v2/{action}"))
+            .bearer_auth(self.token()?)
+            .json(&body)
+            .timeout(Duration::from_secs(match action {
+                "music" => 7,
+                "metadata" | "account" | "spotify" => 15,
+                _ => 4,
+            }))
+            .send();
+        match response {
+            Ok(r) if r.status().is_success() => decode(r),
+            Ok(r) if r.status().as_u16() == 400 => Err("Consulta no disponible.".into()),
+            reply => {
+                self.route.backoff(
+                    if reply.is_ok_and(|r| matches!(r.status().as_u16(), 401 | 403 | 404)) {
+                        "*"
+                    } else {
+                        action
+                    },
+                );
+                Err(OFFLINE.into())
+            }
+        }
+    }
     #[cfg(test)]
     pub fn fixture(owner: Uuid) -> Self {
         Self::fixture_on(owner, 1)
@@ -280,6 +324,7 @@ impl Session {
     #[cfg(test)]
     pub fn fixture_on(owner: Uuid, port: u16) -> Self {
         Self {
+            replica: Default::default(),
             route: Default::default(),
             owner,
             email: "perfil@example.invalid".into(),
@@ -423,6 +468,28 @@ impl Session {
         }) {
             return Err("Cuenta de escucha no válida.".into());
         }
+        // Keep the existing authoritative streaks until all clients migrate.
+        // In private mode never transmit an event to the cloud, even on failure.
+        let private = Self::private_history();
+        if self.realtime_url().is_ok() {
+            let mut accepted = true;
+            for batch in rows.chunks(16) {
+                let result = self.cortex::<Value>("plays", json!({"rows":batch}));
+                if !result.is_ok_and(|v| v["accepted"] == batch.len()) {
+                    accepted = false;
+                    break;
+                }
+            }
+            if private {
+                return if accepted {
+                    Ok(())
+                } else {
+                    Err("Cortex no confirmó la escucha. Se reintentará.".into())
+                };
+            }
+        } else if private {
+            return Err(OFFLINE.into());
+        }
         let send = |events: &[Value]| {
             self.send(
                 self.api
@@ -446,6 +513,9 @@ impl Session {
             }
         }
         Ok(())
+    }
+    pub(super) fn private_history() -> bool {
+        std::env::var("RITMIQ_HISTORY").as_deref() == Ok("cortex")
     }
 
     pub(super) fn write_presence(&self, row: &Value) -> Result<()> {
@@ -475,9 +545,11 @@ impl Session {
         Ok(())
     }
 
-    pub(super) fn insert_tracks(&self, rows: &[Value]) -> Result<()> {
-        self.send(self.api.request(Method::POST, "rest/v1/tracks").json(rows))?;
-        Ok(())
+    pub(super) fn insert_tracks(&self, rows: &[Value]) -> Result<Vec<Song>> {
+        decode(self.send(self.api.request(Method::POST, "rest/v1/tracks")
+            .header("Prefer","return=representation")
+            .query(&[("select","id,user_id,yt_id,title,artist,album,duration_seconds,cover_url,metadata_edited")])
+            .json(rows))?)
     }
     pub(super) fn realtime_url(&self) -> Result<reqwest::Url> {
         let mut url = reqwest::Url::parse(&format!("{}/realtime/v1/websocket", self.api.base))
@@ -571,6 +643,26 @@ impl Session {
     }
     pub fn fetch(&self, electron: &Path) -> Result<Snapshot> {
         let owner = self.owner;
+        if self.realtime_url().is_ok() {
+            let mut replica = self.replica.lock().map_err(|_| OFFLINE)?;
+            if !replica.legacy {
+                let response = self
+                    .api
+                    .request(Method::POST, "rest/v1/rpc/library_delta")
+                    .bearer_auth(self.token()?)
+                    .json(&json!({"p_since":replica.cursor()}))
+                    .send()
+                    .map_err(|_| OFFLINE)?;
+                if response.status().as_u16() == 404 {
+                    replica.legacy = true;
+                } else {
+                    let delta = decode(response)?;
+                    let mut snapshot = replica.apply(owner, delta)?;
+                    snapshot.files = electron_files(electron, owner)?;
+                    return Ok(snapshot);
+                }
+            }
+        }
         let filter = ("user_id", format!("eq.{owner}"));
         let songs: Vec<Song> = self.rows(
             "tracks",
@@ -735,6 +827,15 @@ mod tests {
         })
         .unwrap();
         secret("store", id, Some(&value)).unwrap();
+        let music_key = "org.ritmiq.Native.YouTube";
+        keyring(music_key, "store", id, Some(b"synthetic-only")).unwrap();
+        assert_eq!(
+            keyring(music_key, "lookup", id, None).unwrap(),
+            b"synthetic-only"
+        );
+        assert!(keyring(music_key, "lookup", Uuid::new_v4(), None).is_err());
+        keyring(music_key, "clear", id, None).unwrap();
+        assert!(keyring(music_key, "lookup", id, None).is_err());
         let read: Remembered =
             serde_json::from_slice(&secret("lookup", id, None).unwrap()).unwrap();
         assert_eq!(read.owner, id);

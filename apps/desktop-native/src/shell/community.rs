@@ -828,8 +828,9 @@ impl Shell {
                     "cover_url":format!("https://i.ytimg.com/vi/{}/hqdefault.jpg",t.yt_id)
                 })).collect::<Vec<_>>();
                 if !new.is_empty(){
-                    api.insert_tracks(&new)?;
-                    snapshot=api.fetch(&base)?;
+                    let inserted=api.insert_tracks(&new)?;
+                    if inserted.len()!=new.len(){return Err("Revisa la sincronización de tus canciones.".into())}
+                    snapshot.songs.extend(inserted);
                 }
                 Ok((snapshot,tracks,name))
             },move|s,(snapshot,tracks,name)|{

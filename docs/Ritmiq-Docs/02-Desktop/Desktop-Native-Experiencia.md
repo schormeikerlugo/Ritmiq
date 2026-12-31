@@ -64,6 +64,10 @@ En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a
 
 ## Notas / Changelog
 
+- 2026-12-31 — `scripts/audio-test.py --measure 20 --settle 15` separa la carga inicial de la medición. El valor predeterminado sigue siendo 3 s. Cada muestra registra el intervalo de estabilización.
+
+- 2026-12-31 — RITMIQ_HISTORY=cortex selecciona historial propio y reintentos locales. Rachas y trofeos siguen en Supabase y requieren reconciliación antes del cambio. Ver [[Cortex-v2]].
+
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Las escuchas temporales se mantienen fuera del historial y los permisos de edición.
 
 - 2026-12-31 — Alpha.19 a beta.1: La prueba isolated_reporting verifica el envío, la recarga de las vistas de actividad, la privacidad y la retirada condicionada de presencia. ADR-069.

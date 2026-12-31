@@ -120,14 +120,6 @@ export function TopBar() {
         const filtered = dedupeByYtId(items, local);
         setResults(filtered);
         setOpen(true);
-        // Pre-calentar el cache del LAN server con los 3 primeros resultados,
-        // así si el usuario pulsa play en cualquiera de ellos comienza al
-        // instante en lugar de esperar 2-5s de yt-dlp.
-        if (!isDesktop) {
-          for (const it of filtered.slice(0, 3)) {
-            if (it?.id) prewarmStream(it.id);
-          }
-        }
         // Chequeo bulk: cuales de estos ytIds ya estan en shared_audio?
         // Aparece badge "En cache" → reproducibles al instante sin yt-dlp.
         // Fire-and-forget; el setState se ignora si la busqueda fue

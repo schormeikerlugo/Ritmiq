@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-08-11
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/components/SearchView/SearchView.jsx
 tags: [componente, busqueda, tabs, youtube, artistas, playlists, persistencia, paginacion, badges]
 ---
@@ -91,6 +91,8 @@ largos los recortaban y no se apreciaban. Aplica a las 3 secciones que usan
 | `fetchMore` que hace append en lugar de reemplazar | Lista crece con duplicados al paginar. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La apertura de la vista no inicia la resolución ni la descarga especulativa de las primeras pistas. Ver [[Cortex-v2]].
 - 2026-08-11: fix persistencia (usa query del store como fallback — no se pierde al volver por el tab); badges movidos a línea propia bajo el subtítulo; `download:1` a top-3. Commits `8140d19`, `7b3ecb6`.
 - 2026-07-17: persistencia de búsqueda (key estable + tab/scroll en store + botón limpiar); más variedad (12/30) con "Ver más" incremental; tab Canciones muestra duplicados con badge. Ver [[search-youtube]], [[Cache-y-Rendimiento]]. Commits `d5ba010`, `9ce7ab5`.
 - 2026-05-22: nivel pleno.

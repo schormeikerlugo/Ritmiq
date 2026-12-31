@@ -10,7 +10,7 @@ tags: [moc, desktop]
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
-- [[Desktop-Native-Busqueda]] — Beta.12: YouTube Music, discografías, pistas individuales y caché de carátulas.
+- [[Desktop-Native-Busqueda]] — Beta.24: búsqueda en [[Cortex-v2]], discografías, pistas individuales y caché de carátulas.
 - [[Desktop-Native-Distribucion]] — Beta.1: instalación paralela, firmas, actualizaciones y reversión del cliente GTK.
 - [[Desktop-Native-Catalogo]] — escucha, búsqueda, importación, recomendaciones y edición del catálogo en GTK.
 - [[Desktop-Native-Experiencia]] — 2.0.0-alpha.10: guía, racha, trofeos, historial, letras y espectro de audio.
@@ -49,3 +49,8 @@ SORT file.folder, file.name ASC
 - Detección de cookies del navegador → [[cookies-detect]]
 - Binarios yt-dlp/ffmpeg → [[ytdlp-path]]
 - Emparejamiento de dispositivos → [[devices]]
+
+
+## Notas / Changelog
+
+- 2026-12-31 — Beta.24: ver [[Cortex-v2]], [[Desktop-Native-Busqueda]] y [[Desktop-Native-Sincronizacion]].
