@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `audio::init()` comparte el resultado de la inicialización con OnceLock. `Engine::open` lo comprueba antes de crear la salida. Los perfiles vacíos difieren el escaneo de complementos.
+
 - 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. La Jam coordina la preparación de GStreamer, el arranque y los controles del anfitrión.
 
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `load_audio` prioriza la ruta en disco y prepara una copia temporal de Cortex cuando falta. El cambio de cuenta invalida las solicitudes de audio.

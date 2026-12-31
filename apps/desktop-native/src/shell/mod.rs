@@ -70,7 +70,7 @@ pub struct Shell {
     clock: RefCell<Option<glib::SourceId>>,
     volume: Cell<i32>,
     unmuted: Cell<i32>,
-    covers: Vec<gtk::Svg>,
+    covers: [std::cell::OnceCell<gtk::Svg>; 32],
     song_rows: RefCell<Vec<(usize, gtk::Box)>>,
     song_ids: RefCell<Vec<usize>>,
     lyrics: RefCell<Vec<gtk::Button>>,
@@ -89,6 +89,38 @@ fn scroll(class: &str) -> gtk::ScrolledWindow {
         .vscrollbar_policy(PolicyType::Automatic)
         .vexpand(true)
         .build()
+}
+
+// Mount only the rows GTK needs to display and prefetch. The factory owns
+// the stable sequence for this render; the window is held weakly.
+fn virtual_rows<T: 'static>(
+    shell: &Rc<Shell>,
+    rows: Vec<T>,
+    render: impl Fn(&Rc<Shell>, &T) -> gtk::Widget + 'static,
+) -> gtk::ListView {
+    let model = gtk::StringList::new(&vec![""; rows.len()]);
+    let factory = gtk::SignalListItemFactory::new();
+    let weak = Rc::downgrade(shell);
+    let epoch = shell.cloud.epoch.get();
+    factory.connect_bind(move |_, obj| {
+        let item = obj.downcast_ref::<gtk::ListItem>().unwrap();
+        if let Some(s) = weak.upgrade()
+            && s.cloud.epoch.get() == epoch
+            && let Some(data) = rows.get(item.position() as usize)
+        {
+            item.set_selectable(false);
+            item.set_activatable(false);
+            item.set_child(Some(&render(&s, data)));
+        }
+    });
+    factory.connect_unbind(|_, obj| {
+        obj.downcast_ref::<gtk::ListItem>()
+            .unwrap()
+            .set_child(gtk::Widget::NONE);
+    });
+    let list = gtk::ListView::new(Some(gtk::NoSelection::new(Some(model))), Some(factory));
+    list.add_css_class("virtual");
+    list
 }
 
 fn text(value: &str, class: &str) -> gtk::Label {
@@ -215,11 +247,7 @@ impl Shell {
             song_rows: RefCell::default(),
             song_ids: RefCell::default(),
             lyrics: RefCell::default(),
-            covers: (0..32)
-                .map(|id| {
-                    gtk::Svg::from_bytes(&glib::Bytes::from_static(model::artwork(id).as_bytes()))
-                })
-                .collect(),
+            covers: Default::default(),
         });
         if demo {
             shell.account();
@@ -245,9 +273,23 @@ impl Shell {
         self.click(button, move |s| s.navigate(view.clone()));
     }
 
+    fn artwork(&self, id: usize) -> &gtk::Svg {
+        let index = id % self.covers.len();
+        self.covers[index].get_or_init(|| {
+            gtk::Svg::from_bytes(&glib::Bytes::from_static(model::artwork(index).as_bytes()))
+        })
+    }
+
+    fn software_renderer(&self) -> bool {
+        self.root
+            .native()
+            .and_then(|n| n.renderer())
+            .is_some_and(|r| r.is::<gtk::gsk::CairoRenderer>())
+    }
+
     fn cover(&self, id: usize, size: i32) -> gtk::Image {
         gtk::Image::builder()
-            .paintable(&self.covers[id % self.covers.len()])
+            .paintable(self.artwork(id))
             .css_classes(["cover"])
             .pixel_size(size)
             .valign(Align::Center)

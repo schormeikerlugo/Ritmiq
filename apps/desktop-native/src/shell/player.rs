@@ -36,6 +36,77 @@ fn toggle(button: &gtk::Button, active: bool) {
 }
 
 impl Shell {
+    fn attach_vinyl(&self, info: &gtk::Box, cover: &gtk::Image, size: i32) {
+        if self.software_renderer() {
+            let disc = self.vinyl(cover, size);
+            info.remove(cover);
+            info.prepend(&disc);
+        } else {
+            cover.add_css_class("vinyl");
+        }
+    }
+
+    // At 56 px a 16-second turn moves the rim by only 11 pixels/second.
+    // Rasterize once at the display scale instead of repainting an SVG at
+    // the monitor's refresh rate. Reuse the audio clock while playing.
+    fn vinyl(&self, image: &gtk::Image, size: i32) -> gtk::DrawingArea {
+        let disc = gtk::DrawingArea::builder()
+            .content_width(size)
+            .content_height(size)
+            .halign(Align::Center)
+            .valign(Align::Center)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build();
+        let art = image.paintable().unwrap();
+        let cached: RefCell<Option<gtk::cairo::ImageSurface>> = RefCell::default();
+        let footer = self.footer.downgrade();
+        let root = self.root.downgrade();
+        let elapsed = Cell::new(Duration::ZERO);
+        let last = Cell::new(None::<Instant>);
+        disc.set_draw_func(move |disc, cr, w, h| {
+            use gtk::cairo::{Context, Format, ImageSurface};
+            let scale = disc.scale_factor();
+            let pixels = w * scale;
+            let mut slot = cached.borrow_mut();
+            if slot.as_ref().is_none_or(|s| s.width() != pixels) {
+                let snapshot = gtk::Snapshot::new();
+                art.snapshot(&snapshot, pixels as f64, pixels as f64);
+                let Some(node) = snapshot.to_node() else {
+                    return;
+                };
+                let Ok(surface) = ImageSurface::create(Format::ARgb32, pixels, pixels) else {
+                    return;
+                };
+                let Ok(ctx) = Context::new(&surface) else {
+                    return;
+                };
+                node.draw(&ctx);
+                surface.set_device_scale(scale.into(), scale.into());
+                slot.replace(surface);
+            }
+            let motion = root.upgrade().is_some_and(|r| r.has_css_class("motion"));
+            let playing = footer.upgrade().is_some_and(|b| b.has_css_class("playing"));
+            let now = Instant::now();
+            if let Some(previous) = last.replace((playing && motion).then_some(now)) {
+                elapsed.set(elapsed.get() + now.duration_since(previous));
+            }
+            let radius = f64::from(w.min(h)) / 2.;
+            cr.translate(radius, radius);
+            cr.arc(0., 0., radius, 0., std::f64::consts::TAU);
+            cr.clip();
+            if motion {
+                cr.rotate(elapsed.get().as_secs_f64() * std::f64::consts::TAU / 16.);
+            }
+            if cr
+                .set_source_surface(slot.as_ref().unwrap(), -radius, -radius)
+                .is_ok()
+            {
+                let _ = cr.paint();
+            }
+        });
+        disc
+    }
+
     pub fn play(self: &Rc<Self>, ids: Vec<usize>, index: usize) {
         if ids
             .iter()
@@ -445,8 +516,19 @@ impl Shell {
                 let info = self.track(id, size);
                 // A placeholder is not a record sleeve. Rotating it keeps the
                 // frame clock running even for an otherwise static library.
+                let cover = info.first_child().and_downcast::<gtk::Image>().unwrap();
                 if self.catalog.borrow().media[id].art.is_some() {
-                    info.first_child().unwrap().add_css_class("vinyl");
+                    self.attach_vinyl(&info, &cover, size);
+                } else if self.catalog.borrow().cloud.tracks.contains_key(&id) {
+                    // The initial paintable is a placeholder until Cortex replies.
+                    // On the accelerated path GTK can rotate the texture directly.
+                    if !self.software_renderer() {
+                        cover.connect_paintable_notify(|image| {
+                            if image.paintable().is_some_and(|p| p.is::<gdk::Texture>()) {
+                                image.add_css_class("vinyl");
+                            }
+                        });
+                    }
                 }
                 bar.metadata.set_child(Some(&info));
                 name(
@@ -559,6 +641,15 @@ impl Shell {
         let Some(bar) = bars.as_ref() else { return };
         let p = self.player.borrow();
         self.updating.set(true);
+        if self.root.has_css_class("motion")
+            && let Some(disc) = bar
+                .metadata
+                .child()
+                .and_then(|b| b.first_child())
+                .and_downcast::<gtk::DrawingArea>()
+        {
+            disc.queue_draw();
+        }
         let duration = p.duration_ms.unwrap_or_else(|| p.duration() * 1000);
         let upper = if duration == 0 {
             1.

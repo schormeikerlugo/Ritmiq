@@ -181,21 +181,19 @@ impl Shell {
                 }
             }
             Tab::Artists => {
-                for (id, plays) in c.artists(&b) {
-                    let artist = &c.media[id].artist;
-                    let art = if c.cloud.tracks.contains_key(&id) {
-                        self.cloud_cover(id, 56)
-                    } else {
-                        self.cover(c.media[id].art.unwrap_or(id), 56)
-                    };
-                    art.add_css_class("avatar");
-                    self.library_line(
-                        &list,
-                        artist,
-                        &format!("Artista · {plays} reproducciones"),
-                        &art,
-                        View::Artist(artist.clone()),
-                    );
+                let artists = c.artists(&b);
+                if artists.len() > 80 {
+                    let wrapper = scroll("artist-results");
+                    wrapper.set_child(Some(&virtual_rows(self, artists, |s, &(id, plays)| {
+                        let row = column(0);
+                        s.artist_row(&row, id, plays);
+                        row.upcast()
+                    })));
+                    results.append(&wrapper);
+                    return;
+                }
+                for (id, plays) in artists {
+                    self.artist_row(&list, id, plays);
                 }
             }
             Tab::Songs | Tab::Downloaded => {
@@ -247,6 +245,24 @@ impl Shell {
         results.append(&list);
     }
 
+    fn artist_row(self: &Rc<Self>, list: &gtk::Box, id: usize, plays: usize) {
+        let c = self.catalog.borrow();
+        let artist = &c.media[id].artist;
+        let art = if c.cloud.tracks.contains_key(&id) {
+            self.cloud_cover(id, 56)
+        } else {
+            self.cover(c.media[id].art.unwrap_or(id), 56)
+        };
+        art.add_css_class("avatar");
+        self.library_line(
+            list,
+            artist,
+            &format!("Artista · {plays} reproducciones"),
+            &art,
+            View::Artist(artist.clone()),
+        );
+    }
+
     fn library_line(
         self: &Rc<Self>,
         parent: &gtk::Box,
@@ -290,7 +306,8 @@ impl Shell {
             page.append(&bar);
             self.selection_bar.replace(Some(bar));
             if let Some(selected) = self.browser.borrow_mut().selected.as_mut() {
-                selected.retain(|id| ids.contains(id));
+                let visible: std::collections::HashSet<_> = ids.iter().copied().collect();
+                selected.retain(|id| visible.contains(id));
             }
         }
         let view = self.view.borrow().clone();

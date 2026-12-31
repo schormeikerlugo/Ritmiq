@@ -1,0 +1,558 @@
+{
+  "description": "Ritmiq Linux 1.13.0 vs 2.0.0-alpha.7 and 2.0.0-alpha.8",
+  "display": "Wayland · Cage 0.3.1 · wlroots 0.20.3 · Pixman · Cairo · Chromium software",
+  "launch_protocol": "Full applications, private network, fresh profiles, visible form, three runs",
+  "playback_protocol": "48-track synthetic playlist, 48 kHz mono FLAC, null sink, real renderer and test main",
+  "large_tracks": 1065,
+  "arch": {
+    "launch": {
+      "electron": {
+        "login_ms": [
+          788.0,
+          735.6,
+          775.6
+        ],
+        "median_ms": 775.6,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 7,
+          "rss_sum_mib": 1066.85,
+          "pss_mib": 621.13,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 101.94
+        },
+        "binary_mib": 177.68
+      },
+      "native": {
+        "login_ms": [
+          213.7,
+          216.4,
+          253.4
+        ],
+        "median_ms": 216.4,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 70.3,
+          "pss_mib": 30.81,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "binary_mib": 10.19
+      }
+    },
+    "alpha7": {
+      "electron": {
+        "login_ms": [
+          493.5,
+          495.9,
+          475.0
+        ],
+        "median_ms": 493.5,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.0,
+          "processes": 7,
+          "rss_sum_mib": 675.53,
+          "pss_mib": 318.37,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.1
+        },
+        "flac": {
+          "seconds": 20.0,
+          "processes": 8,
+          "rss_sum_mib": 759.54,
+          "pss_mib": 338.39,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 22.8,
+          "advanced_s": 20.08
+        }
+      },
+      "native": {
+        "login_ms": [
+          890.1,
+          829.8,
+          819.5
+        ],
+        "median_ms": 829.8,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 83.36,
+          "pss_mib": 46.06,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "flac": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 96.26,
+          "pss_mib": 56.7,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 55.29,
+          "advanced_s": 21.0
+        },
+        "large": {
+          "playlist": {
+            "processes": 1,
+            "rss_sum_mib": 96.55,
+            "pss_mib": 57.06,
+            "inaccessible": 0
+          },
+          "queue": {
+            "paint_ms": 683.6,
+            "processes": 1,
+            "rss_sum_mib": 168.96,
+            "pss_mib": 129.48,
+            "inaccessible": 0
+          },
+          "close_queue": {
+            "paint_ms": 157.8,
+            "processes": 1,
+            "rss_sum_mib": 158.89,
+            "pss_mib": 119.41,
+            "inaccessible": 0
+          },
+          "add": {
+            "paint_ms": 409.4,
+            "processes": 1,
+            "rss_sum_mib": 171.49,
+            "pss_mib": 130.9,
+            "inaccessible": 0
+          },
+          "back": {
+            "paint_ms": 155.3,
+            "processes": 1,
+            "rss_sum_mib": 159.94,
+            "pss_mib": 119.35,
+            "inaccessible": 0
+          }
+        }
+      }
+    },
+    "alpha8": {
+      "electron": {
+        "login_ms": [
+          499.2,
+          499.4,
+          450.4
+        ],
+        "median_ms": 499.2,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.0,
+          "processes": 7,
+          "rss_sum_mib": 681.7,
+          "pss_mib": 326.25,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.05
+        },
+        "flac": {
+          "seconds": 20.0,
+          "processes": 8,
+          "rss_sum_mib": 759.53,
+          "pss_mib": 341.07,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 25.15,
+          "advanced_s": 20.08
+        }
+      },
+      "native": {
+        "login_ms": [
+          77.9,
+          80.6,
+          84.1
+        ],
+        "median_ms": 80.6,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 81.61,
+          "pss_mib": 44.4,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "flac": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 90.62,
+          "pss_mib": 51.16,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 2.3,
+          "advanced_s": 20.0
+        },
+        "large": {
+          "playlist": {
+            "processes": 1,
+            "rss_sum_mib": 92.64,
+            "pss_mib": 53.28,
+            "inaccessible": 0
+          },
+          "queue": {
+            "paint_ms": 122.2,
+            "processes": 1,
+            "rss_sum_mib": 101.23,
+            "pss_mib": 61.87,
+            "inaccessible": 0
+          },
+          "close_queue": {
+            "paint_ms": 65.8,
+            "processes": 1,
+            "rss_sum_mib": 102.42,
+            "pss_mib": 63.06,
+            "inaccessible": 0
+          },
+          "add": {
+            "paint_ms": 72.0,
+            "processes": 1,
+            "rss_sum_mib": 103.53,
+            "pss_mib": 63.06,
+            "inaccessible": 0
+          },
+          "back": {
+            "paint_ms": 58.7,
+            "processes": 1,
+            "rss_sum_mib": 103.53,
+            "pss_mib": 63.06,
+            "inaccessible": 0
+          }
+        }
+      }
+    },
+    "launch_alpha7": {
+      "native": {
+        "login_ms": [
+          470.0,
+          481.0,
+          473.1
+        ],
+        "median_ms": 473.1,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 74.59,
+          "pss_mib": 35.9,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "binary_mib": 10.16
+      }
+    },
+    "local_audio": {
+      "idle": {
+        "seconds": 20.0,
+        "pss_mib": 60.59,
+        "cpu_percent_one_core": 0.0
+      },
+      "flac": {
+        "seconds": 20.0,
+        "pss_mib": 69.72,
+        "cpu_percent_one_core": 1.2
+      },
+      "flac_eq": {
+        "seconds": 20.0,
+        "pss_mib": 69.88,
+        "cpu_percent_one_core": 1.2
+      }
+    }
+  },
+  "fedora": {
+    "launch": {
+      "electron": {
+        "login_ms": [
+          1586.9,
+          1889.7,
+          2525.0
+        ],
+        "median_ms": 1889.7,
+        "idle": {
+          "seconds": 20.01,
+          "processes": 7,
+          "rss_sum_mib": 761.12,
+          "pss_mib": 401.01,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 113.07
+        },
+        "binary_mib": 177.68
+      },
+      "native": {
+        "login_ms": [
+          796.7,
+          864.4,
+          813.9
+        ],
+        "median_ms": 813.9,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 67.0,
+          "pss_mib": 28.81,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "binary_mib": 10.17
+      }
+    },
+    "alpha7": {
+      "electron": {
+        "login_ms": [
+          1156.6,
+          977.3,
+          922.1
+        ],
+        "median_ms": 977.3,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.01,
+          "processes": 7,
+          "rss_sum_mib": 699.93,
+          "pss_mib": 324.54,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.1
+        },
+        "flac": {
+          "seconds": 20.01,
+          "processes": 8,
+          "rss_sum_mib": 774.24,
+          "pss_mib": 340.1,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 60.98,
+          "advanced_s": 20.12
+        }
+      },
+      "native": {
+        "login_ms": [
+          1033.5,
+          960.8,
+          1087.4
+        ],
+        "median_ms": 1033.5,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.01,
+          "processes": 1,
+          "rss_sum_mib": 84.3,
+          "pss_mib": 47.63,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.05
+        },
+        "flac": {
+          "seconds": 20.01,
+          "processes": 1,
+          "rss_sum_mib": 97.3,
+          "pss_mib": 58.21,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 104.86,
+          "advanced_s": 20.0
+        },
+        "large": {
+          "playlist": {
+            "processes": 1,
+            "rss_sum_mib": 98.15,
+            "pss_mib": 58.8,
+            "inaccessible": 0
+          },
+          "queue": {
+            "paint_ms": 1796.4,
+            "processes": 1,
+            "rss_sum_mib": 172.01,
+            "pss_mib": 132.66,
+            "inaccessible": 0
+          },
+          "close_queue": {
+            "paint_ms": 435.4,
+            "processes": 1,
+            "rss_sum_mib": 161.2,
+            "pss_mib": 121.86,
+            "inaccessible": 0
+          },
+          "add": {
+            "paint_ms": 1141.6,
+            "processes": 1,
+            "rss_sum_mib": 172.97,
+            "pss_mib": 133.31,
+            "inaccessible": 0
+          },
+          "back": {
+            "paint_ms": 361.0,
+            "processes": 1,
+            "rss_sum_mib": 161.44,
+            "pss_mib": 121.78,
+            "inaccessible": 0
+          }
+        }
+      }
+    },
+    "alpha8": {
+      "electron": {
+        "login_ms": [
+          1064.8,
+          953.4,
+          949.2
+        ],
+        "median_ms": 953.4,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.01,
+          "processes": 7,
+          "rss_sum_mib": 706.43,
+          "pss_mib": 328.13,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.2
+        },
+        "flac": {
+          "seconds": 20.01,
+          "processes": 8,
+          "rss_sum_mib": 778.37,
+          "pss_mib": 341.44,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 60.82,
+          "advanced_s": 20.12
+        }
+      },
+      "native": {
+        "login_ms": [
+          188.4,
+          191.3,
+          190.5
+        ],
+        "median_ms": 190.5,
+        "size": [
+          1280,
+          720
+        ],
+        "playlist": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 83.58,
+          "pss_mib": 46.8,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "flac": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 92.67,
+          "pss_mib": 53.27,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 4.8,
+          "advanced_s": 21.0
+        },
+        "large": {
+          "playlist": {
+            "processes": 1,
+            "rss_sum_mib": 94.62,
+            "pss_mib": 55.51,
+            "inaccessible": 0
+          },
+          "queue": {
+            "paint_ms": 358.4,
+            "processes": 1,
+            "rss_sum_mib": 103.65,
+            "pss_mib": 64.58,
+            "inaccessible": 0
+          },
+          "close_queue": {
+            "paint_ms": 217.3,
+            "processes": 1,
+            "rss_sum_mib": 104.5,
+            "pss_mib": 65.25,
+            "inaccessible": 0
+          },
+          "add": {
+            "paint_ms": 253.7,
+            "processes": 1,
+            "rss_sum_mib": 104.8,
+            "pss_mib": 65.12,
+            "inaccessible": 0
+          },
+          "back": {
+            "paint_ms": 179.8,
+            "processes": 1,
+            "rss_sum_mib": 104.02,
+            "pss_mib": 64.29,
+            "inaccessible": 0
+          }
+        }
+      }
+    },
+    "launch_alpha7": {
+      "native": {
+        "login_ms": [
+          1343.8,
+          1306.7,
+          1302.5
+        ],
+        "median_ms": 1306.7,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 200.18,
+          "pss_mib": 120.05,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "binary_mib": 10.14
+      }
+    },
+    "launch_repeat": {
+      "electron": {
+        "login_ms": [
+          1597.0,
+          1616.2,
+          1593.0
+        ],
+        "median_ms": 1597.0,
+        "idle": {
+          "seconds": 20.01,
+          "processes": 7,
+          "rss_sum_mib": 787.07,
+          "pss_mib": 418.74,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 112.66
+        },
+        "binary_mib": 177.68
+      },
+      "native": {
+        "login_ms": [
+          613.3,
+          538.8,
+          535.5
+        ],
+        "median_ms": 538.8,
+        "idle": {
+          "seconds": 20.0,
+          "processes": 1,
+          "rss_sum_mib": 66.75,
+          "pss_mib": 30.65,
+          "inaccessible": 0,
+          "cpu_percent_one_core": 0.0
+        },
+        "binary_mib": 10.17
+      }
+    }
+  }
+}

@@ -670,7 +670,7 @@ impl Shell {
 }
 #[cfg(test)]
 #[path = "../../examples/common/mod.rs"]
-mod capture;
+pub(super) mod capture;
 
 #[cfg(test)]
 impl Shell {

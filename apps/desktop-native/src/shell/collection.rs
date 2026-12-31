@@ -143,7 +143,12 @@ impl Shell {
 
     pub(super) fn playlist_results(self: &Rc<Self>, index: usize, results: &gtk::Box) {
         clear(results);
-        let hits = self.catalog.borrow().matches(&self.browser.borrow().query);
+        let hits: std::collections::HashSet<_> = self
+            .catalog
+            .borrow()
+            .matches(&self.browser.borrow().query)
+            .into_iter()
+            .collect();
         let ids = self
             .catalog
             .borrow()
@@ -636,51 +641,69 @@ impl Shell {
         let query = ui::search("Buscar canciones…");
         page.append(&query);
         let rows = column(4);
-        let mut buttons = Vec::new();
-        let cat = self.catalog.borrow();
-        for (i, t) in cat.media.iter().enumerate() {
-            if !self.demo && !cat.library.contains(&i) {
-                continue;
-            }
-            if cat.tracks(id).contains(&i) {
-                continue;
-            }
-            let line = self.track(i, 44);
-            line.append(&Icon::Plus.image(18));
-            let button = gtk::Button::builder()
-                .child(&line)
-                .css_classes(["option"])
-                .build();
-            name(&button, &format!("Añadir {}", t.title));
-            self.click(
-                &button,
-                glib::clone!(
-                    #[weak]
-                    button,
-                    move |s| {
-                        s.catalog.borrow_mut().add(id, &[i]);
-                        s.persist();
-                        button.set_sensitive(false);
-                        button.set_child(Some(&label("Añadida", "secondary")));
-                        s.update_transport();
-                    }
-                ),
-            );
-            rows.append(&button);
-            buttons.push((i, button));
-        }
-        let empty = label("No hay más canciones disponibles.", "secondary");
-        empty.set_visible(buttons.is_empty());
-        rows.append(&empty);
+        self.add_results(&rows, id, "");
         let weak = Rc::downgrade(self);
-        query.connect_changed(move |e| {
-            let Some(s) = weak.upgrade() else { return };
-            let ids = s.catalog.borrow().matches(&e.text());
-            for (id, b) in &buttons {
-                b.set_visible(ids.contains(id));
+        query.connect_changed(glib::clone!(
+            #[weak]
+            rows,
+            move |e| {
+                if let Some(s) = weak.upgrade() {
+                    s.add_results(&rows, id, &e.text());
+                }
             }
-            empty.set_visible(!buttons.iter().any(|(i, _)| ids.contains(i)));
-        });
+        ));
         page.append(&rows);
+    }
+    fn add_results(self: &Rc<Self>, rows: &gtk::Box, id: usize, query: &str) {
+        clear(rows);
+        let cat = self.catalog.borrow();
+        let existing: std::collections::HashSet<_> = cat.tracks(id).iter().copied().collect();
+        let ids = cat
+            .matches(query)
+            .into_iter()
+            .filter(|i| (self.demo || cat.library.contains(i)) && !existing.contains(i))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            rows.append(&label("No hay más canciones disponibles.", "secondary"));
+        } else if ids.len() > 80 {
+            let wrapper = scroll("add-results");
+            let list = virtual_rows(self, ids, move |s, &i| s.add_button(id, i).upcast());
+            wrapper.set_child(Some(&list));
+            rows.append(&wrapper);
+        } else {
+            for i in ids {
+                rows.append(&self.add_button(id, i));
+            }
+        }
+    }
+    fn add_button(self: &Rc<Self>, id: usize, i: usize) -> gtk::Button {
+        let cat = self.catalog.borrow();
+        let t = &cat.media[i];
+        let line = self.track(i, 44);
+        line.append(&Icon::Plus.image(18));
+        let button = gtk::Button::builder()
+            .child(&line)
+            .css_classes(["option"])
+            .build();
+        name(&button, &format!("Añadir {}", t.title));
+        if cat.tracks(id).contains(&i) {
+            button.set_sensitive(false);
+            button.set_child(Some(&label("Añadida", "secondary")));
+        }
+        self.click(
+            &button,
+            glib::clone!(
+                #[weak]
+                button,
+                move |s| {
+                    s.catalog.borrow_mut().add(id, &[i]);
+                    s.persist();
+                    button.set_sensitive(false);
+                    button.set_child(Some(&label("Añadida", "secondary")));
+                    s.update_transport();
+                }
+            ),
+        );
+        button
     }
 }

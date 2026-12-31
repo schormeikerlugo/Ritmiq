@@ -1,4 +1,4 @@
-# Ritmiq Native · Fase 7
+# Ritmiq Native · Fase 8
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -174,6 +174,72 @@ python3 -B scripts/compare.py captures/fedora \
 ```
 
 `comparison.json` registra el error absoluto medio de los canales RGB, el porcentaje de píxeles distintos y la proporción con diferencia superior a 8 en algún canal. `diff/` muestra las diferencias amplificadas. La comparación con Electron se limita a las tarjetas de actividad de Inicio, recortadas a partir del manifiesto. El resto de las capturas muestra la galería nativa. Los cambios de fotograma se comprueban con y sin movimiento. La frecuencia de Broadway sin navegador impide medir la fluidez real.
+
+## Comparación de rendimiento en Linux
+
+Las mediciones separan el arranque de la reproducción. Se necesitan Cage, wlroots, `grim`, Bubblewrap, Pillow, PipeWire, pipewire-pulse, WirePlumber, FFmpeg y una sesión D-Bus privada. Para Electron usa la distribución extraída de 1.13.0 y el ejecutable de desarrollo de Electron 33.4.11. Desde `apps/desktop-native/`:
+
+```sh
+cargo build --locked --release --example performance --bin ritmiq-native
+# RQ_UNPACKED debe apuntar al directorio extraído que contiene ritmiq y resources/app.asar.
+export RQ_ASAR="$RQ_UNPACKED/resources/app.asar"
+python3 -B scripts/headless.py --wayland python3 -B scripts/launch-benchmark.py \
+  captures/launch.json --unpacked "$RQ_UNPACKED"
+python3 -B scripts/headless.py --wayland dbus-run-session -- \
+  python3 -B scripts/benchmark.py captures/playback.json
+```
+
+`launch-benchmark.py` ejecuta cada cliente completo sin red en un perfil temporal vacío. Para evitar confundir una ventana negra con la pantalla de acceso, compara la región del formulario con una captura de referencia del mismo cliente y equipo. El cronómetro incluye el lanzador y el muestreo de pantalla. Se excluye la extracción del AppImage. La forma de onda animada de Electron queda fuera de la región de comparación, pero sigue consumiendo recursos.
+
+`benchmark.py` usa la playlist «Ruta nocturna» de la referencia visual, 48 canciones ficticias y la misma señal FLAC mono de 48 kHz. Electron carga su renderer y preload originales con un proceso principal de prueba que sustituye IPC, red y datos. Rust usa la ventana GTK, un perfil SQLite temporal y el motor de audio real. Se comprueba el avance de ambos reproductores y la salida de PipeWire antes y después de cada muestra. El tiempo `login_ms` de este segundo ensayo corresponde a los programas de prueba. Para comparar ejecutables completos usa los tiempos del primero.
+
+Se suman CPU y PSS del proceso y sus descendientes, sin el compositor ni los servicios de audio. Un 100 % de CPU equivale a un núcleo. RSS suma páginas compartidas varias veces. Las ventanas usan Wayland a 1280×720 y renderizado por software; no representan una sesión acelerada de Hyprland. Los tiempos de apertura de paneles con 1.065 canciones miden una transición hasta el siguiente pintado e incluyen la comunicación con el programa de prueba.
+
+Los datos originales están en [performance.json](samples/performance.json). Ejecuta `python3 -B scripts/check-benchmark.py samples/performance.json --enforce` para comprobar los intervalos, la memoria, el avance del audio y los objetivos. Para reproducir la comparación anterior a la optimización, usa el código `8867abc` con el programa de medición de esta fase y su llamada inicial a `audio::init()` antes de mostrar la ventana, tal como hacía `main.rs` en esa versión. Guarda el binario de prueba aparte y pásalo a `benchmark.py --native RUTA`.
+
+Para reunir nuevas mediciones, guarda por equipo (`arch` o `fedora`) los archivos `launch-<equipo>.json` de arranque y `<equipo>-before.json` y `<equipo>-final.json` de reproducción. Ejecuta `python3 -B scripts/check-benchmark.py captures/nuevo.json --collect captures --enforce`. El archivo opcional `launch-<equipo>-repeat.json` tiene prioridad para el arranque. `launch-benchmark.py --native-only RUTA` permite medir la versión anterior por separado.
+
+### Cambios de rendimiento
+
+- Al abrir una biblioteca o una cuenta se prepara GStreamer en segundo plano. Al elegir archivos por primera vez se inicializa en el trabajador que lee sus etiquetas. El acceso con perfil vacío ya no espera la exploración de complementos.
+- Los iconos de Lucide reutilizan su SVG y cada imagen de muestra se carga cuando se solicita por primera vez. Las colas, los artistas y el selector de canciones para una playlist usan `GtkListView` cuando superan 80 entradas. La cola conserva índices y duplicados aunque sus filas estén fuera de pantalla.
+- En Cairo se dibuja el disco de muestra desde una superficie del tamaño de la portada y se agrupan los cambios automáticos del progreso en intervalos de 500 ms cuando el cursor está fuera de la barra. La posición del motor sigue consultándose cada 250 ms. Los saltos y las pausas actualizan la vista directamente. Con aceleración gráfica se mantiene el giro CSS de 16 segundos. Los indicadores de racha y actividad mensual conservan sus efectos.
+
+### Resultados de la fase 8
+
+Mediana desde el lanzamiento de cada ejecutable completo hasta ver su formulario de acceso:
+
+| Sistema | Electron 1.13.0 | Native alpha.7 | Native alpha.8 |
+| --- | ---: | ---: | ---: |
+| Arch | 775,6 ms | 473,1 ms | 216,4 ms |
+| Fedora | 1.597,0 ms | 1.306,7 ms | 538,8 ms |
+
+En Fedora se repitió la medición después de terminar la compilación de pruebas. Los primeros valores (1.889,7 ms en Electron y 813,9 ms en alpha.8) también se conservan en el JSON. Las pantallas de acceso tienen composiciones y animaciones distintas.
+
+Cada condición duró 20 segundos tras tres segundos de estabilización. La memoria es el PSS al final de la muestra. «Reposo» corresponde a la playlist abierta. No se usaron cuentas reales.
+
+| Sistema | Cliente | Reposo, MiB | FLAC, MiB | CPU en reposo | CPU con FLAC |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Arch | Electron 1.13.0 | 326,25 | 341,07 | 0,05 % | 25,15 % |
+| Arch | Native alpha.8 | 44,40 | 51,16 | 0,00 % | 2,30 % |
+| Fedora | Electron 1.13.0 | 328,13 | 341,44 | 0,20 % | 60,82 % |
+| Fedora | Native alpha.8 | 46,80 | 53,27 | 0,00 % | 4,80 % |
+
+Con el mismo ensayo de portadas y reproducción, Native alpha.7 había consumido 55,29 % de un núcleo en Arch y 104,86 % en Fedora. Las cifras de la fase 5 correspondían a un archivo sin portada. La prueba adicional del ejecutable completo en Arch con un solo FLAC sin portada dio 69,72 MiB y 1,20 % de CPU. No equivale al ensayo de playlist.
+
+Para 1.065 canciones, la apertura de la cola pasó de 683,6 a 122,2 ms en Arch y de 1.796,4 a 358,4 ms en Fedora. El selector de canciones pasó de 409,4 a 72,0 ms y de 1.141,6 a 253,7 ms, respectivamente. Son observaciones individuales, sensibles a la carga del equipo.
+
+La prueba gráfica recorrió el final de la cola, buscó y añadió la última canción y verificó los 1.065 artistas de prueba. En Arch coincidieron píxel por píxel 45 de las 46 capturas del catálogo y 10 de las 40 de la ventana respecto a la referencia GTK de la fase 6. En las demás variaron hasta 164 píxeles por imagen, concentrados en el borde circular del disco y el texto de versión de Ajustes.
+
+### Qué queda para sustituir Electron
+
+| Área | Estado y verificación pendiente |
+| --- | --- |
+| Interfaz | El acceso de Electron incluye un panel animado; GTK conserva el formulario dentro de la ventana principal. Comparar ambos temas con una cuenta real y escalado fraccional. |
+| Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras sincronizadas, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
+| Catálogo | Faltan búsqueda externa, importación de Spotify y edición global con permisos, vista previa y aprobación. Verificar descargas y conflictos entre dos equipos autorizados. |
+| Actividad y social | Faltan publicación del historial y presencia propios, avatar, moderación y traspaso de Jam. Validar dos participantes y un televisor físico. |
+| Distribución | Faltan paquete nativo actualizable, verificación de firma, prueba de reversión y migración definitiva. El tamaño del ejecutable no mide el instalador con dependencias. |
 
 ## Recursos y licencias
 

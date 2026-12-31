@@ -139,6 +139,11 @@ impl FileTrack {
 }
 
 pub fn init() -> Result<(), String> {
+    static INITIALIZED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    INITIALIZED.get_or_init(initialize).clone()
+}
+
+fn initialize() -> Result<(), String> {
     gst::init().map_err(|e| e.to_string())?;
     // Optional private plugins must match the installed GStreamer version.
     let (a, b, c, _) = gst::version();
@@ -163,6 +168,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn open(path: &Path, on_event: impl Fn(Event) + 'static) -> Result<Self, String> {
+        init()?;
         let sink = gst::ElementFactory::make("pipewiresink")
             .property("client-name", "Ritmiq Native")
             .property("enable-last-sample", false)

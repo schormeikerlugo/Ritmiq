@@ -161,6 +161,8 @@ impl Shell {
         glib::spawn_future_local(async move {
             let total = paths.len();
             let imported = gio::spawn_blocking(move || {
+                // Scan plugins alongside local metadata, never on the login path.
+                let _ = audio::init();
                 paths
                     .iter()
                     .filter_map(|p| FileTrack::read(p).ok())
@@ -381,6 +383,7 @@ impl Shell {
         let duration = engine.duration();
         let position = engine.position();
         let mut changed = false;
+        let mut redraw = true;
         {
             let mut p = self.player.borrow_mut();
             if let Some(ms) = duration
@@ -396,6 +399,18 @@ impl Shell {
                 }
             }
             if let Some(ms) = position {
+                // Software compositors can repaint the entire playlist even for
+                // a one-pixel slider movement. Keep MPRIS at the audio cadence;
+                // coalesce only passive GTK updates, never a seek or pause.
+                if p.playing
+                    && self.software_renderer()
+                    && !self
+                        .footer
+                        .state_flags()
+                        .contains(gtk::StateFlags::PRELIGHT)
+                {
+                    redraw = p.queue.position_ms / 500 != ms / 500;
+                }
                 p.queue.position_ms = ms;
                 if ms > 0
                     && !self.sound.counted.replace(true)
@@ -408,7 +423,9 @@ impl Shell {
         if changed {
             self.changed(&["Metadata", "CanSeek"]);
         }
-        self.update_time();
+        if changed || redraw {
+            self.update_time();
+        }
     }
 
     pub(super) fn seek_audio(&self, target: u64) -> bool {
@@ -491,7 +508,7 @@ impl Shell {
         head.append(&text("Ecualizador", "section-title"));
         head.append(&enabled);
         content.append(&head);
-        if gst::ElementFactory::find("equalizer-nbands").is_none() {
+        if audio::init().is_err() || gst::ElementFactory::find("equalizer-nbands").is_none() {
             enabled.set_sensitive(false);
             content.append(&label(
                 "Instala gst-plugins-good para activar el ecualizador.",

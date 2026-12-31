@@ -18,6 +18,26 @@ impl Icon {
     }
 
     fn render(self, size: i32, filled: bool) -> gtk::Image {
+        // The SVG is immutable after loading; GTK resolves the foreground
+        // color for each Image. Never share GTK objects between threads.
+        thread_local! {
+            static SYMBOLS:std::cell::RefCell<std::collections::HashMap<(usize,bool),gtk::Svg>>=Default::default();
+        }
+        let svg = SYMBOLS.with(|symbols| {
+            symbols
+                .borrow_mut()
+                .entry((self as usize, filled))
+                .or_insert_with(|| self.symbol(filled))
+                .clone()
+        });
+        gtk::Image::builder()
+            .paintable(&svg)
+            .pixel_size(size)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .build()
+    }
+
+    fn symbol(self, filled: bool) -> gtk::Svg {
         // GtkSvg resolves plain currentColor to black. Use GTK's symbolic
         // paint so the exact Lucide outlines follow the parent widget.
         let mut data = self
@@ -38,11 +58,7 @@ impl Icon {
         let svg = gtk::Svg::new();
         svg.set_features(gtk::SvgFeatures::EXTENSIONS);
         svg.load_from_bytes(&glib::Bytes::from_owned(data));
-        gtk::Image::builder()
-            .paintable(&svg)
-            .pixel_size(size)
-            .accessible_role(gtk::AccessibleRole::Presentation)
-            .build()
+        svg
     }
 }
 

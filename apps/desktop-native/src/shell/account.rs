@@ -160,6 +160,9 @@ impl Shell {
         }
     }
     fn open_initial(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        if !self.catalog.borrow().library.is_empty() {
+            gio::spawn_blocking(crate::audio::init);
+        }
         self.view.replace(
             if paths.is_empty() && self.catalog.borrow().library.is_empty() {
                 View::Account
@@ -211,6 +214,7 @@ impl Shell {
             self.notify(&e);
             return;
         }
+        gio::spawn_blocking(crate::audio::init);
         if !paths.is_empty() {
             self.open_files(paths);
         }
@@ -643,6 +647,7 @@ mod tests {
         assert_eq!(c.media[600].path.as_ref(), Some(&path));
         drop(c);
         s.exercise_social_views(owner);
+        s.exercise_large_lists();
         s.switch(None).unwrap();
         assert!(s.social.profile.borrow().is_none());
         assert!(s.social.data.borrow().is_none());

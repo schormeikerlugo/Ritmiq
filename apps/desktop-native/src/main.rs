@@ -1,5 +1,5 @@
 use gtk::{gio, prelude::*};
-use ritmiq_native::{assets, audio, gallery, shell::Shell, theme};
+use ritmiq_native::{assets, gallery, shell::Shell, theme};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mode = std::env::args_os().nth(1);
@@ -13,9 +13,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip(1)
         .map(std::path::PathBuf::from)
         .collect::<Vec<_>>();
-    if !catalogue && !demo {
-        audio::init()?;
-    }
     gtk::init()?;
     let _fonts = assets::Fonts::load()?;
     theme::install()?;

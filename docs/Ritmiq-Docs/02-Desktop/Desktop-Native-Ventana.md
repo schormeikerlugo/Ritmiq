@@ -56,6 +56,8 @@ En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio di
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `virtual_rows` conserva la relación entre posición y pista con GtkListView. La cola larga conserva el orden de las canciones ya reproducidas y los controles por entrada.
+
 - 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. Se conectan Amigos, perfil, compartir, Jam, estadísticas y ajustes en el modo con cuenta.
 
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `View::Account` permite entrar, actualizar, publicar y salir. El cambio de cuenta vacía el historial, los paneles y la cola.

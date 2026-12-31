@@ -85,12 +85,13 @@
 .shell .player .blank { background: var(--color-bg-2); color: var(--color-text-3); border-radius: 8px; }
 .shell .metadata .blank { color:var(--color-text-3); }
 .shell .playing .metadata .blank { background:var(--color-accent-soft); color:var(--color-accent-hover); }
+.shell .player .vinyl { border-radius: 50%; }
+.shell.motion .player .vinyl { animation: vinyl-spin 16s linear infinite; animation-play-state:paused; }
+.shell.motion .player.playing .vinyl { animation-play-state:running; }
+@keyframes vinyl-spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
 .shell .player .metadata .secondary, .shell .time, .shell .queue-item .secondary { font-size: 12px; color: var(--color-text-3); }
 .shell .player .time { min-width:36px; }
 .shell .player button.on { color:var(--color-accent); }
-.shell .player .vinyl { border-radius: 50%; }
-.shell.motion .player.playing .vinyl { animation: vinyl-spin 16s linear infinite; }
-@keyframes vinyl-spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
 .shell .player scale { padding:0; min-height:16px; }
 .shell .player scale.seek trough { min-height: 4px; background: var(--color-bg-2); }
 .shell .player scale.seek slider { opacity: 0; }
@@ -102,6 +103,9 @@
 .shell .panel-header { padding: 12px 16px 12px 24px; border-bottom: 1px solid var(--color-border); }
 .shell .panel-title { font-size: 16px; font-weight: 600; }
 .shell .panel-body { padding:12px; }
+.shell listview.virtual, .shell listview.virtual > row { background:transparent; color:inherit; }
+.shell listview.virtual > row { padding:0; margin-bottom:4px; }
+.shell .add-results, .shell .artist-results { min-height:116px; }
 .shell .panel-body .eyebrow { color:var(--color-text-3); padding: 4px 8px; }
 .shell .queue-item { border-radius:4px; padding: 0 8px; min-height:55px; }
 .shell .queue-item:hover, .shell .lyric-line:hover { background:var(--color-bg-2); }

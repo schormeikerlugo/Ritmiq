@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `open_initial` y `enter` preparan GStreamer fuera del hilo GTK cuando se dispone de una biblioteca o de una cuenta.
+
 - 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. Session añade llamadas sociales autenticadas y conexión WebSocket. Store conserva las preferencias de escritorio.
 
 - 2026-12-31 — 2.0.0-alpha.6: biblioteca persistente, sesiones, sincronización explícita de playlists y descargas de Cortex.

@@ -47,6 +47,8 @@ Bajo Broadway y Cairo a escala 1, con movimiento reducido, coincidieron los 46 p
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `Catalog::artists` agrupa recuentos en una pasada. Se virtualizan las listas largas de artistas y del selector de pistas; la búsqueda se aplica a todo el catálogo.
+
 - 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. El menú de pista y playlist permite compartir referencias de la cuenta. Las pistas se pueden proponer en una Jam.
 
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. El modo normal persiste los cambios por perfil, usa tamaños reales y muestra 80 filas por página. Se conservan el orden y la selección del conjunto filtrado.

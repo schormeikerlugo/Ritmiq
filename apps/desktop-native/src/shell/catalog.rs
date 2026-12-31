@@ -3,7 +3,7 @@
 use super::model::{LISTS, PLAYS, TRACKS, fold};
 use crate::audio::FileTrack;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 pub const FAVORITES: usize = 0;
@@ -350,18 +350,22 @@ impl Catalog {
         let mut seen = HashSet::new();
         let query = fold(&browse.query);
         let mut output = Vec::new();
+        let mut totals: HashMap<&str, usize> = HashMap::new();
         for (i, t) in self.media.iter().enumerate() {
             if self.library.contains(&i)
-                && seen.insert(&t.artist)
-                && fold(&t.artist).contains(&query)
+                || (t.path.is_none() && !self.cloud.tracks.contains_key(&i))
             {
-                let plays = self
-                    .artist_tracks(&t.artist)
-                    .iter()
-                    .map(|&id| self.media[id].plays)
-                    .sum::<usize>();
-                output.push((i, plays));
+                *totals.entry(&t.artist).or_default() += t.plays;
             }
+            if self.library.contains(&i)
+                && seen.insert(&t.artist)
+                && (query.is_empty() || fold(&t.artist).contains(&query))
+            {
+                output.push((i, 0));
+            }
+        }
+        for (i, n) in &mut output {
+            *n = totals[self.media[*i].artist.as_str()];
         }
         match browse.sort {
             Sort::Recent => {}

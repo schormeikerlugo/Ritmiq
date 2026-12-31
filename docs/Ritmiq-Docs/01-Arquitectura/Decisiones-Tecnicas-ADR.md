@@ -487,4 +487,10 @@ El cliente nativo reutiliza la sesión de Supabase para el perfil, las amistades
 
 La actividad remota se consulta en la zona horaria del perfil. Las preferencias de apariencia y volumen pertenecen al equipo. Detalles de implementación y límites en [[Desktop-Native-Social]].
 
+## ADR-062 — Coste del reproductor y listas grandes en GTK4 (2026-12-31)
+
+Se separan dos pruebas: arranque de los ejecutables completos con perfiles vacíos y reproducción con una playlist sintética de 48 canciones. Esta última usa el renderer de Electron con su preload original en un proceso principal de prueba y la ventana GTK con el motor GStreamer. El PSS y el tiempo de CPU abarcan los descendientes de cada cliente. No se extrapolan las mediciones de Cairo y Pixman a la GPU.
+
+La ventana de acceso puede abrirse sin inicializar GStreamer. El escaneo se comparte por proceso y se adelanta en segundo plano al abrir una biblioteca o una cuenta. Las listas de más de 80 entradas en la cola, Artistas y Añadir canciones usan GtkListView con creación de filas bajo demanda. En Cairo se actualizan el progreso pasivo y el giro de la portada con el reloj de reproducción. El renderizado acelerado conserva la animación CSS. Detalles, límites y resultados en [[Desktop-Native-Rendimiento]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

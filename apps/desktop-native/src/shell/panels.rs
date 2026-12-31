@@ -1,5 +1,150 @@
 use super::*;
 
+enum QueueEntry {
+    Header(&'static str),
+    Track(usize, usize),
+    Actions(usize),
+}
+#[cfg(test)]
+use super::community::capture as frames;
+
+#[cfg(test)]
+fn find<T: IsA<gtk::Widget>>(
+    widget: &impl IsA<gtk::Widget>,
+    matches: &impl Fn(&T) -> bool,
+) -> Option<T> {
+    if let Ok(w) = widget.clone().upcast::<gtk::Widget>().downcast::<T>()
+        && matches(&w)
+    {
+        return Some(w);
+    }
+    let mut child = widget.first_child();
+    while let Some(w) = child {
+        if let Some(result) = find(&w, matches) {
+            return Some(result);
+        }
+        child = w.next_sibling();
+    }
+    None
+}
+
+#[cfg(test)]
+impl Shell {
+    pub(super) fn exercise_large_lists(self: &Rc<Self>) {
+        let win = gtk::Window::builder()
+            .decorated(false)
+            .default_width(1280)
+            .default_height(800)
+            .child(&self.root)
+            .build();
+        self.navigate(View::Home);
+        {
+            let mut p = self.player.borrow_mut();
+            p.play((0..1065).collect(), 0);
+            p.playing = false;
+        }
+        win.present();
+        frames::settle(&self.root);
+        self.toggle_panel(Panel::Queue);
+        frames::settle(&self.root);
+        let queue = find::<gtk::ListView>(&self.queue, &|_| true).unwrap();
+        assert_eq!(queue.model().unwrap().n_items(), 1067);
+        assert!(
+            find::<gtk::Button>(&queue, &|b| b.tooltip_text().as_deref()
+                == Some("Reproducir Canción 1064"))
+            .is_none()
+        );
+        queue.scroll_to(1066, gtk::ListScrollFlags::FOCUS, None);
+        frames::settle(&self.root);
+        assert!(
+            find::<gtk::Button>(&queue, &|b| b.tooltip_text().as_deref()
+                == Some("Reproducir Canción 1064"))
+            .is_some()
+        );
+        self.toggle_panel(Panel::Queue);
+        self.navigate(View::AddSongs(1));
+        frames::settle(&self.root);
+        let list = find::<gtk::ListView>(&self.main, &|v| v.has_css_class("virtual")).unwrap();
+        assert_eq!(list.model().unwrap().n_items(), 1015);
+        assert!(list.height() > 100);
+        let entry = find::<gtk::Entry>(&self.main, &|_| true).unwrap();
+        entry.set_text("Canción 1064");
+        frames::settle(&self.root);
+        find::<gtk::Button>(&self.main, &|b| {
+            b.tooltip_text().as_deref() == Some("Añadir Canción 1064")
+        })
+        .unwrap()
+        .emit_clicked();
+        assert_eq!(self.catalog.borrow().tracks(1).last(), Some(&1064));
+        for (i, t) in self.catalog.borrow_mut().media.iter_mut().enumerate() {
+            t.artist = format!("Artista {i}");
+        }
+        self.navigate(View::Library);
+        self.browser.borrow_mut().tab = Tab::Artists;
+        self.page(true);
+        frames::settle(&self.root);
+        let list = find::<gtk::ListView>(&self.main, &|v| v.has_css_class("virtual")).unwrap();
+        assert_eq!(list.model().unwrap().n_items(), 1065);
+        assert!(list.height() > 100);
+        win.set_child(gtk::Widget::NONE);
+        win.destroy();
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn queue_preserves_positions_and_duplicate_tracks() {
+    let input = [8, 1, 1, 3, 7, 5];
+    for current in 0..input.len() {
+        let entries = queue_entries(&input, current);
+        let positions = entries
+            .iter()
+            .filter_map(|row| match row {
+                QueueEntry::Track(i, t) => {
+                    assert_eq!(input[*i], *t);
+                    Some(*i)
+                }
+                QueueEntry::Actions(count) => {
+                    assert_eq!(*count, input.len() - current - 1);
+                    None
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            positions,
+            (current..input.len())
+                .chain((0..current).rev())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+fn queue_entries(tracks: &[usize], current: usize) -> Vec<QueueEntry> {
+    let mut entries = vec![
+        QueueEntry::Header("SONANDO AHORA"),
+        QueueEntry::Track(current, tracks[current]),
+        QueueEntry::Actions(tracks.len() - current - 1),
+    ];
+    entries.extend(
+        tracks
+            .iter()
+            .enumerate()
+            .skip(current + 1)
+            .map(|(i, &t)| QueueEntry::Track(i, t)),
+    );
+    if current > 0 {
+        entries.push(QueueEntry::Header("REPRODUCIDAS"));
+        entries.extend(
+            tracks[..current]
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(i, &t)| QueueEntry::Track(i, t)),
+        );
+    }
+    entries
+}
+
 impl Shell {
     pub(super) fn draw_panels(self: &Rc<Self>) {
         let layout = self.layout.get();
@@ -42,28 +187,36 @@ impl Shell {
         if p.tracks.is_empty() {
             list.append(&label("La cola está vacía", "secondary"));
         } else {
-            list.append(&label("SONANDO AHORA", "eyebrow"));
-            list.append(&self.queue_row(current, p.tracks[current], current));
-            let count = p.tracks.len() - current - 1;
-            let actions = row(4);
-            actions.append(&text(&format!("A CONTINUACIÓN ({count})"), "eyebrow"));
-            let clear = ui::button("Vaciar", None, ui::Variant::Ghost, ui::Size::Small);
-            clear.set_sensitive(count > 0);
-            self.click(&clear, |s| s.change_player(Player::clear_upcoming));
-            actions.append(&clear);
-            list.append(&actions);
-            for i in current + 1..p.tracks.len() {
-                list.append(&self.queue_row(i, p.tracks[i], current));
+            let entries = queue_entries(&p.tracks, current);
+            let render = move |s: &Rc<Self>, entry: &QueueEntry| s.queue_entry(entry, current);
+            if p.tracks.len() > 80 {
+                let rows = virtual_rows(self, entries, render);
+                rows.add_css_class("panel-body");
+                wrapper.set_child(Some(&rows));
+                self.queue.append(&wrapper);
+                return;
             }
-            if current > 0 {
-                list.append(&label("REPRODUCIDAS", "eyebrow"));
-                for i in (0..current).rev() {
-                    list.append(&self.queue_row(i, p.tracks[i], current));
-                }
+            for entry in &entries {
+                list.append(&render(self, entry));
             }
         }
         wrapper.set_child(Some(&list));
         self.queue.append(&wrapper);
+    }
+    fn queue_entry(self: &Rc<Self>, entry: &QueueEntry, current: usize) -> gtk::Widget {
+        match *entry {
+            QueueEntry::Header(title) => label(title, "eyebrow").upcast(),
+            QueueEntry::Track(i, t) => self.queue_row(i, t, current).upcast(),
+            QueueEntry::Actions(count) => {
+                let actions = row(4);
+                actions.append(&text(&format!("A CONTINUACIÓN ({count})"), "eyebrow"));
+                let clear = ui::button("Vaciar", None, ui::Variant::Ghost, ui::Size::Small);
+                clear.set_sensitive(count > 0);
+                self.click(&clear, |s| s.change_player(Player::clear_upcoming));
+                actions.append(&clear);
+                actions.upcast()
+            }
+        }
     }
 
     fn queue_row(self: &Rc<Self>, i: usize, id: usize, current: usize) -> gtk::Box {
@@ -148,7 +301,7 @@ impl Shell {
                 .css_classes(["artist-cover"])
                 .build();
             let image = gtk::Picture::builder()
-                .paintable(&self.covers[23])
+                .paintable(self.artwork(23))
                 .content_fit(gtk::ContentFit::Cover)
                 .build();
             hero.add_overlay(&image);

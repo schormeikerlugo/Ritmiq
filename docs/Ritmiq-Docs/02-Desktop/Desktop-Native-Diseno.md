@@ -46,6 +46,8 @@ Contra Electron se comparó el par de tarjetas de Inicio. El error medio absolut
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. Los iconos reutilizan el SVG por hilo y variante. Las portadas de muestra se cargan bajo demanda y el giro en Cairo utiliza una superficie a escala de pantalla.
+
 - 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. Formularios, filas de amigos y controles de Jam reutilizan los dos temas y los iconos integrados.
 
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `build.rs` incorpora solo los dos valores públicos para el cliente de Supabase. Se añaden estilos del formulario de cuenta y del progreso de descarga.

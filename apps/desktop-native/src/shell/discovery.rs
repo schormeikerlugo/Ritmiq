@@ -103,7 +103,7 @@ impl Shell {
             .css_classes(["artist-hero"])
             .build();
         let cover = gtk::Picture::builder()
-            .paintable(&self.covers[(23 + seed) % 32])
+            .paintable(self.artwork(23 + seed))
             .content_fit(gtk::ContentFit::Cover)
             .accessible_role(gtk::AccessibleRole::Presentation)
             .build();

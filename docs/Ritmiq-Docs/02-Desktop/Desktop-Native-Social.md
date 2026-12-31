@@ -58,4 +58,6 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. La verificación del perfil sintético ahora incluye la última pista de una cola grande, el selector de canciones y la lista de artistas.
+
 - 2026-12-31 — 2.0.0-alpha.7. Funciones sociales, Jam, TV, lectura de estadísticas y persistencia de ajustes.
