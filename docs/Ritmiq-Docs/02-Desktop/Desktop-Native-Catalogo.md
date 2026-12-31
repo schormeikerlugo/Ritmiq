@@ -61,6 +61,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.12: El buscador y las importaciones de Spotify priorizan las pistas de YouTube Music. Véase [[Desktop-Native-Busqueda]].
+
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. El buscador combina FTS5, metadatos de versión y referencias de duración.
 
 - 2026-12-31 — Alpha.19 a beta.1: connection.rs ofrece selección de ruta para audio y metadatos de importación, diagnóstico, control de túnel y dispositivos. Se almacenan miniaturas adaptadas y se lee la portada incrustada de archivos locales. ADR-069.

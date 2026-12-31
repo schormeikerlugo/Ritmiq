@@ -62,6 +62,8 @@ Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.12: View::MusicAlbum permite abrir canciones en orden y volver a la pestaña anterior. Véase [[Desktop-Native-Busqueda]].
+
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Se puede seleccionar una sugerencia con flechas e Intro. Al volver se recupera la pestaña de búsqueda.
 
 - 2026-12-31 — Alpha.19 a beta.1: Shell incluye el estado de conexión y un túnel opcional. Se retira el proceso del túnel al cerrar o cambiar la cuenta. ADR-069.

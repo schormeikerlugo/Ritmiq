@@ -17,6 +17,9 @@ archivos:
   - apps/desktop-native/src/shell/community.rs
   - apps/desktop-native/src/shell/connection.rs
   - apps/desktop-native/src/shell/mod.rs
+  - apps/desktop-native/src/shell/model.rs
+  - apps/desktop-native/src/shell/music.rs
+  - apps/desktop-native/src/shell/remote.rs
   - apps/desktop-native/src/shell/preview.rs
   - apps/desktop-native/src/shell/quality.rs
   - apps/desktop-native/src/shell/quick_search.rs
@@ -33,7 +36,7 @@ tags: [desktop, rust, gtk4, busqueda, audio]
 
 ## Entrada y caché
 
-`Quick` se superpone a la vista sin interrumpir el reproductor. Las flechas mueven la selección y se confirma con Intro. La preferencia de sugerencias en Ajustes es por cuenta. Tras 300 ms se consulta [[search-youtube]] con music=quick y type=videos para textos de 3 a 128 caracteres, excluyendo correos, enlaces y rutas comunes. La búsqueda completa usa type=all y music=1. Una generación descarta las respuestas antiguas. La biblioteca local continúa disponible si falla la red.
+`Quick` se superpone a la vista sin interrumpir el reproductor. Las flechas mueven la selección y se confirma con Intro. La preferencia de sugerencias en Ajustes es por cuenta. Tras 300 ms se consultan metadatos de canciones de YouTube Music para textos de 3 a 128 caracteres, excluyendo correos, enlaces y rutas comunes. La búsqueda completa combina esta consulta con [[search-youtube]] en modo music=native. La consulta de vídeos se conserva como respaldo. Una generación descarta las respuestas antiguas. La biblioteca local continúa disponible si falla la red.
 
 `Catalog::matches` crea bajo demanda un índice FTS5 en memoria con título, artista y álbum. Prefijos, términos en cualquier orden, normalización, BM25 y tolerancia de una edición en palabras de cuatro letras o más. El índice se invalida al importar o combinar una biblioteca y se excluye del JSON persistente. SQLite conserva 12 consultas recientes y hasta 32 respuestas completas por perfil con 15 minutos de vigencia. Se pueden borrar desde el desplegable.
 
@@ -53,6 +56,16 @@ El servicio enriquecido entrega candidatos de YouTube Music y metadatos de iTune
 
 Arch y Fedora: 63 pruebas ordinarias más búsqueda GTK aislada y análisis de una señal WAV sintética. En Arch: 200/200 consultas exactas de la biblioteca recordada, abierta en modo de solo lectura (1014 entradas). Mediana 0,15 ms y p95 0,44 ms con el índice preparado. Clasificar 100 candidatos contra 16 referencias tomó 6,78 ms de media. La matriz sintética acertó 200/200 escenarios (20 títulos por diez variantes). La precisión en búsquedas reales de YouTube queda pendiente de un conjunto independiente con etiquetas humanas.
 
+## Catálogo musical y discografía
+
+`music::search` procesa las secciones de canciones y su continuación. `exact_artist` compara la consulta normalizada con los intérpretes identificados. `discography` recupera las canciones populares y las secciones de álbumes y sencillos del artista. `View::MusicAlbum` abre el listado ordenado por identificador MPRE. Solo en ese listado se admiten vídeos oficiales etiquetados como OMV por el proveedor. Las respuestas gzip se limitan a 4 MiB tras descompresión. Las llamadas directas no incluyen la sesión, cookies de usuario ni archivos de audio.
+
+`Results::primary` comprueba la identidad del artista y el indicador separate de ranking.rs. Se separan recopilaciones, sesiones largas y fragmentos sin evidencia suficiente. La pestaña Otros los mantiene accesibles. A partir de 15 minutos se exige respaldo adicional; una pista extensa de catálogo puede conservarse. La caché local de búsquedas cambia de versión para evitar que resultados antiguos se confundan con los nuevos.
+
+En Arch pasaron 67 pruebas ordinarias. Se reprodujo el caso de la captura con once filas y se separaron diez. Una consulta real de metadatos de Cigarettes After Sex obtuvo dos páginas, tres álbumes con 10, 9 y 10 pistas y diez sencillos o EP. Se recuperaron tres portadas de una caché reabierta sin consultas de red. Las cifras del proveedor pueden cambiar. Fedora no estaba accesible por SSH en este recorrido.
+
 ## Notas / Changelog
+
+- 2026-12-31 — Beta.9–12: canciones de YouTube Music, separación de contenido extenso y navegación por álbumes. ADR-071.
 
 - 2026-12-31 — Beta.2 a beta.7: búsqueda rápida, FTS5, variantes, duración, reproducción temporal, reportes y análisis de audio. ADR-070.

@@ -20,6 +20,7 @@ mod lyrics;
 mod metadata;
 pub mod model;
 mod mpris;
+mod music;
 mod panels;
 mod pictures;
 mod player;

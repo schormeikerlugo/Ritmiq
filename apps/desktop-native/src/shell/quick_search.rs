@@ -323,7 +323,11 @@ impl Shell {
             }
         } else {
             let c = self.catalog.borrow();
-            let local = c.matches(&q);
+            let local: Vec<_> = c
+                .matches(&q)
+                .into_iter()
+                .filter(|id| super::ranking::local_song(&c.media[*id]))
+                .collect();
             if !local.is_empty() {
                 quick
                     .body

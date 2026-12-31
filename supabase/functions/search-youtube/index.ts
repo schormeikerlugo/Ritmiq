@@ -330,7 +330,8 @@ serve(async (req) => {
   const continuation = url.searchParams.get('continuation');
   // Flag opcional para deshabilitar known lookup (debugging / A/B testing).
   const includeKnown = url.searchParams.get('known') !== '0';
-  const music = url.searchParams.get('music') === '1' || url.searchParams.get('music') === 'quick';
+  const musicMode = url.searchParams.get('music');
+  const music = musicMode === '1' || musicMode === 'quick' || musicMode === 'native';
 
   // Petición de paginación: solo tiene sentido para un tipo concreto.
   if (continuation && type in TYPE_PARAMS) {
@@ -367,8 +368,8 @@ serve(async (req) => {
       // La UI muestra 5 en el resumen "Todo" y el resto en el tab dedicado.
       const [allRes, known, extra] = await Promise.all([
         searchAll(query, 12, music), knownP,
-        url.searchParams.get('music') === '1' && query.length <= 160
-          ? musicMetadata(query).catch(() => ({})) : {},
+        (musicMode === '1' || musicMode === 'native') && query.length <= 160
+          ? musicMetadata(query, musicMode !== 'native').catch(() => ({})) : {},
       ]);
       payload = { ...allRes, known, ...extra };
     } else if (type in TYPE_PARAMS) {

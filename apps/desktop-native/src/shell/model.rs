@@ -37,6 +37,11 @@ pub enum View {
     Search(String),
     Artist(String),
     Album(String, String),
+    MusicAlbum {
+        artist: String,
+        title: String,
+        id: String,
+    },
     Stats,
     History,
     Profile,

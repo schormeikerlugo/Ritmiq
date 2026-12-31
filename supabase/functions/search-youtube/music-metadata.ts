@@ -124,19 +124,21 @@ async function references(
   );
 }
 
-async function collect(query: string) {
-  const music = request(
-    new URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false"),
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        context: INNERTUBE_CONTEXT_MUSIC,
-        query,
-        params: "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D",
-      }),
-    },
-  ).then(extractSongs).catch(() => []);
+async function collect(query: string, includeSongs: boolean) {
+  const music = includeSongs
+    ? request(
+      new URL("https://music.youtube.com/youtubei/v1/search?prettyPrint=false"),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          context: INNERTUBE_CONTEXT_MUSIC,
+          query,
+          params: "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D",
+        }),
+      },
+    ).then(extractSongs).catch(() => [])
+    : Promise.resolve([]);
   const refs = await Promise.all([
     references("iTunes", "https://itunes.apple.com/search", {
       term: query,
@@ -162,13 +164,13 @@ async function collect(query: string) {
   return { music: await music, references: list };
 }
 
-export function musicMetadata(input: string) {
+export function musicMetadata(input: string, includeSongs = true) {
   const query = input.trim().replace(/\s+/g, " ");
-  const key = query.toLowerCase();
+  const key = `${includeSongs}:${query.toLowerCase()}`;
   const previous = cache.get(key);
   if (previous && previous.until > Date.now()) return previous.value;
   if (cache.size >= 128) cache.delete(cache.keys().next().value!);
-  const value = collect(query);
+  const value = collect(query, includeSongs);
   cache.set(key, { value, until: Date.now() + 15 * 60_000 });
   return value;
 }

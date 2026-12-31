@@ -102,7 +102,11 @@ impl Shell {
                     self.remote_results(&content, &query);
                 }
                 if !self.connected() || self.online.show_library(&query) {
-                    let results = self.catalog.borrow().matches(&query);
+                    let mut results = self.catalog.borrow().matches(&query);
+                    if self.connected() && self.has_search(&query) {
+                        let c = self.catalog.borrow();
+                        results.retain(|id| ranking::local_song(&c.media[*id]));
+                    }
                     content.append(&label(
                         &format!("Resultados en la biblioteca · {}", results.len()),
                         "secondary",
@@ -113,6 +117,7 @@ impl Shell {
             }
             View::Artist(artist) => self.artist(&content, &artist),
             View::Album(artist, album) => self.album(&content, (artist, album)),
+            View::MusicAlbum { artist, title, id } => self.music_album(&content, artist, title, id),
             View::EditList(id, tracks) => self.edit_list(&content, id, tracks),
             View::AddSongs(id) => self.add_songs(&content, id),
             View::Stats if self.connected() => self.stats_page(&content),
@@ -352,6 +357,7 @@ impl Shell {
                 line.append(&manage);
             }
             content.append(&line);
+            self.artwork_settings(content);
         }
         content.append(&heading("Ayuda", 2));
         let guide = setting_link("Guía de Ritmiq", "Conoce el reproductor en seis pasos");

@@ -131,6 +131,9 @@ impl Store {
             .db
             .execute("DELETE FROM search_cache WHERE owner=?", [owner]);
     }
+    pub fn search_bytes(&self, owner: &str) -> i64 {
+        self.db.query_row("SELECT coalesce(sum(length(cast(payload as blob))),0) FROM search_cache WHERE owner=?",[owner],|r|r.get(0)).unwrap_or_default()
+    }
     pub fn queue_play(&self, owner: Uuid, event: &serde_json::Value) -> Result<()> {
         let id = event["id"].as_str().ok_or(DB_ERROR)?;
         if event["user_id"] != owner.to_string() {

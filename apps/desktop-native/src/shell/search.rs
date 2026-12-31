@@ -25,6 +25,10 @@ impl After {
     }
 }
 
+fn cache_key(query: &str) -> String {
+    format!("songs-v2:{}", model::fold(query))
+}
+
 #[derive(Default)]
 pub(super) struct Online {
     pub tab: Cell<usize>,
@@ -54,7 +58,10 @@ impl Online {
 }
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 struct Results {
+    artist: Option<music::Artist>,
+    releases: Vec<music::Release>,
     tracks: Vec<Shared>,
     evidence: std::collections::HashMap<String, ranking::Evidence>,
     references: Vec<ranking::Reference>,
@@ -62,6 +69,57 @@ struct Results {
     channels: Vec<String>,
     lists: Vec<(String, String)>,
     preview: Option<(String, usize)>,
+}
+impl Results {
+    fn add_artist(&mut self, query: &str, artist: music::Artist, tracks: Vec<Value>) {
+        let more = parse(&serde_json::json!({"music":tracks}));
+        for t in more.tracks {
+            if let Some(old) = self.tracks.iter_mut().find(|r| r.yt_id == t.yt_id) {
+                if t.duration_seconds.is_some() {
+                    old.duration_seconds = t.duration_seconds;
+                }
+                old.artist = t.artist;
+            } else {
+                self.tracks.push(t);
+            }
+        }
+        for (id, extra) in more.evidence {
+            let e = self.evidence.entry(id).or_default();
+            e.music |= extra.music;
+            if extra.artist_id.is_some() {
+                e.artist_id = extra.artist_id;
+            }
+            if extra.cover.is_some() {
+                e.cover = extra.cover;
+            }
+            if !extra.album.is_empty() {
+                e.album = extra.album;
+            }
+        }
+        self.artist = Some(artist);
+        ranking::rank(
+            query,
+            &mut self.tracks,
+            &mut self.evidence,
+            &self.references,
+        );
+    }
+
+    fn primary(&self, t: &Shared) -> bool {
+        !self.evidence.get(&t.yt_id).is_some_and(|e| e.separate)
+            && self.artist.as_ref().is_none_or(|a| {
+                if let Some(id) = self
+                    .evidence
+                    .get(&t.yt_id)
+                    .and_then(|e| e.artist_id.as_ref())
+                {
+                    return id == &a.id;
+                }
+                t.artist
+                    .as_deref()
+                    .is_some_and(|name| search_index::clean(name) == search_index::clean(&a.name))
+            })
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -151,6 +209,7 @@ fn best_match(row: &Value, mut choices: Results) -> Option<Shared> {
                 .zip(t.duration_seconds)
                 .map_or(10, |(a, b)| a.abs_diff(b));
             if gap > 10
+                || choices.evidence[&t.yt_id].separate
                 || !ranking::compatible(row["title"].as_str()?, &choices.evidence[&t.yt_id].kind)
             {
                 return None;
@@ -223,9 +282,33 @@ fn parse(payload: &Value) -> Results {
     let mut evidence = std::collections::HashMap::<String, ranking::Evidence>::new();
     let list = |key: &str| payload[key].as_array().into_iter().flatten();
     let mut tracks = Vec::new();
-    for key in ["known", "music", "videos", "items", "tracks"] {
+    let mut releases = vec![];
+    let mut release_ids = HashSet::new();
+    for key in ["music", "known", "videos", "items", "tracks"] {
         for raw in list(key).take(200) {
             if let Some(t) = item(raw) {
+                if key == "music"
+                    && let (Some(id), Some(name), Some(artist)) = (
+                        raw["albumId"].as_str(),
+                        raw["album"].as_str(),
+                        t.artist.as_deref(),
+                    )
+                    && id.starts_with("MPRE")
+                    && !name.is_empty()
+                    && release_ids.insert(id.to_owned())
+                {
+                    releases.push(music::Release {
+                        id: id.into(),
+                        title: name.into(),
+                        artist: artist.into(),
+                        year: String::new(),
+                        single: false,
+                        cover: raw["albumCover"]
+                            .as_str()
+                            .filter(|s| music::valid_art(s))
+                            .map(str::to_owned),
+                    });
+                }
                 evidence
                     .entry(t.yt_id.clone())
                     .or_default()
@@ -233,7 +316,9 @@ fn parse(payload: &Value) -> Results {
                 if ids.insert(t.yt_id.clone()) {
                     tracks.push(t);
                 } else if let Some(old) = tracks.iter_mut().find(|v| v.yt_id == t.yt_id) {
-                    if t.duration_seconds.is_some() {
+                    if t.duration_seconds.is_some()
+                        && (old.duration_seconds.is_none() || !evidence[&t.yt_id].music)
+                    {
                         old.duration_seconds = t.duration_seconds;
                     }
                     if old.artist.is_none() {
@@ -256,17 +341,25 @@ fn parse(payload: &Value) -> Results {
         .take(8)
         .collect();
     Results {
+        releases,
+        artist: None,
         tracks,
         evidence,
         references: list("references")
             .filter_map(|v| serde_json::from_value(v.clone()).ok())
             .take(32)
             .collect(),
-        next: payload["videosContinuation"]
+        next: payload["musicContinuation"]
             .as_str()
-            .or_else(|| payload["continuation"].as_str())
             .filter(|s| !s.is_empty())
-            .map(str::to_owned),
+            .map(|s| format!("music:{s}"))
+            .or_else(|| {
+                payload["videosContinuation"]
+                    .as_str()
+                    .or_else(|| payload["continuation"].as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            }),
         channels,
         lists,
         preview: None,
@@ -274,6 +367,58 @@ fn parse(payload: &Value) -> Results {
 }
 
 impl Session {
+    fn music_query(&self, query: &str, full: bool) -> Result<Value> {
+        let native = self.realtime_url().is_ok() && query.chars().count() <= 160;
+        let edge = || {
+            self.search_metadata(&[
+                ("q", query.to_owned()),
+                ("type", if full { "all" } else { "videos" }.into()),
+                (
+                    "music",
+                    if full && native {
+                        "native"
+                    } else if full {
+                        "1"
+                    } else {
+                        "quick"
+                    }
+                    .into(),
+                ),
+            ])
+        };
+        if !native {
+            return edge();
+        }
+        let (songs, extra) = if full {
+            std::thread::scope(|scope| {
+                let task = scope.spawn(edge);
+                let songs = music::search(&self.api.http, query, None);
+                (
+                    songs,
+                    Some(
+                        task.join()
+                            .unwrap_or_else(|_| Err("Sin resultados adicionales.".into())),
+                    ),
+                )
+            })
+        } else {
+            (music::search(&self.api.http, query, None), None)
+        };
+        if let Ok(page) = songs
+            && !page.items.is_empty()
+        {
+            let mut payload = extra
+                .and_then(Result::ok)
+                .filter(Value::is_object)
+                .unwrap_or_else(|| serde_json::json!({}));
+            payload["music"] = Value::Array(page.items);
+            payload["musicContinuation"] = serde_json::json!(page.next);
+            payload["videosContinuation"] = Value::Null;
+            payload["continuation"] = Value::Null;
+            return Ok(payload);
+        }
+        extra.unwrap_or_else(edge)
+    }
     // Older Edge deployments do not yet include reference lengths. Cortex
     // already exposes metadata-only matches, without a stream or a download.
     fn reference_fallback(&self, track: &Shared) -> Vec<ranking::Reference> {
@@ -358,15 +503,7 @@ impl Session {
                 else {
                     continue;
                 };
-                let data = self.get::<Value>(
-                    "functions/v1/search-youtube",
-                    &[
-                        ("type", "videos".into()),
-                        ("max", "5".into()),
-                        ("music", "quick".into()),
-                        ("q", format!("{artist} {name} Topic")),
-                    ],
-                )?;
+                let data = self.music_query(&format!("{artist} {name}"), false)?;
                 best_match(row, parse(&data))
             } else {
                 item(row)
@@ -412,14 +549,17 @@ impl Session {
             }
             return Ok(result);
         }
-        let mut found = parse(&self.get(
-            "functions/v1/search-youtube",
-            &[
-                ("q", query.into()),
-                ("type", if full { "all" } else { "videos" }.into()),
-                ("music", if full { "1" } else { "quick" }.into()),
-            ],
-        )?);
+        let payload = self.music_query(query, full)?;
+        let mut found = parse(&payload);
+        if let Some(items) = payload["music"].as_array()
+            && let Some((id, name)) = music::exact_artist(query, items)
+        {
+            found.artist = Some(music::Artist {
+                id,
+                name,
+                ..Default::default()
+            });
+        }
         if full && !found.tracks.is_empty() {
             if found.references.is_empty() {
                 ranking::rank(query, &mut found.tracks, &mut found.evidence, &[]);
@@ -487,7 +627,17 @@ impl Shell {
                     catalog.media[id].plays,
                 )
             });
-            std::cmp::Reverse((score, local))
+            let pos = found
+                .artist
+                .as_ref()
+                .and_then(|a| a.top.iter().position(|id| *id == t.yt_id))
+                .filter(|_| {
+                    !found
+                        .evidence
+                        .get(&t.yt_id)
+                        .is_some_and(|e| e.warning || e.separate)
+                });
+            (pos.unwrap_or(usize::MAX), std::cmp::Reverse((score, local)))
         });
     }
     pub(super) fn clear_search_cache(&self) {
@@ -500,7 +650,7 @@ impl Shell {
         if self.has_search(query) || quick_search::private_input(query) {
             return;
         }
-        let key = model::fold(query);
+        let key = cache_key(query);
         let cached = self
             .cloud
             .store
@@ -536,6 +686,7 @@ impl Shell {
                 let mut groups = HashSet::new();
                 hits.tracks
                     .iter()
+                    .filter(|t| hits.primary(t))
                     .filter(|t| self.catalog.borrow().by_video(&t.yt_id).is_none())
                     .filter(|t| {
                         hits.evidence
@@ -571,7 +722,15 @@ impl Shell {
         let Some(api) = self.cloud.session.borrow().clone() else {
             return;
         };
+        let prior =
+            if full && self.online.quick_only.get() && self.online.query.borrow().as_str() == query
+            {
+                self.online.results.take().filter(Result::is_ok)
+            } else {
+                None
+            };
         self.online.reset();
+        self.online.results.replace(prior);
         self.online.quick_only.set(!full);
         let cancel = Arc::new(AtomicBool::new(false));
         self.online.cancel.replace(Some(cancel.clone()));
@@ -595,6 +754,9 @@ impl Shell {
                 && found.preview.is_none()
             {
                 s.personalize(found);
+                if full && let Some(artist) = found.artist.clone() {
+                    s.expand_artist(artist, serial);
+                }
             }
             if full
                 && let Ok(found) = &result
@@ -604,7 +766,7 @@ impl Shell {
                 && let Some(db) = s.cloud.store.borrow().as_ref()
                 && let Ok(data) = serde_json::to_string(found)
             {
-                let _ = db.save_search(&s.owner(), &model::fold(&s.online.query.borrow()), &data);
+                let _ = db.save_search(&s.owner(), &cache_key(&s.online.query.borrow()), &data);
             }
             s.online.results.replace(Some(result));
             s.online.cancel.take();
@@ -615,6 +777,259 @@ impl Shell {
             }
         });
     }
+    fn expand_artist(self: &Rc<Self>, artist: music::Artist, serial: u64) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        if api.realtime_url().is_err() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let Ok(Ok((artist, tracks))) =
+                gio::spawn_blocking(move || music::discography(&api.api.http, artist)).await
+            else {
+                return;
+            };
+            let Some(s) = weak.upgrade().filter(|s| s.online.serial.get() == serial) else {
+                return;
+            };
+            let query = s.online.query.borrow().clone();
+            {
+                let mut results = s.online.results.borrow_mut();
+                let Some(Ok(found)) = results.as_mut() else {
+                    return;
+                };
+                found.add_artist(&query, artist, tracks);
+                s.personalize(found);
+                if !quick_search::private_input(&query)
+                    && let Some(db) = s.cloud.store.borrow().as_ref()
+                    && let Ok(data) = serde_json::to_string(found)
+                {
+                    let _ = db.save_search(&s.owner(), &cache_key(&query), &data);
+                }
+            }
+            if matches!(&*s.view.borrow(),View::Search(q) if *q==query) {
+                s.page(false);
+            }
+        });
+    }
+
+    fn catalog_picture(&self, url: Option<&str>, size: i32, artist: bool) -> gtk::Image {
+        let picture = if artist { Icon::User } else { Icon::Disc3 }.image(size / 2);
+        picture.set_size_request(size, size);
+        picture.set_halign(Align::Center);
+        picture.set_valign(Align::Center);
+        picture.set_overflow(gtk::Overflow::Hidden);
+        picture.add_css_class("cover");
+        picture.add_css_class("tint-4");
+        if artist {
+            picture.add_css_class("avatar");
+        }
+        if let Some(raw) = url.filter(|s| music::valid_art(s))
+            && let Some(api) = self.cloud.session.borrow().as_ref()
+            && (!cfg!(test) || api.realtime_url().is_ok())
+        {
+            let cache = Rc::downgrade(&self.cloud.art.borrow());
+            let http = api.api.http.clone();
+            let raw = raw.to_owned();
+            picture.connect_map(move |img| {
+                if let Some(art) = cache.upgrade() {
+                    art.bind_storage(&http, &raw, img)
+                }
+            });
+            picture.connect_paintable_notify(move |img| img.set_pixel_size(size));
+        }
+        picture
+    }
+
+    fn releases(&self, found: &Results) -> Vec<music::Release> {
+        let mut albums = Vec::new();
+        let mut seen = HashSet::new();
+        for release in found
+            .artist
+            .iter()
+            .flat_map(|a| a.albums.iter())
+            .chain(&found.releases)
+        {
+            if found.artist.as_ref().is_some_and(|a| {
+                search_index::clean(&a.name) != search_index::clean(&release.artist)
+            }) {
+                continue;
+            }
+            if seen.insert(release.id.clone()) {
+                albums.push(release.clone());
+            }
+        }
+        albums
+    }
+
+    fn release_shelf(self: &Rc<Self>, page: &gtk::Box, items: &[music::Release], singles: bool) {
+        let cards = row(12);
+        cards.set_halign(Align::Start);
+        for release in items.iter().filter(|r| r.single == singles) {
+            let card = column(5);
+            card.append(&self.catalog_picture(release.cover.as_deref(), 132, false));
+            card.append(&text(&release.title, "card-title"));
+            let subtitle = if release.year.is_empty() {
+                release.artist.clone()
+            } else {
+                format!("{} · {}", release.year, release.artist)
+            };
+            card.append(&text(&subtitle, "card-artist"));
+            let button = gtk::Button::builder()
+                .child(&card)
+                .width_request(150)
+                .hexpand(false)
+                .css_classes(["music-card"])
+                .build();
+            name(&button, &format!("Ver canciones de {}", release.title));
+            self.link(
+                &button,
+                View::MusicAlbum {
+                    artist: release.artist.clone(),
+                    title: release.title.clone(),
+                    id: release.id.clone(),
+                },
+            );
+            cards.append(&button);
+        }
+        if cards.first_child().is_some() {
+            let section = column(10);
+            section.append(&label(
+                if singles {
+                    "Sencillos y EP"
+                } else {
+                    "Álbumes"
+                },
+                "shelf-title",
+            ));
+            section.append(
+                &gtk::ScrolledWindow::builder()
+                    .child(&cards)
+                    .vscrollbar_policy(PolicyType::Never)
+                    .hscrollbar_policy(PolicyType::Automatic)
+                    .height_request(211)
+                    .build(),
+            );
+            page.append(&section);
+        }
+    }
+
+    pub(super) fn music_album(
+        self: &Rc<Self>,
+        page: &gtk::Box,
+        artist: String,
+        title: String,
+        id: String,
+    ) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        page.append(&self.back_button());
+        let release = self
+            .online
+            .results
+            .borrow()
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|r| self.releases(r).into_iter().find(|a| a.id == id))
+            .unwrap_or_else(|| music::Release {
+                id: id.clone(),
+                title: title.clone(),
+                artist: artist.clone(),
+                year: String::new(),
+                single: false,
+                cover: None,
+            });
+        let hero = row(20);
+        hero.append(&self.catalog_picture(release.cover.as_deref(), 128, false));
+        let info = column(6);
+        info.set_valign(Align::Center);
+        info.append(&label(
+            if release.single {
+                "SENCILLO / EP"
+            } else {
+                "ÁLBUM"
+            },
+            "quick-heading",
+        ));
+        info.append(&text(&title, "section-title"));
+        info.append(&text(&artist, "secondary"));
+        hero.append(&info);
+        page.append(&hero);
+        let target = column(6);
+        page.append(&target);
+        let key = format!("release-v1:{id}");
+        let cached = self
+            .cloud
+            .store
+            .borrow()
+            .as_ref()
+            .and_then(|db| db.read_search(&self.owner(), &key));
+        if let Some(rows) = cached.and_then(|data| serde_json::from_str::<Vec<Value>>(&data).ok()) {
+            self.album_rows(&target, &title, rows);
+            return;
+        }
+        community::note(&target, "Consultando canciones del álbum…");
+        let slot = target.downgrade();
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || music::tracks(&api.api.http, &release)).await;
+            let Some(s) = weak.upgrade().filter(|s| s.cloud.epoch.get() == epoch) else {
+                return;
+            };
+            let Some(target) = slot.upgrade() else { return };
+            clear(&target);
+            if let Ok(Ok(rows)) = result {
+                if let Some(db) = s.cloud.store.borrow().as_ref()
+                    && let Ok(data) = serde_json::to_string(&rows)
+                {
+                    let _ = db.save_search(&s.owner(), &key, &data);
+                }
+                s.album_rows(&target, &title, rows);
+            } else {
+                community::note(
+                    &target,
+                    "No se pudo consultar el álbum. Revisa la conexión.",
+                );
+                let retry = community::button("Reintentar", Icon::RefreshCw);
+                s.click(&retry, |s| s.page(false));
+                target.append(&retry);
+            }
+        });
+    }
+    fn album_rows(self: &Rc<Self>, target: &gtk::Box, title: &str, rows: Vec<Value>) {
+        let mut found = parse(&serde_json::json!({"music":rows}));
+        let order = found.tracks.clone();
+        ranking::rank(title, &mut found.tracks, &mut found.evidence, &[]);
+        let selected = order
+            .into_iter()
+            .filter(|t| found.primary(t))
+            .collect::<Vec<_>>();
+        if selected.is_empty() {
+            community::note(target, "Sin pistas individuales disponibles.");
+            return;
+        }
+        let header = row(12);
+        header.append(&text(&format!("{} pistas", selected.len()), "secondary"));
+        let save = community::button("Guardar como playlist", Icon::Plus);
+        let tracks = selected.clone();
+        let title = title.to_owned();
+        self.click(&save, move |s| {
+            s.confirm_import(None, tracks.clone(), Some(title.clone()), false)
+        });
+        header.append(&save);
+        target.append(&header);
+        for (i, t) in selected.iter().enumerate() {
+            let line = row(6);
+            line.append(&label(&(i + 1).to_string(), "time"));
+            line.append(&self.search_row(t, found.evidence.get(&t.yt_id), false));
+            target.append(&line);
+        }
+    }
+
     pub(super) fn remote_results(self: &Rc<Self>, page: &gtk::Box, query: &str) {
         let importing = playlist_link(query).is_some();
         let launch = community::button(
@@ -702,9 +1117,16 @@ impl Shell {
     fn results_page(self: &Rc<Self>, page: &gtk::Box, query: &str, found: &Results) {
         let tab = self.online.tab.get();
         let tabs = row(6);
-        for (i, title) in ["Todo", "Canciones", "Artistas", "Álbumes", "Playlists"]
-            .iter()
-            .enumerate()
+        for (i, title) in [
+            "Todo",
+            "Canciones",
+            "Artistas",
+            "Álbumes",
+            "Playlists",
+            "Otros",
+        ]
+        .iter()
+        .enumerate()
         {
             let b = ui::button(
                 title,
@@ -736,10 +1158,30 @@ impl Shell {
                 .build(),
         );
         let local = self.catalog.borrow().matches(query);
+        let releases = self.releases(found);
+        if matches!(tab, 0 | 2)
+            && let Some(artist) = &found.artist
+        {
+            let header = row(16);
+            header.add_css_class("search-artist");
+            header.append(&self.catalog_picture(artist.portrait.as_deref(), 72, true));
+            let info = column(4);
+            info.set_valign(Align::Center);
+            info.append(&label("ARTISTA", "quick-heading"));
+            info.append(&text(&artist.name, "section-title"));
+            header.append(&info);
+            let albums = community::button("Discografía", Icon::Disc3);
+            self.click(&albums, |s| {
+                s.online.tab.set(3);
+                s.page(true);
+            });
+            header.append(&albums);
+            page.append(&header);
+        }
         if tab <= 1 {
             let mut families = Vec::<Vec<&Shared>>::new();
             let mut seen = std::collections::HashMap::<String, usize>::new();
-            for track in &found.tracks {
+            for track in found.tracks.iter().filter(|t| found.primary(t)) {
                 let key = found
                     .evidence
                     .get(&track.yt_id)
@@ -753,7 +1195,14 @@ impl Shell {
                 families[i].push(track);
             }
             if families.is_empty() {
-                community::note(page, "Sin coincidencias en línea.");
+                community::note(
+                    page,
+                    if found.tracks.is_empty() {
+                        "Sin coincidencias en línea."
+                    } else {
+                        "No hay canciones individuales verificables. Las sesiones y recopilaciones están en Otros."
+                    },
+                );
             }
             let list = column(5);
             for (i, group) in families
@@ -766,14 +1215,16 @@ impl Shell {
                 let evidence = found.evidence.get(&track.yt_id);
                 if best {
                     list.append(&label(
-                        if evidence.is_some_and(|e| e.score >= 48 && !e.warning) {
+                        if found.artist.is_some() {
+                            "CANCIONES POPULARES"
+                        } else if evidence.is_some_and(|e| e.score >= 48 && !e.warning) {
                             "MEJOR COINCIDENCIA"
                         } else {
                             "RESULTADOS EN LÍNEA"
                         },
                         "quick-heading",
                     ));
-                } else if i == 1 && tab == 0 {
+                } else if i == 1 && tab == 0 && found.artist.is_none() {
                     list.append(&label("Canciones", "shelf-title"));
                 }
                 list.append(&self.search_row(track, evidence, best));
@@ -817,12 +1268,49 @@ impl Shell {
                 page.append(&more);
             }
         }
-        if matches!(tab, 0 | 2 | 3) {
+        if tab == 5 {
+            let other = column(5);
+            other.append(&label(
+                "Sesiones, recopilaciones y otras coincidencias",
+                "shelf-title",
+            ));
+            let mut count = 0;
+            for track in found.tracks.iter().filter(|t| !found.primary(t)) {
+                other.append(&self.search_row(track, found.evidence.get(&track.yt_id), false));
+                count += 1;
+            }
+            let c = self.catalog.borrow();
+            for &id in &local {
+                if !ranking::local_song(&c.media[id]) {
+                    let b = gtk::Button::builder()
+                        .child(&self.track(id, 42))
+                        .css_classes(["search-result"])
+                        .build();
+                    self.click(&b, move |s| s.play(vec![id], 0));
+                    other.append(&b);
+                    count += 1;
+                }
+            }
+            if count == 0 {
+                community::note(&other, "No hay otras coincidencias.");
+            }
+            page.append(&other);
+        }
+        if tab == 3 || (tab == 0 && found.artist.is_some()) {
+            self.release_shelf(page, &releases, false);
+            self.release_shelf(page, &releases, true);
+        }
+        if matches!(tab, 0 | 2 | 3) && !(tab == 0 && found.artist.is_some()) {
             let album = tab == 3;
             let mut entries = Vec::new();
             let mut seen = HashSet::new();
             let mut add = |name: &str, sub: &str, view: Option<View>| {
-                if name.is_empty()
+                if (album
+                    && releases.iter().any(|r| {
+                        model::fold(&r.title) == model::fold(name)
+                            && model::fold(&r.artist) == model::fold(sub)
+                    }))
+                    || name.is_empty()
                     || name == "Sin álbum"
                     || !seen.insert((model::fold(name), model::fold(sub)))
                 {
@@ -850,7 +1338,7 @@ impl Shell {
                     add(artist, "", None);
                 }
             }
-            for t in &found.tracks {
+            for t in found.tracks.iter().filter(|t| found.primary(t)) {
                 let artist = t.artist.as_deref().unwrap_or_default();
                 if album {
                     if let Some(d) = found.evidence.get(&t.yt_id) {
@@ -860,7 +1348,7 @@ impl Shell {
                     add(artist, "", None);
                 }
             }
-            if !entries.is_empty() || tab != 0 {
+            if !entries.is_empty() || (tab != 0 && !(album && !releases.is_empty())) {
                 let box_ = column(4);
                 box_.append(&label(
                     if album { "Álbumes" } else { "Artistas" },
@@ -943,7 +1431,14 @@ impl Shell {
         let local = self.catalog.borrow().by_video(&track.yt_id);
         let button = gtk::Button::new();
         let main = row(12);
-        main.append(&self.search_picture(track, if best { 76 } else { 42 }));
+        let size = if best { 76 } else { 42 };
+        if local.is_none()
+            && let Some(url) = details.and_then(|d| d.cover.as_deref())
+        {
+            main.append(&self.catalog_picture(Some(url), size, false));
+        } else {
+            main.append(&self.search_picture(track, size));
+        }
         let info = column(3);
         info.set_valign(Align::Center);
         let title = text(
@@ -1028,6 +1523,12 @@ impl Shell {
         self.page(false);
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
+                if let Some(token) = next.strip_prefix("music:") {
+                    let page = music::search(&api.api.http, &q, Some(token))?;
+                    return Ok(
+                        serde_json::json!({"music":page.items,"musicContinuation":page.next}),
+                    );
+                }
                 api.get::<Value>(
                     "functions/v1/search-youtube",
                     &[
@@ -1064,6 +1565,7 @@ impl Shell {
                         &mut found.evidence,
                         &found.references,
                     );
+                    s.personalize(found);
                 }
             } else {
                 s.notify("No se pudieron cargar más canciones.");
@@ -1135,11 +1637,11 @@ mod tests {
         store
             .save_search(
                 &owner.to_string(),
-                &model::fold(query),
+                &cache_key(query),
                 &serde_json::to_string(&sample).unwrap(),
             )
             .unwrap();
-        assert!(store.read_search("local", &model::fold(query)).is_none());
+        assert!(store.read_search("local", &cache_key(query)).is_none());
         drop(db);
         s.restore_search(query);
         s.show_quick();
@@ -1151,7 +1653,7 @@ mod tests {
         s.submit_search(query.to_owned());
         capture::settle(&s.root);
         assert!(!s.quick.visible());
-        for (i, key) in ["all", "songs", "artists", "albums", "lists"]
+        for (i, key) in ["all", "songs", "artists", "albums", "lists", "other"]
             .into_iter()
             .enumerate()
         {
@@ -1179,8 +1681,75 @@ mod tests {
                 capture::snapshot(&s.root, out.join("versions.png")).unwrap();
             }
         }
+        let album = music::Release {
+            id: "MPREdemo12345".into(),
+            title: "Costa fría".into(),
+            artist: query.into(),
+            year: "2024".into(),
+            single: false,
+            cover: None,
+        };
+        let single = music::Release {
+            id: "MPREdemo12346".into(),
+            title: "Destino".into(),
+            single: true,
+            ..album.clone()
+        };
+        sample.artist = Some(music::Artist {
+            id: "UC0123456789".into(),
+            name: query.into(),
+            albums: vec![
+                album.clone(),
+                music::Release {
+                    title: "Marea".into(),
+                    year: "2022".into(),
+                    id: "MPREdemo12347".into(),
+                    ..album.clone()
+                },
+                music::Release {
+                    title: "Punto de partida".into(),
+                    year: "2020".into(),
+                    id: "MPREdemo12348".into(),
+                    ..album.clone()
+                },
+                single,
+            ],
+            ..Default::default()
+        });
+        s.online.results.replace(Some(Ok(sample)));
+        s.online.tab.set(0);
+        s.page(true);
+        capture::settle(&s.root);
+        capture::snapshot(&s.root, out.join("artist-hits.png")).unwrap();
+        s.online.tab.set(3);
+        s.page(true);
+        capture::settle(&s.root);
+        capture::snapshot(&s.root, out.join("discography.png")).unwrap();
+        let playlist = json!([{"id":"demo0000001","uploader":query,"musicTrack":true,"title":"Horizonte","duration":188},
+            {"id":"demo0000003","title":"Destino","uploader":query,"musicTrack":true,"duration":242}]);
+        s.cloud
+            .store
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .save_search(
+                &s.owner(),
+                "release-v1:MPREdemo12345",
+                &playlist.to_string(),
+            )
+            .unwrap();
+        s.navigate(View::MusicAlbum {
+            artist: query.into(),
+            title: album.title,
+            id: album.id,
+        });
+        capture::settle(&s.root);
+        capture::settle(&s.root);
+        capture::snapshot(&s.root, out.join("album-tracks.png")).unwrap();
+        s.back();
+        assert_eq!(s.online.tab.get(), 3);
         s.reflow(940, 720, false);
-        for i in 0..5 {
+        for i in 0..6 {
             s.online.tab.set(i);
             s.page(true);
             assert!(
@@ -1195,6 +1764,47 @@ mod tests {
         s.clear_search_cache();
         assert!(!s.has_search(query));
         w.destroy();
+    }
+    #[test]
+    #[ignore = "YouTube Music catalogue, no session and no audio requests"]
+    fn live_artist_ranking() {
+        let http = remote::client().unwrap();
+        let query = "Cigarettes After Sex";
+        let page = music::search(&http, query, None).unwrap();
+        let (id, name) = music::exact_artist(query, &page.items).unwrap();
+        let mut results = parse(&serde_json::json!({"music":page.items,"videos":[
+            {"id":"demo0000001","title":"Cry (Full Album)","uploader":query,"duration":2421},
+            {"id":"demo0000002","title":"Cigarettes After Sex late night playlist","uploader":query,"duration":3350}]}));
+        let (artist, tracks) = music::discography(
+            &http,
+            music::Artist {
+                id,
+                name,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        results.add_artist(query, artist, tracks);
+        let primary = results
+            .tracks
+            .iter()
+            .filter(|t| results.primary(t))
+            .collect::<Vec<_>>();
+        assert!(primary.len() >= 10);
+        assert!(
+            primary
+                .iter()
+                .all(|t| t.duration_seconds.is_some_and(|s| s < 900))
+        );
+        assert!(primary.iter().all(|t| t.artist.as_deref() == Some(query)));
+        for title in ["Apocalypse", "Cry", "K.", "Sunsetz"] {
+            assert!(primary.iter().any(|t| t.title == title), "{title}");
+        }
+        println!(
+            "{} pistas del grupo; {} resultados separados",
+            primary.len(),
+            results.tracks.len() - primary.len()
+        );
     }
     #[test]
     fn public_playlists_and_candidates() {

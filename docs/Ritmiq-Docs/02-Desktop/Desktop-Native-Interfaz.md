@@ -21,6 +21,7 @@ archivos:
   - apps/desktop-native/examples/shell.rs
   - apps/desktop-native/src/shell/account.rs
   - apps/desktop-native/src/shell/art.rs
+  - apps/desktop-native/src/shell/art/cache.rs
   - apps/desktop-native/src/shell/collection.rs
   - apps/desktop-native/src/shell/community.rs
   - apps/desktop-native/src/shell/discovery.rs
@@ -68,7 +69,7 @@ Las playlists con la misma prioridad usan la fecha de creación ascendente y el 
 
 ## Imágenes y movimiento
 
-La caché de imágenes limita las descargas a tres tareas simultáneas. Acepta imágenes de Cortex, las rutas de avatars y playlist-covers en el origen HTTPS configurado y las portadas HTTPS de Apple, Deezer, Spotify y Last.fm. Para pistas se admite también la miniatura de i.ytimg.com generada a partir del identificador validado. No sigue redirecciones ni adjunta la sesión a esas solicitudes. Los datos se limitan a 2 MiB por imagen y se decodifican a un máximo de 300 px en segundo plano. La caché contiene hasta 80 texturas por ventana. Las miniaturas de playlist se conservan en la base de comparación de [[Desktop-Native-Sincronizacion]].
+La caché de imágenes limita las descargas a tres tareas simultáneas. Acepta imágenes de Cortex, las rutas de avatars y playlist-covers en el origen HTTPS configurado y las portadas HTTPS de Apple, Deezer, Spotify y Last.fm. Para pistas se admite también la miniatura de i.ytimg.com generada a partir del identificador validado. No sigue redirecciones ni adjunta la sesión a esas solicitudes. Los datos se limitan a 2 MiB por imagen y se decodifican a un máximo de 640 px en segundo plano. Se conservan hasta 80 texturas por ventana. Las miniaturas de playlist se conservan en la base de comparación de [[Desktop-Native-Sincronizacion]].
 
 `Artwork::resolve` agrupa hasta 100 solicitudes y deduplica identificadores antes de consultar `Session::track_art`. La comprobación de salud de Cortex se conserva un minuto. `Request::sources` prioriza la portada personalizada, luego la LAN, las coincidencias de catálogo y la miniatura del vídeo. En pistas editadas se omite la LAN y se exige que el título y el artista coincidan para usar la portada del índice. Las imágenes se recortan al centro. Se priorizan avatares y se permite reintentar un fallo tras un minuto al volver a mostrar la vista.
 
@@ -98,7 +99,15 @@ Los brillos naranja y morado de Inicio permanecen visibles. Para evitar repintad
 
 En Arch se verificaron las tres propiedades de opacidad tras reabrir el ejecutable y se comprobaron las superficies uniformes de la barra y el fondo. El recorrido con movimiento reducido completó 40 escenas y 12 cambios de disposición. Solo cambiaron cuatro capturas de Ajustes, en el número de versión.
 
+## Imágenes persistentes en Beta.12
+
+`art/cache.rs` guarda una base artwork.sqlite3 por perfil bajo XDG_CACHE_HOME/ritmiq-native/artwork. Se consulta antes de pedir la identificación de una pista, la disponibilidad de Cortex o una nueva imagen. Las referencias enlazan con los datos codificados por contenido. El formato preferido es WebP, con PNG de respaldo. Se generan tamaños de 96, 320 y 640 px según la vista. Las claves de canciones incluyen la portada personalizada y la corrección de título y artista. Las imágenes incrustadas se invalidan por tamaño y modificación del archivo.
+
+Las portadas habituales se revalidan tras 30 días y las miniaturas de vídeo tras un día. Al renovar se puede seguir mostrando la versión anterior. La optimización conserva las referencias fijadas de descargas y descarta las imágenes de menor uso cuando se supera el objetivo de espacio. En Ajustes se puede preparar la biblioteca descargada en lotes de 20 y borrar la caché de forma explícita. Los archivos de audio se mantienen fuera de esta base.
+
 ## Notas / Changelog
+
+- 2026-12-31 — Beta.8–12: almacenamiento en disco, preparación sin conexión, tamaños adaptados y controles de caché. ADR-071.
 
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Desplegable con historial, cinco pestañas y alternativas agrupadas por grabación.
 

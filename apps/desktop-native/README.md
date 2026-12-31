@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-beta.7
+# Ritmiq Native · 2.0.0-beta.12
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,16 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Canciones y carátulas · Beta.8 a Beta.12
+
+[Búsqueda de artista](samples/search-artist.png) · [Discografía](samples/search-discography.png) · [Pistas del álbum](samples/search-album-tracks.png)
+
+- **Canciones:** la búsqueda rápida, la consulta completa, la paginación y la resolución de títulos de Spotify priorizan los metadatos de canciones de YouTube Music. La consulta se realiza desde el cliente, sin enviar credenciales de Ritmiq a YouTube. Se conserva `search-youtube` para el catálogo de Ritmiq, referencias, canales, playlists y resultados alternativos. Si el catálogo musical tarda demasiado o cambia de formato, siguen disponibles la biblioteca y el servicio de respaldo.
+- **Discografía:** cuando la consulta coincide con el nombre de un artista, se consulta su ficha y sus canciones populares. Se pueden abrir los álbumes, sencillos y EP disponibles, ver sus pistas en orden y guardar la selección como playlist previa confirmación. El catálogo puede etiquetar una pista del álbum como vídeo oficial.
+- **Otros:** aquí se separan los álbumes en un único vídeo, recopilaciones, sesiones largas, fragmentos sin verificar y resultados que pertenecen a otros artistas en búsquedas de nombre exacto. Los temas largos se conservan cuando tienen respaldo de catálogo o una duración verificada. Un enlace directo sigue abriendo el elemento solicitado.
+- **Carátulas:** las imágenes se guardan al mostrarlas. Cada perfil tiene una base SQLite en `$XDG_CACHE_HOME/ritmiq-native/artwork/<perfil>/artwork.sqlite3`. No se necesita una nueva descarga para volver a abrir una imagen vigente. Se usan copias de 96, 320 y 640 px según la vista, con WebP cuando está disponible y PNG como respaldo. Las imágenes idénticas se deduplican por contenido.
+- **Ajustes → Almacenamiento:** consulta tamaños, prepara las portadas de tus descargas sin tener que abrir cada canción, optimiza el espacio o vacía la caché del perfil. Optimizar protege las carátulas de descargas. Limpiar requiere confirmación y conserva música y playlists. La caché general tiene un objetivo de 256 MiB, además de las carátulas protegidas. La primera consulta de cada imagen requiere conexión si no está incrustada.
 
 ### Buscador musical · Beta.2 a Beta.7
 
@@ -21,7 +31,7 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 - **Detalles de la versión** permite proponer una grabación o reportar un problema. **Ajustes → Revisión de audio** muestra las propuestas a administración. Ningún reporte pendiente cambia automáticamente el orden compartido.
 - **… → Analizar duración y pausas** procesa a petición un archivo local en segundo plano, sin modificarlo ni enviar muestras. Estima silencios, pausas, posibles patrones de voz al inicio y ruido al final. No identifica con certeza voces o aplausos. Corta el análisis al alcanzar una hora de señal o 30 segundos de procesamiento y reutiliza los resultados si el archivo sigue igual.
 
-**Servicios:** las señales originales de publicación y las consultas opcionales a YouTube Music, iTunes, Deezer y MusicBrainz necesitan la versión actualizada de `supabase/functions/search-youtube`. Las peticiones anteriores sin `music` conservan su respuesta. Si no llegan referencias de duración se consulta `/art/candidates` de Cortex para el primer candidato. El catálogo de reportes requiere `20261231000000_search_quality.sql`. La compilación local no despliega servicios.
+**Servicios:** desde Beta.12 la consulta directa de YouTube Music funciona independientemente del despliegue de Supabase. Las señales originales de publicación y las referencias de iTunes, Deezer y MusicBrainz en `music=native` necesitan la versión actualizada de `supabase/functions/search-youtube`. Las peticiones anteriores sin `music` conservan su respuesta. Si no llegan referencias de duración se consulta `/art/candidates` de Cortex para el primer candidato. El catálogo de reportes requiere `20261231000000_search_quality.sql`. La compilación local no despliega servicios.
 
 ### Novedades de alpha.19 a beta.1
 
@@ -29,7 +39,7 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 - **Jam y TV:** el anfitrión puede pasar el control o expulsar invitados. Antes de reconectar se comprueba la pertenencia a la sala. El mando permite saltos de diez segundos si se conoce la duración.
 - **Ajustes → Conexión:** elige Más rápido, Cortex 24/7, Mi PC o Solo HTTPS. Más rápido compara la respuesta de salud del servicio en el equipo y en la LAN; la resolución se conserva 45 segundos. Mi PC requiere un servidor de Ritmiq ya activo en el puerto 3939. La aplicación GTK no inicia un segundo servidor de música. Diagnóstico muestra la ruta de audio y la disponibilidad de `souphttpsrc`. Dispositivos gestiona las solicitudes y revocaciones de la cuenta en Cortex mediante HTTPS.
 - **Acceso remoto:** el túnel administrado es opcional. Requiere `cloudflared` con `--token-file`, un servidor local en 3939 y el archivo privado `$XDG_CONFIG_HOME/ritmiq-native/cloudflared.token` (por defecto `~/.config/ritmiq-native/cloudflared.token`, permisos 600). Verifica las rutas de publicación en Cloudflare antes de confirmar. Solo se detiene el proceso creado por esta ventana. El botón indica si el proceso está activo; la disponibilidad externa depende de Cloudflare.
-- **Reproducción:** en los últimos 15 segundos se puede resolver por anticipado la URL de la siguiente pista de la cola, sin descargar el audio ni reclamar derechos. Ante una interrupción del flujo se intenta recuperar la posición usando una copia temporal. Las portadas pequeñas usan texturas de hasta 112 px. Limpiar caché elimina las referencias en memoria de imágenes y recomendaciones, conservando las descargas.
+- **Reproducción:** en los últimos 15 segundos se puede resolver por anticipado la URL de la siguiente pista de la cola, sin descargar el audio ni reclamar derechos. Ante una interrupción del flujo se intenta recuperar la posición usando una copia temporal.
 
 ### Novedades de alpha.14 a alpha.18
 
@@ -173,6 +183,11 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 
 ```sh
 cargo test --locked
+G_DEBUG=fatal-warnings cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' offline_restart -- --ignored --nocapture
+# Opcionales: metadatos y carátulas públicos, sin sesión ni reproducción de audio.
+cargo test --locked --lib live_catalogue -- --ignored --nocapture
+cargo test --locked --lib live_artist_ranking -- --ignored --nocapture
+cargo test --locked --lib live_album_cache -- --ignored --nocapture
 cargo test --locked --lib edition_regression_matrix -- --nocapture
 cargo test --locked --lib measure_local_wave -- --ignored
 G_DEBUG=fatal-warnings RITMIQ_SEARCH_CAPTURES=captures/music-search cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_search -- --ignored

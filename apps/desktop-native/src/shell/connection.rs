@@ -155,14 +155,6 @@ impl Shell {
             );
         });
         buttons.append(&check);
-        let clear = community::button("Limpiar caché", Icon::Trash2);
-        self.click(&clear, |s| {
-            s.cloud.art.borrow().clear();
-            s.suggestions.reset();
-            s.clear_search_cache();
-            s.notify("Caché de imágenes y recomendaciones vaciada.");
-        });
-        buttons.append(&clear);
         page.append(&buttons);
         let active = self.tunnel.borrow().is_some();
         let tunnel = community::button(
@@ -208,6 +200,57 @@ impl Shell {
             });
         });
         page.append(&tunnel);
+    }
+    pub(super) fn artwork_settings(self: &Rc<Self>, page: &gtk::Box) {
+        let summary = label("Calculando espacio…", "secondary");
+        summary.set_wrap(true);
+        summary.set_max_width_chars(58);
+        page.append(&summary);
+        self.manage_cache(&summary, false, false);
+        let buttons = row(8);
+        let optimize = community::button("Optimizar almacenamiento", Icon::RefreshCw);
+        let status = summary.clone();
+        self.click(&optimize, move |s| s.manage_cache(&status, false, true));
+        buttons.append(&optimize);
+        let clear = community::button("Limpiar caché", Icon::Trash2);
+        self.click(&clear,move|s|{
+            let weak=Rc::downgrade(s);let status=summary.clone();let epoch=s.cloud.epoch.get();
+            ui::confirm(&s.root,"Limpiar caché","Se eliminarán imágenes guardadas, incluidas las portadas sin conexión, y resultados en caché de este perfil. Se conservarán la música y las playlists.","Limpiar",move||{
+                if let Some(s)=weak.upgrade().filter(|s|s.cloud.epoch.get()==epoch){
+                    s.suggestions.reset();s.clear_search_cache();
+                    s.manage_cache(&status,true,false);
+                }
+            });
+        });
+        buttons.append(&clear);
+        page.append(&buttons);
+        if self.connected() {
+            let prepare = community::button("Guardar portadas de mis descargas", Icon::Download);
+            prepare.set_halign(Align::Start);
+            self.click(&prepare, |s| s.warm_art());
+            page.append(&prepare);
+        }
+    }
+
+    fn manage_cache(self: &Rc<Self>, label: &gtk::Label, clear: bool, optimize: bool) {
+        let art = self.cloud.art.borrow().clone();
+        let status = label.downgrade();
+        let search = self
+            .cloud
+            .store
+            .borrow()
+            .as_ref()
+            .map_or(0, |db| db.search_bytes(&self.owner()));
+        glib::spawn_future_local(async move {
+            let info = art.storage(clear, optimize).await;
+            if let Some(status) = status.upgrade() {
+                status.set_label(&format!(
+                    "{} · Búsquedas: {:.1} MiB",
+                    info.as_deref().unwrap_or("Caché de imágenes no disponible"),
+                    search as f64 / 1048576.
+                ));
+            }
+        });
     }
     fn paired_devices(self: &Rc<Self>) {
         self.social_task(|api|api.devices(None),|s,data|{

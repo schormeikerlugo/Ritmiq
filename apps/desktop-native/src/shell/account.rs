@@ -72,12 +72,21 @@ impl Shell {
         let image = if self.demo {
             Some(self.cover(21, size))
         } else {
-            self.social
-                .profile
-                .borrow()
-                .as_ref()
-                .and_then(|p| p.avatar_url.as_deref())
-                .and_then(|url| self.stored_picture(url, "avatars", size))
+            let key = format!("avatar-picture:{}", self.owner());
+            let url = if let Some(person) = self.social.profile.borrow().as_ref() {
+                let value = person
+                    .avatar_url
+                    .as_deref()
+                    .and_then(|raw| art::public_picture(env!("VITE_SUPABASE_URL"), raw, "avatars"))
+                    .unwrap_or_default();
+                if self.option_value(&key).as_deref() != Some(&value) {
+                    self.save_option(&key, &value);
+                }
+                Some(value)
+            } else {
+                self.option_value(&key)
+            };
+            url.and_then(|url| self.stored_picture(&url, "avatars", size))
         };
         if let Some(img) = image {
             img.add_css_class("avatar");
@@ -299,7 +308,9 @@ impl Shell {
         {
             self.root.remove_overlay(&toast);
         }
-        self.cloud.art.take();
+        self.cloud
+            .art
+            .replace(Rc::new(art::Artwork::profile(&owner)));
         self.cloud.session.replace(session);
         if let Some(api) = self.cloud.session.borrow().as_ref() {
             api.route.set(
@@ -485,6 +496,7 @@ impl Shell {
                 };
                 s.catalog.replace(c);
                 s.checkpoint(None)?;
+                s.pin_art();
                 s.retry_receipts();
                 s.flush_plays();
                 Ok(message)

@@ -535,4 +535,10 @@ El canal nativo utiliza manifiestos firmados con destino propio, directorios de 
 
 El cliente GTK usa FTS5 por perfil, distingue sugerencias de consultas completas y clasifica en Rust las señales de versión antes de agrupar grabaciones. El servicio de búsqueda añade metadatos opcionales con music=quick o music=1. La duración de una publicación y la referencia de la grabación se conservan por separado. Los reportes requieren aprobación para modificar el orden compartido. El análisis se limita a archivos locales elegidos y no publica muestras. Véanse [[Desktop-Native-Busqueda]], [[audio_versions]] y [[search-youtube]].
 
+## ADR-071 — Catálogo de canciones y caché de imágenes en GTK (2026-12-31)
+
+Desktop consulta metadatos de YouTube Music directamente, sin credenciales de Ritmiq. Conserva los resultados de la biblioteca y utiliza el servicio compartido para otros tipos, referencias y respaldo. La separación de sesiones y recopilaciones se aplica después de clasificar y también en la paginación. Los álbumes se abren por su identificador de catálogo. Véase [[Desktop-Native-Busqueda]].
+
+El cliente consulta primero las texturas en memoria y después una base SQLite de imágenes por perfil. La identidad de la canción y el contenido de la imagen se almacenan por separado. Se deduplican portadas, se protegen las descargas durante la optimización y la limpieza explícita solo afecta a la caché. Véase [[Desktop-Native-Interfaz]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

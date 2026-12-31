@@ -101,7 +101,7 @@ fn decode<T: DeserializeOwned>(response: Response) -> Result<T> {
             response.status().as_u16()
         ));
     }
-    serde_json::from_reader(response.take(16 * 1024 * 1024))
+    serde_json::from_reader(std::io::BufReader::new(response.take(16 * 1024 * 1024)))
         .map_err(|_| "Respuesta no válida de Supabase.".into())
 }
 
@@ -501,6 +501,14 @@ impl Session {
     }
 
     // Keep an unavailable index from blocking artwork that is already on LAN.
+    pub(super) fn search_metadata(&self, params: &[(&str, String)]) -> Result<Value> {
+        let request = self
+            .api
+            .request(Method::GET, "functions/v1/search-youtube")
+            .query(params)
+            .timeout(Duration::from_secs(4));
+        decode(self.send(request)?)
+    }
     pub(super) fn track_art<T: DeserializeOwned>(&self, filter: &str) -> Result<T> {
         let req = self.api.request(Method::GET, "rest/v1/track_art")
             .query(&[

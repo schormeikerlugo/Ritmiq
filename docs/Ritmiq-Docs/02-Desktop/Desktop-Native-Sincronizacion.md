@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.12: La caché de imágenes se aísla por cuenta y las carátulas de descargas se protegen al optimizar. Véase [[Desktop-Native-Busqueda]].
+
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. SQLite guarda respuestas y consultas recientes por perfil. Los reportes globales necesitan moderación.
 
 - 2026-12-31 — Alpha.19 a beta.1: Session::devices utiliza el endpoint HTTPS de Cortex por propietario. El perfil se conserva en las actualizaciones de [[Desktop-Native-Distribucion]]. ADR-069.

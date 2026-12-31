@@ -115,7 +115,11 @@ Tras `extractItems`, antes de devolver, cada video pasa por [[clean-track-meta]]
 
 Con music=quick se conservan rawTitle, rawUploader y la insignia verified de vídeo para clasificar la publicación antes de limpiar los nombres. Con music=1 y type=all se añaden music y references. El módulo music-metadata.ts consulta metadatos de YouTube Music, iTunes y Deezer, con MusicBrainz como respaldo. El límite es de 160 caracteres para el enriquecimiento y se reutilizan las respuestas durante 15 minutos. El cliente recibe datos de catálogo y duraciones en segundos. La consulta habitual sin el parámetro conserva su estructura. Véase [[Desktop-Native-Busqueda]].
 
+Con music=native y type=all se conservan las señales de versión y las referencias de duración. El cliente GTK ya consulta YouTube Music, así que este modo omite esa segunda solicitud en el servidor y utiliza una clave de caché distinta. Las consultas de los demás clientes conservan sus modos anteriores.
+
 ## Notas / Changelog
+
+- 2026-12-31 — Beta.12: modo opcional native para consultas completas de Desktop.
 
 - 2026-12-31 — Enriquecimiento opcional y pruebas sin red de formato de canciones y fuentes de referencia.
 - 2026-07-17: `type=all` 5→12 por tipo; paginación real vía continuation tokens (`continuation`/`videosContinuation`); `max` tope 40. Ver [[Cache-y-Rendimiento]] y [[SearchView]].

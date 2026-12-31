@@ -126,6 +126,12 @@ fn base(s: &str) -> String {
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Evidence {
+    #[serde(default)]
+    pub artist_id: Option<String>,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub separate: bool,
     pub raw: String,
     pub channel: String,
     pub album: String,
@@ -141,8 +147,107 @@ pub(super) struct Evidence {
     pub kind: String,
     pub group: String,
 }
+// A weak candidate must not fill an empty song shelf just because it repeats the artist.
+fn compilation(raw: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "full album",
+        "album completo",
+        "full ep",
+        "full discography",
+        "discografia completa",
+        "playlist",
+        "play list",
+        "recopilacion",
+        "compilation",
+        "greatest hits",
+        "best songs",
+        "best of",
+        "top hits",
+        "dj set",
+        "full concert",
+        "concierto completo",
+        "full show",
+        "non stop",
+        "nonstop",
+        "megamix",
+        "mega mix",
+        "continuous mix",
+        "mix music",
+        "songs mix",
+        "on repeat",
+        "loop",
+        "hour mix",
+        "hours mix",
+        "1 hour",
+        "10 hours",
+        "una hora",
+        "1 hora",
+        "24 7",
+        "teaser",
+        "preview",
+        "shorts",
+        "fragmento",
+    ];
+    MARKERS.iter().any(|marker| contains(raw, marker))
+        || raw
+            .split_whitespace()
+            .zip(raw.split_whitespace().skip(1))
+            .any(|(a, b)| a.parse::<u32>().is_ok() && matches!(b, "horas" | "hours" | "hrs"))
+}
+fn separate(raw: &str, duration: Option<u64>, e: &Evidence) -> bool {
+    let seconds = duration.unwrap_or_default();
+    let confirmed = e.approved
+        || e.reference
+            .is_some_and(|s| seconds > 0 && s.abs_diff(seconds) <= 5);
+    if compilation(raw)
+        && !(confirmed && e.music)
+        && !(e.music
+            && (30..480).contains(&seconds)
+            && !e.album.is_empty()
+            && !contains(raw, "full album")
+            && !contains(raw, "playlist"))
+    {
+        return true;
+    }
+    let topic = e.channel.to_lowercase().ends_with(" - topic");
+    match seconds {
+        0 => !(e.music || e.approved || topic),
+        1..=29 => !(confirmed || e.music || topic),
+        30..=479 => false,
+        480..=899 => {
+            !confirmed
+                && !e.music
+                && !topic
+                && (contains(raw, "mix")
+                    || contains(raw, "session")
+                    || e.reference.is_some_and(|s| seconds.abs_diff(s) > 60))
+        }
+        900..=1499 => !(confirmed || e.music || topic && !e.album.is_empty()),
+        _ => {
+            !(confirmed
+                || e.music
+                    && !e.album.is_empty()
+                    && !contains(raw, "mix")
+                    && !contains(raw, "session")
+                    && e.reference.is_none())
+        }
+    }
+}
+pub(super) fn local_song(m: &super::catalog::Media) -> bool {
+    !compilation(&clean(&m.title))
+        && (m.seconds < 900 || (!m.album.is_empty() && m.album != "Sin álbum"))
+}
 impl Evidence {
     pub fn merge(&mut self, v: &Value, known: bool) {
+        if let Some(id) = v["artistId"].as_str().filter(|s| s.starts_with("UC")) {
+            self.artist_id = Some(id.to_owned());
+        }
+        if let Some(url) = v["albumCover"]
+            .as_str()
+            .filter(|s| super::music::valid_art(s))
+        {
+            self.cover = Some(url.to_owned());
+        }
         let text = |key: &str| v[key].as_str().unwrap_or_default().trim().to_owned();
         if !text("rawTitle").is_empty() {
             self.raw = text("rawTitle");
@@ -336,6 +441,23 @@ pub(super) fn rank(
             .filter(|n| *n > 0)
             .zip(e.reference)
             .map(|(a, b)| a.abs_diff(b));
+        e.separate = separate(&raw, t.duration_seconds, e);
+        if e.separate {
+            score -= 150;
+        }
+        if e.music && variant.is_none() {
+            score += 10;
+        }
+        if artist == query {
+            score += 28;
+        }
+        if !e.music
+            && !e.approved
+            && delta.is_none()
+            && t.duration_seconds.is_some_and(|n| n >= 480)
+        {
+            score -= 12;
+        }
         score += match delta {
             Some(0..=2) => 25,
             Some(3..=5) => 19,
@@ -381,6 +503,55 @@ pub(super) fn rank(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn screenshot_keeps_one_song_and_ten_long_results_separate() {
+        let cases = [
+            ("Apocalypse", 291),
+            ("late night playlist", 3350),
+            ("Late Night Drive Songs", 1593),
+            ("Feeling Good Mix 6", 3391),
+            ("Deep Feelings Mix 2025", 7971),
+            ("3 Hours Mix Music", 13103),
+            ("Billie Eilish Cigarettes After Sex", 5549),
+            ("Private session live Paris", 3944),
+            ("Cigarettes After Sex (Full Album)", 2802),
+            ("Cry (Full Album)", 2421),
+            ("X's (Full Album)", 2266),
+        ];
+        let mut tracks: Vec<_> = cases
+            .iter()
+            .enumerate()
+            .map(|(i, (title, n))| Shared {
+                yt_id: format!("demo{i:07}"),
+                title: format!("Cigarettes After Sex — {title}"),
+                artist: Some("Canal".into()),
+                duration_seconds: Some(*n),
+            })
+            .collect();
+        let mut evidence = HashMap::new();
+        rank("Cigarettes After Sex", &mut tracks, &mut evidence, &[]);
+        let primary = tracks
+            .iter()
+            .filter(|t| !evidence[&t.yt_id].separate)
+            .collect::<Vec<_>>();
+        assert_eq!(primary.len(), 1);
+        assert!(primary[0].title.contains("Apocalypse"));
+    }
+    #[test]
+    fn duration_rules_preserve_long_album_tracks_and_short_interludes() {
+        let mut e = Evidence::default();
+        for n in [12, 900, 1500, 2000] {
+            assert!(separate("song", Some(n), &e));
+        }
+        assert!(!separate("original mix", Some(283), &e));
+        assert!(separate("greatest hits", Some(370), &e));
+        e.music = true;
+        assert!(!separate("intro", Some(15), &e));
+        assert!(separate("dj set", Some(3850), &e));
+        e.reference = Some(2204);
+        assert!(!separate("suite", Some(2205), &e));
+        assert!(separate("suite", Some(3811), &e));
+    }
     #[test]
     fn edition_regression_matrix() {
         let songs = [

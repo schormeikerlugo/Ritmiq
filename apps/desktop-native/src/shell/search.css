@@ -19,3 +19,6 @@
 .shell .search-result .time { font:12px var(--font-mono); color:var(--color-text-2); }
 .shell .reference-time { color:var(--color-accent-hover); font-size:12px; }
 .shell .versions { margin:2px 0 12px 12px; font-size:13px; color:var(--color-text-2); }
+.shell .search-artist { background:linear-gradient(115deg,var(--color-accent-soft),var(--color-bg-1));padding:16px;border-radius:14px; }
+.shell .search-artist .quick-heading { margin:0; }
+.shell .search-artist button { border-radius:999px; }
