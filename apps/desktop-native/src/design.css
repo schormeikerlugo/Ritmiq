@@ -1,0 +1,171 @@
+.ritmiq {
+  font-family: var(--font-sans);
+  /* Explicit optical size avoids different Pango defaults on GTK 4.22 and 4.24. */
+  font-variation-settings: "opsz" 14;
+  font-size: var(--fs-md);
+  color: var(--color-text-1);
+  background-color: var(--color-bg-0);
+}
+.ritmiq.light { --muted-on-surface: #696973; }
+.ritmiq:not(.light) { --muted-on-surface: #9898a5; }
+.ritmiq button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  transition: none;
+}
+.ritmiq.motion button {
+  transition: background-color var(--duration-sm) var(--ease-standard),
+              color var(--duration-sm) var(--ease-standard),
+              box-shadow var(--duration-sm) var(--ease-standard),
+              transform var(--duration-sm) var(--ease-standard);
+}
+.ritmiq button:focus-visible, .ritmiq switch:focus-visible, .ritmiq scale:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.ritmiq button:disabled { opacity: 0.6; }
+.ritmiq .title {
+  font-size: var(--fs-3xl);
+  font-variation-settings: "opsz" 32;
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.03em;
+}
+.ritmiq .section-title {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.02em;
+}
+.ritmiq .secondary { color: var(--color-text-2); font-size: var(--fs-sm); }
+.ritmiq .mono { font-family: var(--font-mono); color: var(--color-text-2); font-size: var(--fs-xs); }
+.ritmiq button.action {
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  font-weight: var(--fw-semibold);
+}
+.ritmiq button.sm { min-height: 30px; padding: 0 12px; font-size: var(--fs-xs); }
+.ritmiq button.md { min-height: 38px; padding: 0 16px; font-size: var(--fs-sm); }
+.ritmiq button.lg { min-height: 46px; padding: 0 20px; font-size: var(--fs-md); }
+.ritmiq button.primary {
+  background: var(--color-accent);
+  color: white;
+  box-shadow: 0 4px 14px -4px var(--color-accent-shadow);
+}
+.ritmiq button.primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  box-shadow: 0 6px 20px -4px var(--color-accent-glow);
+}
+.ritmiq button.danger { background: var(--color-danger); color: white; }
+.ritmiq button.danger:hover:not(:disabled) { background: #ff7280; }
+.ritmiq button.subtle { background: var(--color-bg-2); border-color: var(--color-border); }
+.ritmiq button.subtle:hover:not(:disabled) { background: var(--color-bg-3); border-color: var(--color-text-3); }
+.ritmiq button.ghost, .ritmiq button.icon-button { color: var(--color-text-2); }
+.ritmiq button.icon-button { min-width: 36px; min-height: 36px; border-radius: var(--radius-pill); }
+.ritmiq button.ghost:hover, .ritmiq button.icon-button:hover { background: var(--color-bg-2); color: var(--color-text-1); }
+.ritmiq button.favorite:checked { color: var(--color-accent); }
+.ritmiq.motion button.action:active { transform: translateY(1px); }
+.ritmiq.motion button.icon-button:active { transform: scale(0.94); }
+.ritmiq .segments {
+  background: var(--color-bg-2);
+  border-radius: var(--radius-md);
+  padding: 3px;
+}
+.ritmiq .segments button {
+  padding: 0 12px;
+  min-height: 30px;
+  border-radius: 6px;
+  color: var(--color-text-2);
+  font-size: 13px;
+  font-weight: var(--fw-semibold);
+}
+.ritmiq .segments button:hover { color: var(--color-text-1); }
+.ritmiq .segments button:checked { background: var(--color-accent); color: white; }
+.ritmiq entry.search {
+  min-height: 38px;
+  padding: 0 16px;
+  color: var(--color-text-1);
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-sm);
+  outline: none;
+  box-shadow: none;
+}
+.ritmiq entry.search:focus-within { border-color: var(--color-accent); background: var(--color-bg-3); }
+.ritmiq entry.search image { color: var(--color-text-2); margin-right: 8px; }
+.ritmiq entry.search placeholder { color: var(--muted-on-surface); }
+.ritmiq switch {
+  min-width: 36px;
+  min-height: 18px;
+  background: var(--color-bg-3);
+  border: 1px solid var(--color-border);
+  padding: 2px;
+  border-radius: var(--radius-pill);
+}
+.ritmiq switch image { opacity: 0; }
+.ritmiq switch slider {
+  min-width: 18px;
+  min-height: 18px;
+  margin: 0;
+  border: none;
+  background: white;
+  border-radius: 50%;
+}
+.ritmiq switch:checked, .ritmiq scale highlight, .ritmiq scale slider {
+  background: var(--color-accent);
+  border-color: transparent;
+}
+.ritmiq scale trough { min-height: 6px; border: 0; background: var(--color-bg-3); }
+.ritmiq scale slider { min-width: 14px; min-height: 14px; margin: -4px; box-shadow: none; }
+.ritmiq:not(.motion) * { transition: none; animation: none; }
+.ritmiq .toolbar {
+  background: var(--color-bg-1);
+  border-bottom: 1px solid var(--color-border);
+  padding: 14px 32px;
+}
+.ritmiq .content, .ritmiq.dialog { padding: var(--space-6); }
+.ritmiq.dialog { border: 1px solid var(--color-border); }
+.ritmiq .panel, .ritmiq .track-list {
+  background: var(--color-bg-1);
+  border-radius: var(--radius-lg);
+}
+.ritmiq .panel { padding: var(--space-4); }
+.ritmiq .track-list { padding: var(--space-2); }
+.ritmiq .track { padding: 8px 12px; border-radius: var(--radius-md); }
+.ritmiq .track:hover, .ritmiq .track:focus-within { background: var(--color-bg-2); }
+.ritmiq .track-title { font-weight: var(--fw-medium); }
+.ritmiq .track > image { border-radius: 6px; }
+.ritmiq button.tile {
+  background: var(--color-bg-1);
+  border-radius: var(--radius-md);
+  padding: 16px 8px;
+  min-width: 108px;
+}
+.ritmiq button.tile:hover { background: var(--color-bg-2); color: var(--color-accent-hover); }
+.ritmiq .swatch {
+  min-height: 60px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+.ritmiq .swatch.bg-0 { background: var(--color-bg-0); }
+.ritmiq .swatch.bg-1 { background: var(--color-bg-1); }
+.ritmiq .swatch.bg-2 { background: var(--color-bg-2); }
+.ritmiq .swatch.bg-3 { background: var(--color-bg-3); }
+.ritmiq .swatch.accent { background: var(--color-accent); }
+.ritmiq .swatch.success { background: var(--color-success); }
+.ritmiq .swatch.warning { background: var(--color-warning); }
+.ritmiq .swatch.danger { background: var(--color-danger); }
+.ritmiq .type-xs { font-size: var(--fs-xs); }
+.ritmiq .type-sm { font-size: var(--fs-sm); }
+.ritmiq .type-md { font-size: var(--fs-md); }
+.ritmiq .type-lg { font-size: var(--fs-lg); font-weight: var(--fw-medium); }
+.ritmiq .type-xl { font-size: var(--fs-xl); font-weight: var(--fw-semibold); }
+.ritmiq .type-2xl { font-size: var(--fs-2xl); font-weight: var(--fw-bold); }
+.ritmiq .type-3xl { font-size: var(--fs-3xl); font-weight: var(--fw-bold); }

@@ -1,0 +1,18 @@
+[package]
+name = "ritmiq-native"
+version = "2.0.0-alpha.2"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
+pango = { version = "0.22", features = ["v1_56"] }
+rustix = { version = "1", features = ["fs"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "thin"

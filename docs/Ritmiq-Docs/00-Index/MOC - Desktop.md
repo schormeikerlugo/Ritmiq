@@ -7,9 +7,10 @@ ultima-revision: 2026-12-30
 tags: [moc, desktop]
 ---
 
-# MOC — Desktop (Electron)
+# MOC — Desktop
 
-Ruta en repo: `apps/desktop/`
+- Producción: `apps/desktop/` (Electron 1.13.0).
+- [[Desktop-Native-Diseno]] — `apps/desktop-native/` (Rust + GTK4, galería de componentes de la fase 2).
 
 ## Procesos
 

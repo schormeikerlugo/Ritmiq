@@ -1,0 +1,32 @@
+"""Run GTK tests on a private Broadway display without binding an HTTP port."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def main(argv):
+    with tempfile.TemporaryDirectory(prefix="ritmiq-gtk-") as tmp:
+        env = dict(os.environ, XDG_RUNTIME_DIR=tmp, HOME=tmp, XDG_CONFIG_HOME=tmp,
+                   XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp, GDK_BACKEND="broadway",
+                   BROADWAY_DISPLAY=":7", GTK_A11Y="none", GSK_RENDERER="cairo",
+                   GSETTINGS_BACKEND="memory", GDK_SCALE="1", GDK_DPI_SCALE="1")
+        for key in ["DISPLAY", "WAYLAND_DISPLAY", "GTK_THEME", "DBUS_SESSION_BUS_ADDRESS"]:
+            env.pop(key, None)
+        socket = Path(tmp) / "web.socket"
+        with subprocess.Popen(["gtk4-broadwayd", "--unixsocket", socket, ":7"], env=env) as display:
+            try:
+                deadline = time.monotonic() + 5
+                while not socket.exists():
+                    if display.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError("Falló la creación de la pantalla GTK aislada")
+                    time.sleep(0.01)
+                return subprocess.run(argv, env=env, timeout=90).returncode
+            finally:
+                display.terminate()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

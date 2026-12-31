@@ -1,0 +1,103 @@
+/* Inicio: estadísticas y racha */
+.ritmiq button.metric {
+  padding: 16px;
+  min-height: 61px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.06);
+}
+.ritmiq button.metric.fulfilled {
+  border-color: rgba(249,115,22,0.22);
+  background: linear-gradient(135deg, rgba(249,115,22,0.06), rgba(255,255,255,0.03));
+}
+/* Match Chromium's sRGB rounding on the dark home surface. */
+.ritmiq:not(.light) button.metric.month { background-color: #131315; }
+.ritmiq:not(.light) button.metric.fulfilled {
+  background-image: linear-gradient(135deg, #180f0c, #111112);
+}
+.ritmiq:not(.light) button.metric.month:hover { background-color: #1b1b1d; }
+.ritmiq button.metric:hover { background-color: rgba(255,255,255,0.07); }
+.ritmiq.motion button.metric:active { transform: scale(0.985); }
+.ritmiq .metric-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.63px;
+  min-height: 16px;
+  color: var(--color-text-2);
+}
+.ritmiq .metric-value { font-size: 22px; font-weight: 700; min-height: 26px; margin-top: 1px; }
+.ritmiq .unit { font-size: 13px; font-weight: 500; color: var(--color-text-2); }
+.ritmiq .metric-detail { font-size: 11px; color: var(--color-text-3); min-height: 17px; }
+.ritmiq .badge { border-radius: 50%; margin-top: 1px; }
+.ritmiq .month .badge {
+  background: linear-gradient(135deg, rgba(90,62,255,0.25), rgba(124,92,255,0.15));
+  color: #c4b5fd;
+}
+.ritmiq .fulfilled .badge {
+  color: #fb923c;
+  background: linear-gradient(135deg, rgba(249,115,22,0.42), rgba(239,68,68,0.28));
+  box-shadow: 0 4px 18px rgba(249,115,22,0.18);
+}
+.ritmiq .inactive .badge { background: var(--color-bg-2); color: var(--color-text-3); }
+.ritmiq .fulfilled .glyph { -gtk-icon-shadow: 0 0 4px rgba(255,160,60,0.55); }
+.ritmiq .halo {
+  min-width: 60px;
+  min-height: 60px;
+  margin: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(140,110,255,0.4) 0%, rgba(80,200,130,0.18) 45%, transparent 75%);
+  filter: blur(4px);
+}
+.ritmiq .particle { opacity: 0; }
+.ritmiq .month .particle { font: bold 12px serif; text-shadow: 0 0 4px rgba(140,110,255,0.6); }
+.ritmiq .fulfilled .particle {
+  min-width: 3px;
+  min-height: 5px;
+  font-size: 1px;
+  border-radius: 50%;
+  background: #ffc75c;
+  box-shadow: 0 0 6px #ffaa33;
+}
+.ritmiq.motion .month .halo { animation: hours-halo 2800ms ease-in-out infinite; }
+.ritmiq.motion .month .glyph { animation: hours-pulse 2400ms ease-in-out infinite; }
+.ritmiq.motion .fulfilled .core { animation: flame-breathe 3600ms ease-in-out infinite; }
+.ritmiq.motion .fulfilled .glyph { animation: flame-bright 1400ms ease-in-out infinite; }
+.ritmiq.motion .month .particle { animation: note-float 2700ms ease-out infinite; }
+.ritmiq.motion .month .p0 { --x: -14px; --y: -18px; }
+.ritmiq.motion .month .p1 { --x: 14px; --y: -12px; animation-delay: 900ms; }
+.ritmiq.motion .month .p2 { --x: -8px; --y: -22px; animation-delay: 1800ms; }
+.ritmiq.motion .fulfilled .particle { animation: warm-spark 2000ms ease-out infinite; }
+.ritmiq.motion .fulfilled .p0 { --x: -6px; }
+.ritmiq.motion .fulfilled .p1 { --x: 5px; animation-delay: 500ms; }
+.ritmiq.motion .fulfilled .p2 { --x: -2px; animation-delay: 1000ms; }
+.ritmiq.motion .fulfilled .p3 { --x: 6px; animation-delay: 1500ms; }
+@keyframes hours-halo {
+  0%, 100% { opacity: 0.55; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+@keyframes hours-pulse {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.08) rotate(-3deg); }
+  65% { transform: scale(1.05) rotate(3deg); }
+}
+@keyframes flame-bright {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  35% { transform: scale(1.07) rotate(-1.5deg); -gtk-icon-shadow: 0 0 6px rgba(255,160,60,0.7); }
+  65% { transform: scale(1.05) rotate(1deg); }
+}
+@keyframes flame-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
+}
+@keyframes note-float {
+  0% { opacity: 0; transform: translate(0,4px) scale(0.6) rotate(0deg); }
+  20% { opacity: 1; }
+  60% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(var(--x),var(--y)) scale(1.1) rotate(-12deg); }
+}
+@keyframes warm-spark {
+  0% { opacity: 0; transform: translate(0,6px) scale(0.5); }
+  18% { opacity: 1; }
+  85% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate(var(--x),-24px) scale(0.2); }
+}

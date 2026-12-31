@@ -451,4 +451,10 @@ El futuro cliente de Linux se desarrollará en paralelo en Rust con GTK4. Electr
 
 Cada vista nativa se contrastará con el mismo estado, tamaño, escala y tema. Se revisarán por separado texto, controles, interacción y movimiento. Los problemas de navegación y recorte observados en Electron quedan identificados para evitar reproducirlos en GTK4. El consumo se medirá en una fase posterior con las dos aplicaciones completas. Véase [[Desktop-Referencia-Visual]].
 
+## ADR-056 — Sistema de diseño nativo en Linux (2026-12-30)
+
+Ritmiq Native mantiene su propio proyecto Cargo y un ejecutable de demostración en `apps/desktop-native/`. Se fija GTK ≥4.22 por GtkSvg, los colores simbólicos y la preferencia de movimiento reducido. Pango ≥1.56 permite registrar Inter y JetBrains Mono en el proceso. Se fija el eje óptico de Inter para evitar cambios de ancho entre las distribuciones. El binario integra las fuentes, las licencias y el arte de la marca. Las variables de estilo se obtienen durante la compilación a partir del CSS de referencia, sin un entorno web en ejecución.
+
+El catálogo aislado permite comprobar tema, foco, movimiento y geometría antes de integrar la ventana principal. La fase 3 reutilizará los controles con el catálogo como banco de pruebas. Véanse [[Desktop-Native-Diseno]] y [[Desktop-Referencia-Visual]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.
