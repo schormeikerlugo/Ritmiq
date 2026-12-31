@@ -1,0 +1,21 @@
+.shell .suggestions {
+  padding:8px; border-radius:14px; background:var(--color-surface);
+  border:1px solid var(--color-border); box-shadow:0 12px 30px rgba(0,0,0,.32);
+}
+.shell .suggestions button, .shell .search-result {
+  padding:6px 10px; border-radius:8px; min-height:32px;
+}
+.shell .suggestions button:hover, .shell .suggestions button.cursor,
+.shell .search-result:hover { background:var(--color-bg-2); }
+.shell .suggestions button.cursor { box-shadow:inset 3px 0 var(--color-accent); }
+.shell .quick-heading { margin:8px 10px 4px; font-size:11px; font-weight:700; letter-spacing:1px; color:var(--color-text-3); }
+.shell .suggestions .go-search { color:var(--color-accent-hover); font-weight:600; }
+.shell.motion .suggestions { animation:menu-in 130ms var(--ease-emphasized); }
+.shell .suggestions .track-title, .shell .search-result .track-title { font-size:14px; font-weight:600; }
+.shell .suggestions .secondary { font-size:12px; }
+.shell button.search-tab { border-radius:999px; padding:0 12px; }
+.shell .search-result.search-best { background:var(--color-bg-1); border-radius:14px; padding:16px; }
+.shell .search-result.search-best:hover { background:var(--color-bg-2); }
+.shell .search-result .time { font:12px var(--font-mono); color:var(--color-text-2); }
+.shell .reference-time { color:var(--color-accent-hover); font-size:12px; }
+.shell .versions { margin:2px 0 12px 12px; font-size:13px; color:var(--color-text-2); }

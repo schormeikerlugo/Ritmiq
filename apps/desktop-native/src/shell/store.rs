@@ -91,6 +91,10 @@ impl Store {
             owner TEXT PRIMARY KEY, version INTEGER NOT NULL, snapshot TEXT NOT NULL CHECK(json_valid(snapshot))
           );
           CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS search_cache(
+            owner TEXT NOT NULL,query TEXT NOT NULL,payload TEXT NOT NULL,
+            saved INTEGER NOT NULL DEFAULT(unixepoch()),PRIMARY KEY(owner,query)
+          );
           CREATE TABLE IF NOT EXISTS pending_plays(
             owner TEXT NOT NULL,id TEXT NOT NULL,event TEXT NOT NULL CHECK(json_valid(event)),
             PRIMARY KEY(owner,id)
@@ -105,6 +109,28 @@ impl Store {
         })
     }
 
+    pub fn read_search(&self, owner: &str, q: &str) -> Option<String> {
+        self.db.query_row("SELECT payload FROM search_cache WHERE owner=? AND query=? AND saved BETWEEN unixepoch()-900 AND unixepoch()",params![owner,q],|r|r.get(0)).ok()
+    }
+    pub fn save_search(&self, owner: &str, q: &str, data: &str) -> Result<()> {
+        if data.len() > 512 * 1024 {
+            return Ok(());
+        }
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO search_cache(owner,query,payload) VALUES(?,?,?)",
+                params![owner, q, data],
+            )
+            .map_err(|_| DB_ERROR)?;
+        self.db.execute("DELETE FROM search_cache WHERE owner=?1 AND (saved<unixepoch()-900 OR rowid NOT IN
+            (SELECT rowid FROM search_cache WHERE owner=?1 ORDER BY saved DESC,rowid DESC LIMIT 32))",[owner]).map_err(|_|DB_ERROR)?;
+        Ok(())
+    }
+    pub fn clear_search(&self, owner: &str) {
+        let _ = self
+            .db
+            .execute("DELETE FROM search_cache WHERE owner=?", [owner]);
+    }
     pub fn queue_play(&self, owner: Uuid, event: &serde_json::Value) -> Result<()> {
         let id = event["id"].as_str().ok_or(DB_ERROR)?;
         if event["user_id"] != owner.to_string() {

@@ -289,6 +289,7 @@ impl Shell {
         self.reporting.reset();
         self.tunnel.take();
         self.online.reset();
+        self.quick.clear();
         self.suggestions.reset();
         self.social.reset();
         self.cloud.access.reset();

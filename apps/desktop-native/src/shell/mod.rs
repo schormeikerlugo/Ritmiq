@@ -2,6 +2,7 @@
 mod access;
 mod account;
 mod art;
+mod audio_check;
 mod catalog;
 mod collection;
 mod community;
@@ -22,10 +23,15 @@ mod mpris;
 mod panels;
 mod pictures;
 mod player;
+mod preview;
+mod quality;
+mod quick_search;
+mod ranking;
 mod recommendations;
 mod remote;
 mod reporting;
 mod search;
+mod search_index;
 mod social;
 mod stats;
 mod store;
@@ -86,6 +92,7 @@ pub struct Shell {
     player: RefCell<Player>,
     reporting: reporting::Reporting,
     online: search::Online,
+    quick: quick_search::Quick,
     tunnel: RefCell<Option<connection::Tunnel>>,
     suggestions: recommendations::Suggestions,
     transport: RefCell<Option<player::Transport>>,
@@ -197,6 +204,7 @@ impl Shell {
         bar.add_css_class("topbar");
         let search = gtk::Entry::builder()
             .placeholder_text("Busca canciones, artistas o álbumes…")
+            .max_length(1024)
             .css_classes(["search"])
             .width_chars(1)
             .build();
@@ -234,6 +242,7 @@ impl Shell {
         let footer = row(0);
         footer.add_css_class("player");
         frame.append(&footer);
+        let quick = quick_search::Quick::new(&root);
         let modal = gtk::Overlay::builder()
             .visible(false)
             .css_classes(["veil"])
@@ -299,6 +308,7 @@ impl Shell {
             player: RefCell::default(),
             reporting: Default::default(),
             online: Default::default(),
+            quick,
             tunnel: Default::default(),
             suggestions: Default::default(),
             clock: RefCell::default(),
@@ -326,6 +336,7 @@ impl Shell {
         });
         backdrop.add_controller(outside);
         shell.events(&sizing, &hint);
+        shell.quick_events();
         let weak = Rc::downgrade(&shell);
         let motion = Cell::new(shell.root.has_css_class("motion"));
         shell.root.connect_css_classes_notify(move |root| {
@@ -555,7 +566,19 @@ impl Shell {
             let Some(s) = weak.upgrade() else { return };
             let query = entry.text().trim().to_owned();
             hint.set_visible(query.is_empty());
+            entry.set_icon_from_paintable(
+                gtk::EntryIconPosition::Secondary,
+                if query.is_empty() {
+                    None
+                } else {
+                    Icon::X.image(16).paintable()
+                }
+                .as_ref(),
+            );
             if s.updating.get() {
+                return;
+            }
+            if !s.demo && s.edit_search(&query) {
                 return;
             }
             let searching = matches!(*s.view.borrow(), View::Search(_));
@@ -571,15 +594,20 @@ impl Shell {
                 s.navigate(View::Search(query));
             }
         });
+        self.search.connect_icon_release(|entry, position| {
+            if position == gtk::EntryIconPosition::Secondary {
+                entry.set_text("");
+                entry.grab_focus();
+            }
+        });
+        self.search
+            .set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, Some("Limpiar búsqueda"));
         let weak = Rc::downgrade(self);
         self.search.connect_activate(move |entry| {
             if let Some(s) = weak.upgrade()
                 && !entry.text().trim().is_empty()
             {
-                s.navigate(View::Search(entry.text().trim().to_owned()));
-                if s.connected() {
-                    s.search_online(entry.text().trim().to_owned());
-                }
+                s.submit_search(entry.text().trim().to_owned());
                 if let Some(root) = entry.root() {
                     root.set_focus(gtk::Widget::NONE);
                 }
@@ -606,6 +634,9 @@ impl Shell {
     fn shortcut(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> bool {
         use gdk::Key;
         let focus = self.root.root().and_then(|r| r.focus());
+        if self.quick_key(key) {
+            return true;
+        }
         if self.modal.is_visible() {
             if key == Key::Escape
                 || (key == Key::Left && state.contains(gdk::ModifierType::ALT_MASK))
@@ -697,7 +728,12 @@ impl Shell {
         }
         let old = self.view.replace(view);
         let mut history = self.history.borrow_mut();
-        history.push((old, self.browser.take()));
+        let mut previous = self.browser.take();
+        if matches!(old, View::Search(_)) {
+            previous.search_scroll = self.main.vadjustment().value();
+            previous.search_tab = self.online.tab.get();
+        }
+        history.push((old, previous));
         if history.len() > 64 {
             history.remove(0);
         }
@@ -710,6 +746,21 @@ impl Shell {
             self.save_option("welcome-v1", "done");
         }
         let (view, browse) = self.history.borrow_mut().pop().unwrap_or_default();
+        if let View::Search(q) = &view {
+            self.restore_search(q);
+            self.online.tab.set(browse.search_tab);
+            let top = browse.search_scroll;
+            let weak = Rc::downgrade(self);
+            let query = q.clone();
+            self.main.add_tick_callback(move |_, _| {
+                if let Some(s) = weak.upgrade()
+                    && matches!(&*s.view.borrow(),View::Search(text) if text==&query)
+                {
+                    s.main.vadjustment().set_value(top);
+                }
+                glib::ControlFlow::Break
+            });
+        }
         self.browser.replace(browse);
         self.view.replace(view);
         self.transition_page();
@@ -763,6 +814,7 @@ impl Shell {
     }
 
     fn show_page(self: &Rc<Self>) {
+        self.dismiss_search();
         self.finish_transition();
         self.access_layout();
         let stale = matches!(*self.view.borrow(),View::Playlist(id)|View::EditList(Some(id),_)|View::AddSongs(id) if !self.catalog.borrow().lists.contains_key(&id));
@@ -773,6 +825,7 @@ impl Shell {
         self.updating.set(true);
         let view = self.view.borrow();
         let query = if let View::Search(q) = &*view {
+            self.restore_search(q);
             q.as_str()
         } else {
             ""

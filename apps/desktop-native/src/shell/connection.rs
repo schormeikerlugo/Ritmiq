@@ -159,6 +159,7 @@ impl Shell {
         self.click(&clear, |s| {
             s.cloud.art.borrow().clear();
             s.suggestions.reset();
+            s.clear_search_cache();
             s.notify("Caché de imágenes y recomendaciones vaciada.");
         });
         buttons.append(&clear);

@@ -64,6 +64,8 @@ En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Las escuchas temporales se mantienen fuera del historial y los permisos de edición.
+
 - 2026-12-31 — Alpha.19 a beta.1: La prueba isolated_reporting verifica el envío, la recarga de las vistas de actividad, la privacidad y la retirada condicionada de presencia. ADR-069.
 
 - 2026-12-31 — Alpha.14–18: Se actualiza la actividad tras confirmar las escuchas; se incorporan recomendaciones a Inicio. [[Desktop-Native-Catalogo]].

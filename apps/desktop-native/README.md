@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-beta.1
+# Ritmiq Native · 2.0.0-beta.7
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,21 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Buscador musical · Beta.2 a Beta.7
+
+[Sugerencias rápidas](samples/search-quick.png) · [Resultados](samples/search-all.png) · [Comparación de versiones](samples/search-versions.png)
+
+- **Ctrl+K** o **/** lleva al buscador. El desplegable ofrece búsquedas recientes, resultados locales y sugerencias en línea. Usa ↑/↓ e Intro para elegir, Intro sin selección para ver todos los resultados y Esc para cerrar el desplegable. La × limpia el texto.
+- El índice FTS5 de la biblioteca permite combinar palabras del título, artista y álbum en cualquier orden, buscar prefijos y tolerar una edición en palabras de cuatro letras o más. Se construye en memoria al buscar y se invalida al importar o sincronizar.
+- **Sugerencias en línea al escribir** se puede desactivar en Ajustes. Con sesión y la opción activa, el cliente espera 300 ms tras escribir entre 3 y 128 caracteres. Los enlaces, correos y rutas habituales se excluyen del envío automático. Las búsquedas confirmadas se conservan por perfil: 12 recientes y hasta 32 respuestas completas durante 15 minutos. **Borrar historial** elimina también esa caché.
+- En **Todo**, **Canciones**, **Artistas**, **Álbumes** y **Playlists** puedes consultar el catálogo y los resultados externos. Para ver más canciones se requiere que el servicio devuelva continuación. Las pestañas de artistas y álbumes agrupan los datos disponibles. Una ficha externa permite volver a buscar por su nombre.
+- La clasificación favorece versiones de estudio. Escribe «en vivo», «remix», «acústico» o la variante deseada para cambiar la prioridad. **Otras versiones** reúne las alternativas del mismo título y artista. La duración de referencia aparece cuando hay una edición compatible. Las diferencias de tiempo son indicios; no prueban que haya diálogo.
+- El botón de reproducción abre la pista de la biblioteca o comprueba si existe una copia temporal disponible en el servidor conectado. La escucha temporal no añade una canción, solicita comprobantes ni registra una escucha. Guardar, añadir a Favoritas y descargar tienen acciones independientes y piden confirmación para referencias nuevas.
+- **Detalles de la versión** permite proponer una grabación o reportar un problema. **Ajustes → Revisión de audio** muestra las propuestas a administración. Ningún reporte pendiente cambia automáticamente el orden compartido.
+- **… → Analizar duración y pausas** procesa a petición un archivo local en segundo plano, sin modificarlo ni enviar muestras. Estima silencios, pausas, posibles patrones de voz al inicio y ruido al final. No identifica con certeza voces o aplausos. Corta el análisis al alcanzar una hora de señal o 30 segundos de procesamiento y reutiliza los resultados si el archivo sigue igual.
+
+**Servicios:** las señales originales de publicación y las consultas opcionales a YouTube Music, iTunes, Deezer y MusicBrainz necesitan la versión actualizada de `supabase/functions/search-youtube`. Las peticiones anteriores sin `music` conservan su respuesta. Si no llegan referencias de duración se consulta `/art/candidates` de Cortex para el primer candidato. El catálogo de reportes requiere `20261231000000_search_quality.sql`. La compilación local no despliega servicios.
 
 ### Novedades de alpha.19 a beta.1
 
@@ -18,7 +33,7 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 
 ### Novedades de alpha.14 a alpha.18
 
-- **Buscar:** escribe para filtrar tu biblioteca. Pulsa Intro para consultar el buscador externo o resolver un enlace de YouTube. Al seleccionar un resultado nuevo, confirma si quieres guardar su referencia en tu cuenta. Para la reproducción progresiva de la biblioteca se utiliza `souphttpsrc` de GStreamer. Si falta o el inicio falla, se intenta la copia temporal.
+- **Buscar:** pulsa Intro para abrir los resultados completos o resolver un enlace de YouTube. Para la reproducción progresiva de la biblioteca se utiliza `souphttpsrc` de GStreamer. Si falta o el inicio falla, se intenta la copia temporal.
 - **Inicio:** recomendaciones por canción, artista, género y descubrimiento, con orden por franja horaria si hay etiquetas. Desde la ficha del artista se consulta la biografía y el número de oyentes cuando están disponibles.
 - **Importar:** pega una URL HTTPS de una playlist pública de Spotify o YouTube en el buscador y pulsa Intro. Spotify requiere el servicio de metadatos de Cortex. Se revisan hasta 200 entradas, se eliminan duplicados y se muestran las coincidencias para elegir cuáles guardar. La lista se crea en el equipo y se publica por separado.
 - **Información musical:** el menú de canción permite editar tu copia, sugerir cambios, publicar con los permisos del servidor o restaurar el original. En **Ajustes → Biblioteca** se revisa cada cambio y, para administración, las sugerencias del catálogo.
@@ -158,6 +173,9 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 
 ```sh
 cargo test --locked
+cargo test --locked --lib edition_regression_matrix -- --nocapture
+cargo test --locked --lib measure_local_wave -- --ignored
+G_DEBUG=fatal-warnings RITMIQ_SEARCH_CAPTURES=captures/music-search cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_search -- --ignored
 cargo test --locked --lib progressive_http -- --ignored
 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_reporting -- --ignored
 python3 -B scripts/test_native_release.py
@@ -171,6 +189,8 @@ RITMIQ_TEST_NOTICES=isolated cargo test --locked --lib --config 'target.x86_64-u
 cargo build --locked --release
 python3 -B scripts/headless.py --wayland dbus-run-session -- python3 -B scripts/check-motion.py target/release/ritmiq-native captures/motion9
 ```
+
+`cargo test --release --locked --lib measure_search -- --ignored --nocapture` requiere una biblioteca recordada y la abre en modo de solo lectura. Mide búsquedas exactas y clasificación, sin mostrar canciones ni identificadores. La matriz de versiones usa 20 canciones ficticias y diez escenarios por canción; no mide precisión sobre YouTube en producción. Desde la raíz del repositorio, `deno test --no-lock supabase/functions/search-youtube/music-metadata.test.ts` verifica los formatos de metadatos. `supabase/tests/search_quality.sql` se ejecuta en PostgreSQL aislado tras la migración.
 
 `--host-theme` reproduce el CSS de `gtk-4.0` en el perfil temporal. El recorrido `--interaction` requiere Cage y guarda muestras del movimiento, los controles resaltados, el modo reducido y la transición de Inicio a una playlist. Comprueba también los cambios rápidos de sección y la cancelación del efecto. La prueba opcional `isolated_images` requiere GTK aislado y `RITMIQ_CHECK_COVERS` con una lista JSON de URL públicas admitidas.
 

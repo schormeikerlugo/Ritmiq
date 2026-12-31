@@ -39,6 +39,8 @@ pub enum Sort {
 
 #[derive(Clone, Default)]
 pub struct Browser {
+    pub search_scroll: f64,
+    pub search_tab: usize,
     pub page: usize,
     pub tab: Tab,
     pub sort: Sort,
@@ -76,6 +78,8 @@ pub struct Playlist {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Catalog {
+    #[serde(skip)]
+    pub(super) index: super::search_index::Index,
     pub media: Vec<Media>,
     pub lists: BTreeMap<usize, Playlist>,
     pub(super) order: Vec<usize>,
@@ -105,6 +109,7 @@ impl Default for Catalog {
             })
             .collect();
         Self {
+            index: Default::default(),
             cloud: Default::default(),
             media: TRACKS
                 .iter()
@@ -138,6 +143,7 @@ impl Catalog {
             album: None,
         };
         Self {
+            index: Default::default(),
             cloud: Default::default(),
             media: vec![],
             lists: BTreeMap::from([(FAVORITES, favorites)]),
@@ -149,6 +155,7 @@ impl Catalog {
     }
 
     pub fn import(&mut self, track: FileTrack) -> usize {
+        self.index = Default::default();
         let id = self
             .media
             .iter()
@@ -170,20 +177,7 @@ impl Catalog {
     }
 
     pub fn matches(&self, query: &str) -> Vec<usize> {
-        let query = fold(query);
-        self.media
-            .iter()
-            .enumerate()
-            .filter(|(i, t)| {
-                ((t.path.is_none() && !self.cloud.tracks.contains_key(i))
-                    || self.library.contains(i))
-                    && (query.is_empty()
-                        || [&t.title, &t.artist, &t.album]
-                            .iter()
-                            .any(|field| fold(field).contains(&query)))
-            })
-            .map(|(id, _)| id)
-            .collect()
+        self.index.find(self, query)
     }
     pub fn tracks(&self, id: usize) -> &[usize] {
         self.lists.get(&id).map_or(&[], |p| p.tracks.as_slice())
@@ -340,7 +334,7 @@ impl Catalog {
                 && (browse.tab != Tab::Downloaded || self.downloaded.contains(id))
         });
         match browse.sort {
-            Sort::Recent => {}
+            Sort::Recent => ids.sort_unstable(),
             Sort::Name => ids.sort_by_cached_key(|&id| fold(&self.media[id].title)),
             Sort::Plays => ids.sort_by_key(|&id| std::cmp::Reverse(self.media[id].plays)),
         }

@@ -770,6 +770,25 @@ impl Shell {
         name: Option<String>,
         play: bool,
     ) {
+        self.import_then(
+            id,
+            tracks,
+            name,
+            if play {
+                search::After::Play
+            } else {
+                search::After::Save
+            },
+        );
+    }
+
+    pub(super) fn import_then(
+        self: &Rc<Self>,
+        id: Option<Uuid>,
+        tracks: Vec<Shared>,
+        name: Option<String>,
+        after: search::After,
+    ) {
         if tracks.is_empty() || !tracks.iter().all(Shared::valid) {
             self.notify("No hay canciones válidas para guardar.");
             return;
@@ -788,11 +807,7 @@ impl Shell {
                 "Se añadirán a tu biblioteca de Supabase las canciones que te falten de esta selección ({}).{hint}",
                 tracks.len()
             ),
-            if play {
-                "Guardar y reproducir"
-            } else {
-                "Guardar"
-            },
+            after.caption(),
             move || {
                 let Some(s) = weak.upgrade() else { return };
                 if s.cloud.epoch.get() != epoch {
@@ -841,7 +856,12 @@ impl Shell {
                 s.navigation();
                 let Some(id)=id else{
                     if let Some(i)=list{s.navigate(View::Playlist(i));}else{s.page(false);}
-                    if play && revision==s.player.borrow().revision{s.play(ids,0);}else{s.notify("Guardado en tu biblioteca.");}
+                    match after{
+                        search::After::Play if revision==s.player.borrow().revision=>s.play(ids,0),
+                        search::After::Like=>{s.catalog.borrow_mut().add(FAVORITES,&ids);s.persist();s.page(false);s.update_transport();s.notify("Añadida a Favoritas.");}
+                        search::After::Download=>s.change_downloads(&ids),
+                        _=>s.notify("Guardado en tu biblioteca.")
+                    }
                     return;
                 };
                 s.social_task(move|api|if api.mark_shared(id,true)?{api.community()}else{Err("No se pudo marcar el envío.".into())},|s,d|{

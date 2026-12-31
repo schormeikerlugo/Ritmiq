@@ -531,4 +531,8 @@ Jam revalida el rol y la pertenencia al reconectar. Las operaciones de dispositi
 
 El canal nativo utiliza manifiestos firmados con destino propio, directorios de versión e instalación independiente de Electron. La actualización conserva una copia SQLite y un enlace de reversión. Véanse [[Desktop-Native-Social]], [[Desktop-Native-Catalogo]] y [[Desktop-Native-Distribucion]].
 
+## ADR-070 — Identificación de versiones musicales en Desktop (2026-12-31)
+
+El cliente GTK usa FTS5 por perfil, distingue sugerencias de consultas completas y clasifica en Rust las señales de versión antes de agrupar grabaciones. El servicio de búsqueda añade metadatos opcionales con music=quick o music=1. La duración de una publicación y la referencia de la grabación se conservan por separado. Los reportes requieren aprobación para modificar el orden compartido. El análisis se limita a archivos locales elegidos y no publica muestras. Véanse [[Desktop-Native-Busqueda]], [[audio_versions]] y [[search-youtube]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

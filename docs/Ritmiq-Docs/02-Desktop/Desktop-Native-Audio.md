@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Vista previa de pistas disponibles en el servidor y análisis de silencios por petición.
+
 - 2026-12-31 — Alpha.19 a beta.1: La conexión HTTP puede prepararse en los últimos 15 s resolviendo solo la URL. Ante corte se intenta recuperar la posición desde una copia temporal. ADR-069.
 
 - 2026-12-31 — Alpha.14–18: Engine::stream abre la URL de Cortex. Se ha probado el inicio progresivo con un servidor HTTP local. [[Desktop-Native-Catalogo]].

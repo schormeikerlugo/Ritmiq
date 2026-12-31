@@ -3,7 +3,7 @@ tipo: moc
 capa: supabase
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 tags: [moc, supabase, backend]
 ---
 
@@ -21,6 +21,8 @@ SORT file.name ASC
 ```
 
 ## Tablas
+
+- [[audio_versions]] — revisión de versiones y reportes de audio.
 
 ```dataview
 TABLE estado, ultima-revision

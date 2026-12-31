@@ -10,6 +10,7 @@ tags: [moc, desktop]
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
+- [[Desktop-Native-Busqueda]] — Beta.7: buscador, versiones, referencias de duración y análisis local.
 - [[Desktop-Native-Distribucion]] — Beta.1: instalación paralela, firmas, actualizaciones y reversión del cliente GTK.
 - [[Desktop-Native-Catalogo]] — escucha, búsqueda, importación, recomendaciones y edición del catálogo en GTK.
 - [[Desktop-Native-Experiencia]] — 2.0.0-alpha.10: guía, racha, trofeos, historial, letras y espectro de audio.

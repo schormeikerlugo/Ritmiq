@@ -101,13 +101,15 @@ impl Shell {
                 if self.connected() {
                     self.remote_results(&content, &query);
                 }
-                let results = self.catalog.borrow().matches(&query);
-                content.append(&label(
-                    &format!("Resultados en la biblioteca · {}", results.len()),
-                    "secondary",
-                ));
-                self.discovery_links(&content, &query);
-                self.songs(&content, results);
+                if !self.connected() || self.online.show_library(&query) {
+                    let results = self.catalog.borrow().matches(&query);
+                    content.append(&label(
+                        &format!("Resultados en la biblioteca · {}", results.len()),
+                        "secondary",
+                    ));
+                    self.discovery_links(&content, &query);
+                    self.songs(&content, results);
+                }
             }
             View::Artist(artist) => self.artist(&content, &artist),
             View::Album(artist, album) => self.album(&content, (artist, album)),
@@ -290,6 +292,7 @@ impl Shell {
         if !self.demo {
             self.audio_settings(content);
             self.listening_preferences(content);
+            self.search_settings(content);
             if self.connected() {
                 self.connection_settings(content);
                 content.append(&heading("Biblioteca", 2));
@@ -299,6 +302,12 @@ impl Shell {
                 );
                 self.click(&review, |s| s.review_music());
                 content.append(&review);
+                let reports = setting_link(
+                    "Revisión de audio",
+                    "Administración de versiones propuestas y reportes",
+                );
+                self.click(&reports, |s| s.review_audio());
+                content.append(&reports);
                 let auto = setting_row(
                     "Actualizar desde la nube",
                     "Cada cinco minutos. Publicar tus cambios sigue requiriendo confirmación.",

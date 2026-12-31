@@ -58,6 +58,8 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Guardar, marcar como favorita y descargar conservan la confirmación de importación.
+
 - 2026-12-31 — Alpha.19 a beta.1: Manage_member permite expulsar invitados y transferir el control por jam_transfer_host. La reconexión consulta la sala y la pertenencia sin volver a insertar al usuario. Amigos recupera el canal tras un corte; las listas visibles de cada contacto se obtienen mediante get-profile-playlists. La TV acepta saltos de diez segundos. ADR-069.
 
 - 2026-12-31 — Alpha.14–18: La importación reutiliza la confirmación de los envíos recibidos. El perfil permite cambiar la foto. [[Desktop-Native-Catalogo]].

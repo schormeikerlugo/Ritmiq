@@ -14,6 +14,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0';
 import { cleanYoutubeTitle, cleanUploader } from '../_shared/clean-track-meta.ts';
+import { musicMetadata } from './music-metadata.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -141,7 +142,7 @@ async function callInnertube(
  *  Soporta tanto la primera página (twoColumnSearchResultsRenderer) como las
  *  páginas de continuación (onResponseReceivedCommands). Devuelve además el
  *  `continuation` token para pedir la siguiente página. */
-function extractItems(data: any) {
+function extractItems(data: any, music = false) {
   const videos: VideoItem[] = [];
   const channels: ChannelItem[] = [];
   const playlists: PlaylistItem[] = [];
@@ -193,6 +194,9 @@ function extractItems(data: any) {
             v.lengthText?.simpleText ?? v.lengthText?.runs?.[0]?.text ?? null
           ),
           thumbnail: pickThumb(v.thumbnail?.thumbnails),
+          ...(music ? { rawTitle, rawUploader,
+            verified: (v.ownerBadges ?? []).some((badge: any) =>
+              badge?.metadataBadgeRenderer?.style === 'BADGE_STYLE_TYPE_VERIFIED_ARTIST') } : {}),
         });
       } else if (it?.channelRenderer) {
         const c = it.channelRenderer;
@@ -243,9 +247,10 @@ async function searchOneType(
   type: keyof typeof TYPE_PARAMS,
   max: number,
   continuation: string | null = null,
+  music = false,
 ) {
   const data = await callInnertube(query, TYPE_PARAMS[type], continuation);
-  const extracted = extractItems(data);
+  const extracted = extractItems(data, music);
   const items =
     type === 'videos' ? extracted.videos
     : type === 'channels' ? extracted.channels
@@ -253,11 +258,11 @@ async function searchOneType(
   return { items: items.slice(0, max), continuation: extracted.continuation };
 }
 
-async function searchAll(query: string, perType: number) {
+async function searchAll(query: string, perType: number, music = false) {
   // 3 búsquedas paralelas, una por tipo. Guardamos el continuation de videos
   // para permitir "Ver más" en el tab de canciones sin re-buscar.
   const [videosRes, channelsRes, playlistsRes] = await Promise.allSettled([
-    callInnertube(query, TYPE_PARAMS.videos).then((d) => extractItems(d)),
+    callInnertube(query, TYPE_PARAMS.videos).then((d) => extractItems(d, music)),
     callInnertube(query, TYPE_PARAMS.channels).then((d) => extractItems(d).channels.slice(0, perType)),
     callInnertube(query, TYPE_PARAMS.playlists).then((d) => extractItems(d).playlists.slice(0, perType)),
   ]);
@@ -325,11 +330,12 @@ serve(async (req) => {
   const continuation = url.searchParams.get('continuation');
   // Flag opcional para deshabilitar known lookup (debugging / A/B testing).
   const includeKnown = url.searchParams.get('known') !== '0';
+  const music = url.searchParams.get('music') === '1' || url.searchParams.get('music') === 'quick';
 
   // Petición de paginación: solo tiene sentido para un tipo concreto.
   if (continuation && type in TYPE_PARAMS) {
     try {
-      const oneRes = await searchOneType(query, type as keyof typeof TYPE_PARAMS, max, continuation);
+      const oneRes = await searchOneType(query, type as keyof typeof TYPE_PARAMS, max, continuation, music);
       return new Response(JSON.stringify({ ...oneRes, known: [] }), {
         headers: { ...CORS, 'Content-Type': 'application/json' },
       });
@@ -359,11 +365,15 @@ serve(async (req) => {
     if (type === 'all') {
       // 12 por tipo (antes 5): InnerTube ya los devuelve, sin coste extra.
       // La UI muestra 5 en el resumen "Todo" y el resto en el tab dedicado.
-      const [allRes, known] = await Promise.all([searchAll(query, 12), knownP]);
-      payload = { ...allRes, known };
+      const [allRes, known, extra] = await Promise.all([
+        searchAll(query, 12, music), knownP,
+        url.searchParams.get('music') === '1' && query.length <= 160
+          ? musicMetadata(query).catch(() => ({})) : {},
+      ]);
+      payload = { ...allRes, known, ...extra };
     } else if (type in TYPE_PARAMS) {
       const [oneRes, known] = await Promise.all([
-        searchOneType(query, type as keyof typeof TYPE_PARAMS, max),
+        searchOneType(query, type as keyof typeof TYPE_PARAMS, max, null, music),
         knownP,
       ]);
       payload = { ...oneRes, known };

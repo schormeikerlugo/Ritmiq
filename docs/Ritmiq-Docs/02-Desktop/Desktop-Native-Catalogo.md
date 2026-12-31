@@ -43,7 +43,7 @@ Desde alpha.13 `reporting::Meter` suma avances del motor hasta 30 s o 30 % de la
 
 ## Consultas y reproducción
 
-`Shell::search_online` envía consultas explícitas a search-youtube. El texto sigue filtrando localmente. Solo se extraen identificadores de enlaces reconocidos. La nueva búsqueda y el cambio de perfil invalidan respuestas anteriores. El botón Guardar y reproducir confirma la inserción de metadatos antes de abrir una pista nueva. La aplicación no pasa el enlace del usuario al reproductor.
+`Shell::search_online` envía consultas completas a search-youtube. Las sugerencias automáticas se pueden desactivar. El texto sigue filtrando localmente. Solo se extraen identificadores de enlaces reconocidos. La nueva búsqueda y el cambio de perfil invalidan respuestas anteriores. El botón Guardar y reproducir confirma la inserción de metadatos antes de abrir una pista nueva. La aplicación no pasa el enlace del usuario al reproductor.
 
 `Session::stream_url` comprueba la LAN o valida el origen HTTPS y los parámetros de sign-stream. El motor abre la pista con playbin3 y el complemento HTTP de GStreamer. Si falta o el arranque falla se conserva la ruta de copia temporal. El flujo de escucha no solicita comprobantes. Se probó un WAV de calibración por HTTP local, con un servidor que retenía los últimos tres cuartos hasta comprobar que avanzaba la posición.
 
@@ -60,6 +60,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 `pictures.rs` acepta imágenes JPEG, PNG y WebP de hasta 2 MiB. Se aplica EXIF y se genera una copia PNG y una miniatura para el avatar. Se modifica la referencia por propietario tras la subida. La versión anterior puede permanecer en Storage. Para listas publicadas se ofrecen privada, amigos y pública; Favoritas queda excluida. La actualización de fondo consulta la biblioteca cada cinco minutos en vistas compatibles, preserva las ediciones pendientes y no autoriza escrituras automáticas de playlists.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. El buscador combina FTS5, metadatos de versión y referencias de duración.
 
 - 2026-12-31 — Alpha.19 a beta.1: connection.rs ofrece selección de ruta para audio y metadatos de importación, diagnóstico, control de túnel y dispositivos. Se almacenan miniaturas adaptadas y se lee la portada incrustada de archivos locales. ADR-069.
 

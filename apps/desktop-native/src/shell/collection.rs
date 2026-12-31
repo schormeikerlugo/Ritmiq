@@ -264,6 +264,15 @@ impl Shell {
             s.option(&list, &pop, "Guardar en playlist", Icon::Plus, move |s| {
                 s.navigate(View::Save(vec![id]))
             });
+            if t.path.is_some() && !s.demo {
+                s.option(
+                    &list,
+                    &pop,
+                    "Analizar duración y pausas",
+                    Icon::Info,
+                    move |s| s.inspect_local(id, None),
+                );
+            }
             if catalog.shared(id).is_some() {
                 if s.connected() {
                     s.option(

@@ -143,6 +143,7 @@ impl Catalog {
 
     /// Retain the indices held by the player. Never take a file path from HTTP.
     pub fn merge(&mut self, snapshot: Snapshot, discard: bool) -> Result<usize> {
+        self.index = Default::default();
         let Snapshot {
             owner,
             songs,

@@ -30,7 +30,8 @@ pub fn install() -> Result<(), String> {
         include_str!("shell/catalog.css"),
         include_str!("shell/desktop.css"),
         include_str!("shell/experience.css"),
-        include_str!("shell/controls.css")
+        include_str!("shell/controls.css"),
+        include_str!("shell/search.css")
     ));
     if !errors.borrow().is_empty() {
         return Err(errors.borrow().join("\n"));
