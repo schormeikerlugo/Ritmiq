@@ -17,6 +17,7 @@ import { AppearanceSection } from './sections/AppearanceSection.jsx';
 import { PlaybackSection } from './sections/PlaybackSection.jsx';
 import { ConnectionSection } from './sections/ConnectionSection.jsx';
 import { StorageSection } from './sections/StorageSection.jsx';
+import { MusicReview } from './sections/MusicReview.jsx';
 import { AboutSection } from './sections/AboutSection.jsx';
 import { AccountInfoView } from './sections/AccountInfoView.jsx';
 import { ConnectionInfoView } from './sections/ConnectionInfoView.jsx';
@@ -48,6 +49,7 @@ export function SettingsView() {
       <AccountSection />
       <AppearanceSection />
       <PlaybackSection />
+      <MusicReview />
       <ConnectionSection />
       <StorageSection />
       <AboutSection />

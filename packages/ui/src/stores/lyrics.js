@@ -115,7 +115,7 @@ function parseLrc(synced) {
 }
 
 export function lyricsKey({ ytId, artist, title, duration }) {
-  if (ytId) return `yt:${ytId}`;
+  if (ytId) return `yt:${ytId}:${buildKey({ artist, title, duration })}`;
   return buildKey({ artist, title, duration });
 }
 
@@ -161,7 +161,7 @@ export const useLyricsStore = create((set, get) => ({
 
     try {
       // 1. Sincronizada con este vídeo.
-      const own = await trackLyricsRow(ytId);
+      const own = params.personal ? null : await trackLyricsRow(ytId);
       if (own?.status === 'found' && own.synced) {
         const e = fromSynced(own.synced, own.source ?? 'ritmiq');
         put(e);
@@ -190,7 +190,7 @@ export const useLyricsStore = create((set, get) => ({
       const loose = payload?.synced && diff <= LOOSE_S ? payload.synced : null;
 
       // Ya se intentó en el servidor y no hubo forma.
-      if (!ytId || payload?.instrumental || own?.status === 'none') {
+      if (params.personal || !ytId || payload?.instrumental || own?.status === 'none') {
         const e = loose ? fromSynced(loose, 'lrclib') : base;
         put(e);
         return e;
@@ -235,8 +235,9 @@ export const useLyricsStore = create((set, get) => ({
  */
 export function useTrackLyrics(track) {
   const art = useArtStore((s) => (track?.ytId ? s.entries[track.ytId] : null));
-  const clean = art?.s === 'found' && art.t && art.ar;
+  const clean = !track?.metadataEdited && art?.s === 'found' && art.t && art.ar;
   const params = {
+    personal: !!track?.metadataEdited,
     ytId: track?.ytId ?? null,
     artist: clean ? art.ar : (track?.artist ?? ''),
     title: clean ? art.t : (track?.title ?? ''),

@@ -103,6 +103,7 @@ export const metaPublishStats = {
  * @param {import('@ritmiq/core').Track} track
  */
 async function publishTrackMeta(track) {
+  if (track?.metadataEdited) return;
   if (!track?.ytId) return;
   if (!track.title || !track.artist) return;
   if (publishedMetaInSession.has(track.ytId)) return;

@@ -46,7 +46,7 @@ async function lfm(method: string, params: Record<string, string>): Promise<any>
   url.searchParams.set('api_key', apiKey);
   url.searchParams.set('format', 'json');
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const r = await fetch(url.toString(), { headers: { 'User-Agent': 'Ritmiq/0.1' } });
+  const r = await fetch(url.toString(), { headers: { 'User-Agent': 'Ritmiq/1.13 (https://ritmiq.app)' }, signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error(`lastfm ${method} ${r.status}`);
   const j = await r.json();
   if (j.error) throw new Error(`lastfm ${method}: ${j.message}`);
@@ -208,15 +208,44 @@ function cacheIsFresh(refreshedAt: string): boolean {
   return Date.now() - new Date(refreshedAt).getTime() < CACHE_TTL_HOURS * 3600_000;
 }
 
-async function buildArtistDetail(artistName: string) {
+// Only an exact article about a musical act; never display an unrelated
+// homonym, disambiguation page, video thumbnail or album as an artist.
+async function artistSummary(name: string) {
+  try {
+    const r = await fetch(`https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name)}`, {
+      headers: { 'User-Agent': 'Ritmiq/1.13 (https://ritmiq.app)' }, signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const a = await r.json();
+    if (a.type !== 'standard' || normalizeName(a.title ?? '') !== normalizeName(name) ||
+        !/\b(banda|cantante|grupo musical|grupo de música|dúo|bajista|guitarrista|rapero|rapera|músico|compositor|cantautor|dj|agrupación)\b/i.test(`${a.description ?? ''} ${a.extract ?? ''}`)) return null;
+    return { text: String(a.extract).slice(0, 1800), image: a.thumbnail?.source,
+      url: `https://es.wikipedia.org/wiki/${encodeURIComponent(a.title)}` };
+  } catch { return null; }
+}
+
+async function buildArtistDetail(artistName: string, admin: ReturnType<typeof createClient<any>>) {
   // 1. info + tags
-  const info = await lfm('artist.getInfo', { artist: artistName, autocorrect: '1' }).catch(() => null);
+  const [info, photos, summary] = await Promise.all([
+    lfm('artist.getInfo', { artist: artistName, autocorrect: '1', lang: 'es' }).catch(() => null),
+    admin.from('track_art').select('yt_id,matched_artist,artist_image_url,score')
+      .ilike('matched_artist',artistName.replace(/[\\%_]/g, '\\$&')).not('artist_image_url','is',null)
+      .order('score',{ ascending:false, nullsFirst:false }).limit(10),
+    artistSummary(artistName),
+  ]);
   const a = info?.artist ?? {};
   const name = a?.name ?? artistName;
-  const bio = (a?.bio?.summary ?? '').replace(/<a[^>]*>.*?<\/a>/g, '').trim();
+  const lfmBio = (a?.bio?.summary ?? '').replace(/<a[^>]*>.*?<\/a>/g, '').trim();
+  const bio = lfmBio || summary?.text || '';
+  const bioUrl = lfmBio ? `https://www.last.fm/music/${encodeURIComponent(name)}` : summary?.url ?? null;
   const listeners = Number(a?.stats?.listeners ?? 0) || null;
   const tags: string[] = (a?.tags?.tag ?? []).map((t: any) => String(t.name).toLowerCase()).slice(0, 5);
-  let image = pickLfmImage(a?.image);
+  const entry = photos.data?.find((p: any) => normalizeName(p.matched_artist ?? '') === normalizeName(artistName)
+    && /^https:\/\/[^/]+\/.*artist\//i.test(p.artist_image_url) && /^[\w-]{11}$/.test(p.yt_id));
+  const portrait = entry ? `${Deno.env.get('RITMIQ_ART_BASE_URL') || 'https://ritmiq.org'}/art/artist/${entry.yt_id}` : null;
+  const image = portrait ?? pickLfmImage(a?.image) ?? summary?.image ?? null;
+  const similar = (a?.similar?.artist ?? []).filter((x: any) => x.name)
+    .slice(0, 10).map((x: any) => ({ name: x.name, image: pickLfmImage(x.image) }));
 
   // 2. top tracks
   let topTracks: Array<{ title: string; artist: string; ytId: string | null; thumbnail: string | null; duration: number | null; playcount: number | null }> = [];
@@ -233,16 +262,12 @@ async function buildArtistDetail(artistName: string) {
     console.warn('[artist-detail] topTracks failed', (e as Error).message);
   }
 
-  // Fallback de imagen del artista: cover del primer top track si Last.fm
-  // devolvió placeholder genérico (común desde 2019).
-  if (!image && topTracks[0]?.thumbnail) image = topTracks[0].thumbnail;
-
   // 3. álbumes (sin resolver tracks aún)
   let albums: Array<{ title: string; year: number | null; coverUrl: string | null; trackCount: number | null }> = [];
   try {
     const ta = await lfm('artist.getTopAlbums', { artist: artistName, limit: String(MAX_ALBUMS * 2), autocorrect: '1' });
     const items = ta?.topalbums?.album ?? [];
-    const raw = items
+    const raw: Array<{ title: string; year: null; coverUrl: string | null; trackCount: null; playcount: number }> = items
       .map((x: any) => ({
         title: String(x.name ?? '').trim(),
         coverUrl: pickLfmImage(x.image),
@@ -259,6 +284,9 @@ async function buildArtistDetail(artistName: string) {
   return {
     name,
     bio,
+    bioUrl,
+    similar,
+    profileVersion: 3,
     image,
     tags,
     listeners,
@@ -275,7 +303,7 @@ serve(async (req) => {
   if (req.method !== 'GET') return new Response('method not allowed', { status: 405, headers: CORS });
 
   const url = new URL(req.url);
-  const artistRaw = (url.searchParams.get('name') ?? '').trim();
+  const artistRaw = (url.searchParams.get('name') ?? '').trim().replace(/(\s+-\s*topic|vevo)$/i, '').trim().slice(0, 180);
   if (!artistRaw) return json({ error: 'name requerido' }, 400);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -291,7 +319,7 @@ serve(async (req) => {
       .select('payload, refreshed_at')
       .eq('name', norm)
       .maybeSingle();
-    if (cached && cacheIsFresh(cached.refreshed_at)) {
+    if (cached?.payload?.profileVersion === 3 && cacheIsFresh(cached.refreshed_at)) {
       return json({ ...(cached.payload as any), cached: true });
     }
   } catch (e) {
@@ -300,9 +328,9 @@ serve(async (req) => {
 
   // Construir.
   try {
-    const payload = await buildArtistDetail(artistRaw);
+    const payload = await buildArtistDetail(artistRaw, admin);
     try {
-      await admin.from('artist_detail_cache').upsert({
+      if (payload.bio || payload.topTracks.length || payload.albums.length) await admin.from('artist_detail_cache').upsert({
         name: norm,
         payload,
         refreshed_at: new Date().toISOString(),

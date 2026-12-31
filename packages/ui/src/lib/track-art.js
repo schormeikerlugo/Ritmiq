@@ -48,8 +48,16 @@ export function coverOf(track, size = 300) {
   if (!track) return null;
   if (!isYouTubeThumb(track.coverUrl)) return size <= 300 ? smallCover(track.coverUrl) : track.coverUrl;
   const e = track.ytId ? useArtStore.getState().entries[track.ytId] : null;
-  if (e?.s === 'found') return lanArt('track', track.ytId, size) ?? (size <= 300 ? e.cs : e.c) ?? track.coverUrl;
+  if (matchesArt(track, e)) return track.metadataEdited ? (size <= 300 ? e.cs : e.c) :
+    lanArt('track', track.ytId, size) ?? (size <= 300 ? e.cs : e.c) ?? track.coverUrl;
   return track.coverUrl ?? null;
+}
+
+function matchesArt(track, entry) {
+  if (entry?.s !== 'found') return false;
+  if (!track.metadataEdited) return true;
+  return entry.t?.toLowerCase() === track.title?.toLowerCase()
+    && entry.ar?.toLowerCase() === track.artist?.toLowerCase();
 }
 
 /**
@@ -69,7 +77,8 @@ export function useTrackCover(track, size = 300, opts = {}) {
   }, [ytId, custom, entry]);
   if (!track) return null;
   if (custom) return size <= 300 ? smallCover(track.coverUrl) : track.coverUrl;
-  if (entry?.s === 'found') return lanArt('track', ytId, size) ?? (size <= 300 ? entry.cs : entry.c) ?? track.coverUrl;
+  if (matchesArt(track, entry)) return track.metadataEdited ? (size <= 300 ? entry.cs : entry.c) :
+    lanArt('track', ytId, size) ?? (size <= 300 ? entry.cs : entry.c) ?? track.coverUrl;
   return track.coverUrl ?? null;
 }
 

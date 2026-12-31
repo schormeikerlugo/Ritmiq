@@ -401,6 +401,7 @@ function rowToTrack(r) {
     ytId: r.yt_id,
     title: r.title,
     artist: r.artist,
+    metadataEdited: !!r.metadata_edited,
     album: r.album,
     durationSeconds: r.duration_seconds,
     coverUrl: rewriteHost(r.cover_url),

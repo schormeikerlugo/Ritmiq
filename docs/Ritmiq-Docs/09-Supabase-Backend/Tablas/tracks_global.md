@@ -3,7 +3,7 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-05-24
+ultima-revision: 2026-12-30
 archivo: supabase/migrations/20260524000005_tracks_global.sql
 tags: [supabase, tabla, p2p, knowledge-base]
 created: 2026-05-24
@@ -12,7 +12,10 @@ migration: 20260524000005_tracks_global.sql
 
 # tracks_global — Diccionario público de metadata
 
-> **RLS:** `any auth read` · Write solo via service_role (Edge Function)
+> **RLS:** lectura autenticada. La primera contribución inicializa los datos vía Edge. Las correcciones autorizadas pasan por `music_edit` o `music_decide` según [[20261230-music-catalog]]. La tabla pública no almacena la identidad de quien edita.
+
+## Notas / Changelog
+- 2026-12-30: se permite corregir una entrada existente desde la primera cuenta que confirma una descarga elegible o desde administración. Las entradas históricas requieren administración.
 > **Filas iniciales:** 348 (backfill desde SQLite local del dev)
 > **Edge writer:** [[publish-track-meta]]
 > **Edge reader:** [[search-youtube]] (paso 0 known lookup)

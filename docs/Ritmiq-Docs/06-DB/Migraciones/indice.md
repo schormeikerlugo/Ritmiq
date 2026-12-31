@@ -3,7 +3,7 @@ tipo: migracion
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-12-12
+ultima-revision: 2026-12-30
 tags: [migraciones, indice, postgres]
 ---
 
@@ -66,6 +66,7 @@ tags: [migraciones, indice, postgres]
 |---|---|
 | `20261211000000_playlist_identity.sql` | [[playlists]]: Favoritas única por cuenta, consolidación de duplicados antiguos y guardado transaccional de copias compartidas. |
 | `20261212000000_friend_cache.sql` | [[profiles]]: publicación Realtime y RPC diferencial `friend_changes`. |
+| `20261230000000_music_catalog.sql` | [[20261230-music-catalog]]: permisos de edición de [[tracks_global]], vista previa, propuestas y originales personales de [[tracks]]. |
 
 ## Cómo añadir una migración
 
@@ -76,6 +77,7 @@ tags: [migraciones, indice, postgres]
 5. Documentar en este índice + actualizar la nota de la tabla afectada.
 
 ## Notas / Changelog
+- 2026-12-30: catálogo y primera descarga confirmada.
 - 2026-12-12: sincronización de amigos por versiones.
 - 2026-05-22: nivel simple. Consolidado en una sola nota índice.
 - 2026-10-12: añadidas las migraciones de racha (tz/trofeos y recuperación).

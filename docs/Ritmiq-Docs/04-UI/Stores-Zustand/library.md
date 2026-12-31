@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-06-13
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/stores/library.js
 tags: [store, biblioteca, sync, offline-first, realtime]
 ---
@@ -180,6 +180,7 @@ applyRemote({ eventType, new: row, old }) {
 | `download()` con import estático de `downloads.js` | Ciclo de importación: `library.js` ↔ `downloads.js` → crash al cargar el módulo. |
 
 ## Notas / Changelog
+- 2026-12-30: `updateMeta(trackId, patch, { action, version })` usa `music_edit` para la edición conectada. `applyReviewed(items)` y `applyRemote` refrescan la biblioteca y la cola conservando archivos y posición.
 - 2026-05-22: nivel pleno.
 - 2026-05-31 (fix offline): `load()` ya no hace `set({ tracks: [] })` cuando `getSession()`
   no devuelve `userId` (p.ej. refresh fallido sin red). En PWA hidrata desde Dexie

@@ -8,7 +8,7 @@ import {
   listLocalIds, cacheTracks, getCachedTracks,
   getLastUserId, setLastUserId, clearMirrorForAccountSwitch,
 } from '../lib/local-downloads.js';
-import { publishMyMetaEdit } from '../lib/publish-meta-edit.js';
+import { useArtStore } from './art.js';
 import { usePlayerStore } from './player.js';
 import { toast } from './toast.js';
 
@@ -307,10 +307,8 @@ export const useLibraryStore = create((set, get) => ({
    *   1. OPTIMISTIC: actualiza el store local + currentTrack + queue.
    *   2. Persiste a Supabase via pushTrack (con tryOrQueue offline).
    *   3. En desktop: replica a SQLite local via IPC library:update.
-   *   4. Fire-and-forget: contribuye al cache global tracks_global
-   *      con los valores corregidos. Si era el primer humano publicando
-   *      ese ytId, su edición se vuelve canónica (first-write-wins).
-   *      Si ya estaba canonizado, solo incrementa contribution_count.
+   *   4. Las correcciones compartidas requieren una decisión explícita
+   *      y autorización en music_edit. Sin red, solo edición personal.
    *
    * Side effects en el player:
    *   - currentTrack se reemplaza si coincide id (refresca Player bar y
@@ -324,7 +322,7 @@ export const useLibraryStore = create((set, get) => ({
    * @param {{title?: string, artist?: string|null, album?: string|null}} patch
    * @returns {Promise<import('@ritmiq/core').Track>}  Track actualizado.
    */
-  async updateMeta(trackId, patch) {
+  async updateMeta(trackId, patch, { action = 'personal', version } = {}) {
     if (!trackId) throw new Error('trackId requerido');
     if (!patch || typeof patch !== 'object') throw new Error('patch invalido');
 
@@ -358,9 +356,20 @@ export const useLibraryStore = create((set, get) => ({
     const hasChange = Object.entries(cleanPatch).some(
       ([k, v]) => current[k] !== v,
     );
-    if (!hasChange) return current;
+    if (!hasChange && action === 'personal') return current;
 
-    const next = { ...current, ...cleanPatch };
+    let next = { ...current, ...cleanPatch, metadataEdited: true };
+    if (version) {
+      const { data, error } = await supabase.rpc('music_edit', {
+        p_track: trackId, p_version: version, p_action: action, p_title: next.title,
+        p_artist: next.artist ?? null, p_album: next.album ?? null, p_cover: next.coverUrl ?? null,
+      });
+      if (error || !data) throw new Error(error?.code === '40001'
+        ? 'La canción cambió. Cierra y vuelve a abrir el editor.' : 'No se pudo guardar la corrección.');
+      if (!get().tracks.some(t => t.id === trackId && t.userId === current.userId)) return;
+      Object.assign(cleanPatch, { title: data.title, artist: data.artist, album: data.album, coverUrl: data.cover_url });
+      next = { ...current, ...cleanPatch, metadataEdited: data.metadata_edited };
+    } else if (action !== 'personal') throw new Error('Conéctate para modificar el catálogo.');
 
     // 1. OPTIMISTIC: actualizar store local INMEDIATAMENTE.
     set((s) => {
@@ -388,7 +397,7 @@ export const useLibraryStore = create((set, get) => ({
 
     // 3. Persistir a Supabase (RLS owner-only). El UPDATE viaja por
     //    Realtime a otros devices del mismo user automaticamente.
-    await tryOrQueue(
+    if (!version) await tryOrQueue(
       () => pushTrack(next),
       { kind: 'track.upsert', payload: next },
     );
@@ -400,16 +409,24 @@ export const useLibraryStore = create((set, get) => ({
       }
     }
 
-    // 5. Contribuir al diccionario global. Fire-and-forget; si era el
-    //    primer humano publicando ese ytId, su edicion se canoniza para
-    //    futuros usuarios. Si ya estaba canonizado, solo incrementa
-    //    counter (anti-spam por diseño).
-    if (next.ytId && next.title && next.artist) {
-      publishMyMetaEdit(next).catch(() => {});
-    }
-
+    if (!isDesktop) cacheTracks(get().tracks, current.userId).catch(() => {});
+    if (next.ytId) useArtStore.getState()._lookup([next.ytId]).catch(() => {});
     toast.success('Cambios guardados', { icon: 'Check' });
     return next;
+  },
+
+  applyReviewed(items) {
+    const changes = new Map(items.map(x => [x.id, x]));
+    const replace = track => {
+      const change = changes.get(track?.id);
+      return change ? { ...track, title: change.proposed, artist: change.performer, metadataEdited: true } : track;
+    };
+    const tracks = get().tracks.map(replace);
+    set({ tracks });
+    const player = usePlayerStore.getState();
+    player.patch({ currentTrack: replace(player.currentTrack), queue: player.queue.map(replace) });
+    if (!isDesktop) cacheTracks(tracks, tracks[0]?.userId).catch(() => {});
+    else for (const track of tracks) if (changes.has(track.id)) api.librarySyncRemote(track).catch(() => {});
   },
 
   reset() {
@@ -445,6 +462,14 @@ export const useLibraryStore = create((set, get) => ({
       }
       return { tracks: [incoming, ...s.tracks] };
     });
+    const updated = get().tracks.find(t => t.id === incoming.id);
+    const player = usePlayerStore.getState();
+    if (updated && (player.currentTrack?.id === updated.id || player.queue?.some(t => t.id === updated.id))) {
+      player.patch({
+        ...(player.currentTrack?.id === updated.id ? { currentTrack: updated } : {}),
+        queue: player.queue.map(t => t.id === updated.id ? updated : t),
+      });
+    }
     // Replicar a SQLite local para que el LAN server pueda servir el track.
     if (isDesktop) api.librarySyncRemote(incoming).catch(() => {});
   },
@@ -458,6 +483,7 @@ function remoteRowToTrack(r) {
     ytId: r.yt_id,
     title: r.title,
     artist: r.artist,
+    metadataEdited: !!r.metadata_edited,
     album: r.album,
     durationSeconds: r.duration_seconds,
     coverUrl: r.cover_url,
