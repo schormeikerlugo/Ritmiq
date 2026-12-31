@@ -12,6 +12,7 @@ const lists = f.lists.map(l => {
   const ids = f.membership.filter(m=>m.playlist_id===l.id).map(m=>f.tracks.findIndex(t=>t.id===m.track_id));
   return `    (${quotes(l.name)}, &[${ids.join(', ')}]),`;
 });
+const plays = f.local.map(t => f.history.filter(event => event.track_id === t.id).length);
 const art = Array.from({length:32},(_,i)=>{
   fs.writeFileSync(path.join(assets,`cover-${i}.svg`),f.artwork(i));
   return `    include_str!("cover-${i}.svg"),`;
@@ -23,6 +24,7 @@ ${tracks.join('\n')}
 pub const LISTS: &[(&str, &[usize])] = &[
 ${lists.join('\n')}
 ];
+pub const PLAYS: &[usize] = &[${plays.join(', ')}];
 const ART: &[&str] = &[
 ${art.join('\n')}
 ];

@@ -463,4 +463,10 @@ El ejecutable nativo abre la ventana principal de prueba. El controlador de la v
 
 Con ambos paneles solicitados la disposición de Electron deja solo 106 px de centro a 934×1000. En GTK4 el ancho mínimo reservado al centro es 440 px. Desde 1440 px caben juntos el lateral de 240 px, la cola de 340 px y el artista o la letra de 380 px. Por debajo de ese umbral se prioriza el último panel solicitado y se recupera el otro al cerrar o ampliar. Si hace falta, la navegación pasa a 64 px de iconos. Véanse [[Desktop-Native-Ventana]] y [[Desktop-Referencia-Visual]].
 
+## ADR-058 — Catálogo y biblioteca de prueba en GTK4 (2026-12-30)
+
+El catálogo de pistas de la fase 4 permanece inmutable; la pertenencia a la biblioteca, las playlists y las marcas de descarga cambian por separado en memoria. Cada lista tiene un identificador estable y un orden independiente de su nombre. Favoritas conserva la primera posición. Un cambio en una lista no invalida la cola en curso. La selección por lotes se aplica en el orden de los resultados visibles y descarta las pistas ocultas por un filtro.
+
+La navegación musical agrupa los álbumes por artista y título porque las respuestas simuladas de Electron mezclan artistas en una misma ficha. La asociación con una playlist guardada utiliza esa clave incluso después de renombrarla. Para integrar datos sincronizados habrá que sustituir las claves de prueba por los identificadores del catálogo real. Véase [[Desktop-Native-Biblioteca]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

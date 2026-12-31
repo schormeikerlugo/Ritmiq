@@ -1,4 +1,8 @@
 //! GTK shell. A window owns its controller and all callbacks hold weak references.
+mod catalog;
+mod collection;
+mod discovery;
+mod library;
 pub mod model;
 mod panels;
 mod player;
@@ -11,8 +15,9 @@ use super::{
     layout::*,
     theme::{self, Theme},
 };
+use catalog::{Browser, Catalog, FAVORITES, Sort, Tab};
 use gtk::{Align, PolicyType, accessible::Property, gdk, glib, prelude::*};
-use model::{LISTS, Layout, Panel, Panels, Player, TRACKS, View};
+use model::{Layout, Panel, Panels, Player, TRACKS, View};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -32,8 +37,10 @@ pub struct Shell {
     dimensions: Cell<(i32, i32)>,
     panels: RefCell<Panels>,
     view: RefCell<View>,
-    history: RefCell<Vec<View>>,
-    lists: RefCell<Vec<Vec<usize>>>,
+    history: RefCell<Vec<(View, Browser)>>,
+    catalog: RefCell<Catalog>,
+    browser: RefCell<Browser>,
+    selection_bar: RefCell<Option<gtk::Box>>,
     theme: Cell<Theme>,
     reduced: Cell<bool>,
     updating: Cell<bool>,
@@ -151,7 +158,9 @@ impl Shell {
             panels: RefCell::new(panels),
             view: RefCell::new(View::Home),
             history: RefCell::default(),
-            lists: RefCell::new(LISTS.iter().map(|(_, ids)| ids.to_vec()).collect()),
+            catalog: RefCell::default(),
+            browser: RefCell::default(),
+            selection_bar: RefCell::default(),
             theme: Cell::default(),
             reduced: Cell::default(),
             updating: Cell::default(),
@@ -201,8 +210,14 @@ impl Shell {
     }
 
     fn list_art(&self, index: usize, size: i32) -> gtk::Widget {
-        if (1..=7).contains(&index) {
-            return self.cover(index + 9, size).upcast();
+        if let Some(art) = self
+            .catalog
+            .borrow()
+            .lists
+            .get(&index)
+            .and_then(|list| list.art)
+        {
+            return self.cover(art, size).upcast();
         }
         let icon = if index == 0 {
             Icon::Heart.filled(size / 2)
@@ -321,7 +336,21 @@ impl Shell {
 
     fn shortcut(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) -> bool {
         use gdk::Key;
+        let focus = self.root.root().and_then(|r| r.focus());
+        if focus
+            .as_ref()
+            .is_some_and(|f| f.ancestor(gtk::Popover::static_type()).is_some())
+        {
+            return false;
+        }
         if state.contains(gdk::ModifierType::CONTROL_MASK) {
+            if key == Key::a
+                && self.browser.borrow().selected.is_some()
+                && !focus.as_ref().is_some_and(|f| f.is::<gtk::Text>())
+            {
+                self.select_all();
+                return true;
+            }
             if key != Key::k {
                 return false;
             }
@@ -336,9 +365,10 @@ impl Shell {
             self.back();
             return true;
         }
-        let focus = self.root.root().and_then(|r| r.focus());
         if key == Key::Escape {
-            if !self.search.text().is_empty() {
+            if self.browser.borrow().selected.is_some() {
+                self.selection_mode(false);
+            } else if !self.search.text().is_empty() {
                 self.search.set_text("");
             } else if focus.as_ref().is_some_and(|f| f.is::<gtk::Text>()) {
                 if let Some(root) = self.root.root() {
@@ -351,10 +381,13 @@ impl Shell {
             }
             return true;
         }
-        if focus
-            .as_ref()
-            .is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::Scale>())
-        {
+        if focus.as_ref().is_some_and(|f| {
+            f.is::<gtk::Text>()
+                || f.is::<gtk::Scale>()
+                || f.is::<gtk::CheckButton>()
+                || f.is::<gtk::DropDown>()
+                || f.ancestor(gtk::DropDown::static_type()).is_some()
+        }) {
             return false;
         }
         match key {
@@ -380,7 +413,7 @@ impl Shell {
         }
         let old = self.view.replace(view);
         let mut history = self.history.borrow_mut();
-        history.push(old);
+        history.push((old, self.browser.take()));
         if history.len() > 64 {
             history.remove(0);
         }
@@ -389,12 +422,18 @@ impl Shell {
     }
 
     pub fn back(self: &Rc<Self>) {
-        let view = self.history.borrow_mut().pop().unwrap_or_default();
+        let (view, browse) = self.history.borrow_mut().pop().unwrap_or_default();
+        self.browser.replace(browse);
         self.view.replace(view);
         self.show_page();
     }
 
     fn show_page(self: &Rc<Self>) {
+        let stale = matches!(*self.view.borrow(),View::Playlist(id)|View::EditList(Some(id),_)|View::AddSongs(id) if !self.catalog.borrow().lists.contains_key(&id));
+        if stale {
+            self.view.replace(View::Library);
+            self.browser.take();
+        }
         self.updating.set(true);
         let view = self.view.borrow();
         let query = if let View::Search(q) = &*view {
@@ -435,12 +474,15 @@ impl Shell {
             (
                 (l.center - 2 * INSET + 8) / 188,
                 l.center < 600,
+                l.center < 540,
+                l.center < 648,
                 w < 1100,
                 w < 1150,
                 l.center >= 1380,
             )
         };
-        if first || breaks(prev, old_w) != breaks(next, width) {
+        let editing = matches!(*self.view.borrow(), View::EditList(..) | View::AddSongs(_));
+        if first || (!editing && breaks(prev, old_w) != breaks(next, width)) {
             self.page(false);
         }
         let rebuild = first || prev.compact != next.compact || (old_w < 1080) != (width < 1080);
@@ -488,6 +530,9 @@ impl Shell {
                 button.add_css_class("selected");
             }
             name(&button, title);
+            if let View::Playlist(id) = view {
+                self.attach_list_drag(&button, id);
+            }
             self.link(&button, view);
             content.append(&button);
         };
@@ -503,8 +548,14 @@ impl Shell {
         if !rail {
             content.append(&label("PLAYLISTS", "nav-heading"));
         }
-        for (index, (title, _)) in LISTS.iter().enumerate() {
-            add(title, View::Playlist(index), self.list_art(index, 28), true);
+        let catalog = self.catalog.borrow();
+        for &index in catalog.list_ids() {
+            add(
+                &catalog.lists[&index].title,
+                View::Playlist(index),
+                self.list_art(index, 28),
+                true,
+            );
         }
         self.sidebar.set_child(Some(&content));
     }

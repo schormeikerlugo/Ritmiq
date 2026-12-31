@@ -60,6 +60,7 @@ pub const LISTS: &[(&str, &[usize])] = &[
     ("Rock alternativo", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     ("Sin canciones", &[]),
 ];
+pub const PLAYS: &[usize] = &[5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const ART: &[&str] = &[
     include_str!("cover-0.svg"),
     include_str!("cover-1.svg"),

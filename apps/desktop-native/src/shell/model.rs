@@ -27,9 +27,12 @@ pub enum View {
     Playlist(usize),
     Search(String),
     Artist(&'static str),
+    Album(&'static str, &'static str),
     Stats,
     Profile,
-    Save(usize),
+    Save(Vec<usize>),
+    EditList(Option<usize>, Vec<usize>),
+    AddSongs(usize),
     Help,
 }
 
@@ -184,6 +187,11 @@ impl Player {
         self.tracks.push(id);
         self.queue.count = self.tracks.len() as u32;
     }
+    pub fn play_next(&mut self, id: usize) {
+        let next = (self.queue.index as usize + 1).min(self.tracks.len());
+        self.tracks.insert(next, id);
+        self.queue.count = self.tracks.len() as u32;
+    }
     pub fn remove(&mut self, index: usize) {
         if index <= self.queue.index as usize || index >= self.tracks.len() {
             return;
@@ -209,17 +217,27 @@ pub fn time(seconds: u64) -> String {
 }
 
 pub fn matches(query: &str) -> Vec<usize> {
-    let query = query.to_lowercase();
+    let query = fold(query);
     TRACKS
         .iter()
         .enumerate()
         .filter(|(_, track)| {
             [track.title, track.artist, track.album]
                 .iter()
-                .any(|field| field.to_lowercase().contains(query.trim()))
+                .any(|field| fold(field).contains(&query))
         })
         .map(|(i, _)| i)
         .collect()
+}
+
+pub fn fold(value: &str) -> String {
+    gtk::glib::normalize(
+        value.trim().to_lowercase(),
+        gtk::glib::NormalizeMode::Default,
+    )
+    .chars()
+    .filter(|c| !matches!(c, '\u{0300}'..='\u{036f}'))
+    .collect()
 }
 
 #[cfg(test)]

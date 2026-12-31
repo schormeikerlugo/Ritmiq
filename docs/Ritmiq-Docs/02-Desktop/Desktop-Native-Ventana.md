@@ -56,4 +56,6 @@ En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio di
 
 ## Notas / Changelog
 
+- 2026-12-30 — Fase 4: [[Desktop-Native-Biblioteca]] añade el catálogo en memoria, rutas de álbum, creación y edición de listas, selección y filtros. `navigate` y `back` conservan la vista y el estado de navegación de la biblioteca. `View::Save` admite varias pistas. El transporte usa las canciones visibles y el menú permite insertar la siguiente canción. `export-demo.cjs` incluye recuentos de reproducción.
+
 - 2026-12-30 — Versión 2.0.0-alpha.3. Ventana principal, navegación, cola y transporte simulado. Se conservan las muestras en `apps/desktop-native/samples/`.

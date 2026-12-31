@@ -7,22 +7,11 @@ impl Shell {
         content.add_css_class("page");
         let view = self.view.borrow().clone();
         self.song_rows.borrow_mut().clear();
+        self.selection_bar.take();
         match view {
             View::Home => self.home(&content),
-            View::Library => {
-                content.append(&heading("Tu biblioteca", 1));
-                self.tiles(&content, false);
-                content.append(&heading("Canciones", 2));
-                self.songs(&content, (0..TRACKS.len()).collect());
-            }
-            View::Downloads => {
-                content.append(&heading("Descargas", 1));
-                content.append(&label("16 canciones de muestra · 64 MB", "secondary"));
-                self.songs(
-                    &content,
-                    (0..TRACKS.len()).filter(|&id| TRACKS[id].saved).collect(),
-                );
-            }
+            View::Library => self.library(&content, false),
+            View::Downloads => self.library(&content, true),
             View::Playlist(index) => self.playlist(&content, index),
             View::Search(query) => {
                 content.append(&text(&format!("“{query}”"), "section-title"));
@@ -31,18 +20,13 @@ impl Shell {
                     &format!("Resultados en la biblioteca de muestra · {}", results.len()),
                     "secondary",
                 ));
+                self.discovery_links(&content, &query);
                 self.songs(&content, results);
             }
-            View::Artist(artist) => {
-                content.append(&text(artist, "title"));
-                content.append(&heading("Tus canciones", 2));
-                self.songs(
-                    &content,
-                    (0..TRACKS.len())
-                        .filter(|&id| TRACKS[id].artist == artist)
-                        .collect(),
-                );
-            }
+            View::Artist(artist) => self.artist(&content, artist),
+            View::Album(artist, album) => self.album(&content, (artist, album)),
+            View::EditList(id, tracks) => self.edit_list(&content, id, tracks),
+            View::AddSongs(id) => self.add_songs(&content, id),
             View::Stats => {
                 content.append(&heading("Tu actividad", 1));
                 self.metrics(&content);
@@ -77,6 +61,7 @@ impl Shell {
                     ("↑ / ↓", "Volumen ±5 %"),
                     ("M", "Silenciar o restaurar"),
                     ("Ctrl+K / /", "Buscar"),
+                    ("Ctrl+A", "Seleccionar las canciones visibles"),
                     ("Alt+←", "Volver"),
                     ("Esc", "Cerrar o volver"),
                     ("?", "Atajos de teclado"),
@@ -89,26 +74,7 @@ impl Shell {
                     content.append(&line);
                 }
             }
-            View::Save(id) => {
-                content.append(&heading("Guardar en playlist", 2));
-                content.append(&text(TRACKS[id].title, "secondary"));
-                let options = column(4);
-                for (i, (title, _)) in LISTS.iter().enumerate() {
-                    let added = self.lists.borrow()[i].contains(&id);
-                    let button = ui::button(
-                        title,
-                        Some(if added { Icon::Check } else { Icon::Plus }),
-                        Variant::Subtle,
-                        Size::Medium,
-                    );
-                    self.click(&button, move |s| {
-                        s.toggle_member(i, id);
-                        s.back();
-                    });
-                    options.append(&button);
-                }
-                content.append(&options);
-            }
+            View::Save(ids) => self.save_tracks(&content, ids),
         }
         let scroll = self.main.vadjustment();
         let top = if reset { 0.0 } else { scroll.value() };
@@ -171,7 +137,13 @@ impl Shell {
         let columns = ((self.layout.get().center - 2 * INSET + 8) / 188).max(1);
         let grid = column(8);
         let mut line_of_tiles = row(8);
-        let count = if home { 6 } else { LISTS.len() };
+        let catalog = self.catalog.borrow();
+        let keys = catalog.list_ids();
+        let count = if home {
+            1 + keys.len().min(5)
+        } else {
+            keys.len()
+        };
         for i in 0..count {
             if i as i32 % columns == 0 {
                 line_of_tiles = row(8);
@@ -187,9 +159,9 @@ impl Shell {
                 line.append(&art);
                 ("Tu biblioteca", View::Library)
             } else {
-                let index = i - usize::from(home);
+                let index = keys[i - usize::from(home)];
                 line.append(&self.list_art(index, 44));
-                (LISTS[index].0, View::Playlist(index))
+                (catalog.lists[&index].title.as_str(), View::Playlist(index))
             };
             line.append(&text(title, "nav-label"));
             let button = gtk::Button::builder()
@@ -324,27 +296,54 @@ impl Shell {
     }
 
     fn playlist(self: &Rc<Self>, page: &gtk::Box, index: usize) {
-        let tracks = self.lists.borrow()[index].clone();
+        let catalog = self.catalog.borrow();
+        let list = &catalog.lists[&index];
+        let tracks = &list.tracks;
         let count = tracks.len();
         let hero = row(24);
         hero.set_margin_top(8);
-        hero.set_margin_bottom(20);
+        hero.set_margin_bottom(24);
         let w = self.layout.get().center;
         if index == 1 {
             page.add_css_class("night");
         }
         let size = if w < 600 { 112 } else { 232 };
-        hero.append(&self.list_art(index, size));
+        let art = self.list_art(index, size);
+        art.add_css_class("playlist-art");
+        art.set_valign(Align::End);
+        if index == FAVORITES {
+            hero.append(&art);
+        } else {
+            let edit = gtk::Button::builder()
+                .child(&art)
+                .valign(Align::End)
+                .build();
+            name(&edit, "Cambiar portada");
+            self.link(&edit, View::EditList(Some(index), vec![]));
+            hero.append(&edit);
+        }
         let details = column(8);
-        details.set_valign(Align::Center);
+        details.set_valign(Align::End);
+        details.set_margin_bottom(12);
         details.append(&label("PLAYLIST", "eyebrow"));
-        let title = label(LISTS[index].0, "playlist-title");
+        let title = label(&list.title, "playlist-title");
         title.set_wrap(true);
         title.set_wrap_mode(pango::WrapMode::WordChar);
         title.set_hexpand(true);
         title.set_lines(2);
         title.set_ellipsize(pango::EllipsizeMode::End);
         title.set_max_width_chars(1);
+        let attrs = pango::AttrList::new();
+        let pixels = if w < 600 {
+            32
+        } else {
+            (self.dimensions.get().0 * 6 / 100).clamp(48, 96)
+        };
+        attrs.insert(pango::AttrInt::new_line_height_absolute(
+            pixels * pango::SCALE,
+        ));
+        attrs.insert(pango::AttrSize::new_size_absolute(pixels * pango::SCALE));
+        title.set_attributes(Some(&attrs));
         if w < 600 {
             title.add_css_class("small");
         } else if self.dimensions.get().0 < 1150 {
@@ -360,56 +359,21 @@ impl Shell {
             ),
             "secondary",
         ));
-        let saved = tracks.iter().filter(|&&id| TRACKS[id].saved).count();
-        details.append(&label(&format!("{saved}/{count} descargadas"), "eyebrow"));
+        let saved = tracks
+            .iter()
+            .filter(|id| catalog.downloaded.contains(id))
+            .count();
+        let badge = label(&format!("↓  {saved}/{count} descargadas"), "offline-badge");
+        badge.set_halign(Align::Start);
+        details.append(&badge);
         hero.append(&details);
         page.append(&hero);
-        let actions = row(12);
-        let play = ui::icon_button(Icon::Play, "Reproducir playlist");
-        play.set_child(Some(&Icon::Play.filled(26)));
-        play.add_css_class("big-play");
-        play.set_sensitive(count > 0);
-        let all = tracks.clone();
-        self.click(&play, move |s| s.play(all.clone(), 0));
-        actions.append(&play);
-        let shuffle = ui::icon_button(Icon::Shuffle, "Reproducir aleatorio");
-        shuffle.set_sensitive(count > 0);
-        let all = tracks.clone();
-        self.click(&shuffle, move |s| {
-            s.player.borrow_mut().queue.shuffle = 1;
-            s.play(all.clone(), glib::random_int() as usize % count);
-        });
-        actions.append(&shuffle);
-        let filter = ui::search("Filtrar canciones…");
-        filter.set_width_chars(8);
-        filter.set_max_width_chars(26);
-        let space = row(0);
-        space.set_hexpand(true);
-        actions.append(&space);
-        actions.append(&filter);
-        page.append(&actions);
-        self.songs(page, tracks);
-        let weak = Rc::downgrade(self);
-        filter.connect_changed(move |entry| {
-            if let Some(s) = weak.upgrade() {
-                let hits = model::matches(&entry.text());
-                for (id, line) in s.song_rows.borrow().iter() {
-                    line.set_visible(hits.contains(id));
-                }
-            }
-        });
+        drop(catalog);
+        self.playlist_actions(page, index);
     }
 
     pub(super) fn toggle_member(self: &Rc<Self>, index: usize, id: usize) {
-        {
-            let mut lists = self.lists.borrow_mut();
-            let list = &mut lists[index];
-            if list.contains(&id) {
-                list.retain(|&t| t != id)
-            } else {
-                list.push(id);
-            }
-        }
+        self.catalog.borrow_mut().toggle(index, &[id]);
         if *self.view.borrow() == View::Playlist(index) {
             self.page(false);
         }
@@ -432,48 +396,6 @@ impl Shell {
         meta.append(&text(track.artist, "secondary"));
         item.append(&meta);
         item
-    }
-
-    fn songs(self: &Rc<Self>, page: &gtk::Box, ids: Vec<usize>) {
-        if ids.is_empty() {
-            page.append(&label("No hay canciones para mostrar.", "secondary"));
-            return;
-        }
-        let list = column(0);
-        let ids = Rc::new(ids);
-        for (i, &id) in ids.iter().enumerate() {
-            let line = row(12);
-            line.add_css_class("song");
-            let index = label(&(i + 1).to_string(), "mono");
-            index.set_width_chars(3);
-            line.append(&index);
-            let play = gtk::Button::builder()
-                .child(&self.track(id, 44))
-                .hexpand(true)
-                .build();
-            name(&play, &format!("Reproducir {}", TRACKS[id].title));
-            let songs = ids.clone();
-            self.click(&play, move |s| s.play((*songs).clone(), i));
-            line.append(&play);
-            if TRACKS[id].saved {
-                let saved = Icon::ArrowDownToLine.image(14);
-                saved.add_css_class("saved");
-                saved.set_tooltip_text(Some("Descargada"));
-                line.append(&saved);
-            }
-            line.append(&label(&model::time(TRACKS[id].seconds as u64), "secondary"));
-            let add = ui::icon_button(Icon::ListPlus, "Añadir a la cola");
-            self.click(&add, move |s| {
-                s.change_player(|p| p.append(id));
-            });
-            line.append(&add);
-            let save = ui::icon_button(Icon::Plus, "Guardar en playlist");
-            self.link(&save, View::Save(id));
-            line.append(&save);
-            self.song_rows.borrow_mut().push((id, line.clone()));
-            list.append(&line);
-        }
-        page.append(&list);
     }
 
     pub(super) fn highlight(&self) {

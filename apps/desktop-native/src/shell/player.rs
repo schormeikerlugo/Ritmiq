@@ -46,10 +46,18 @@ impl Shell {
     pub fn toggle_play(self: &Rc<Self>) {
         if self.player.borrow().current().is_none() {
             let tracks = match &*self.view.borrow() {
-                View::Playlist(i) => self.lists.borrow()[*i].clone(),
+                View::Playlist(_)
+                | View::Album(..)
+                | View::Artist(_)
+                | View::Downloads
+                | View::Library
+                    if !self.song_rows.borrow().is_empty() =>
+                {
+                    self.visible_songs()
+                }
+                View::Playlist(_) | View::Downloads => Vec::new(),
                 View::Search(q) => model::matches(q),
-                View::Downloads => (0..TRACKS.len()).filter(|&i| TRACKS[i].saved).collect(),
-                _ => (0..TRACKS.len()).collect(),
+                _ => self.catalog.borrow().songs(&Browser::default()),
             };
             self.play(tracks, 0);
         } else {
@@ -193,7 +201,7 @@ impl Shell {
         let save = self.control(Icon::Plus, "Guardar en playlist", |s| {
             let id = s.player.borrow().current();
             if let Some(id) = id {
-                s.navigate(View::Save(id));
+                s.navigate(View::Save(vec![id]));
             }
         });
         let share = self.control(Icon::Share2, "Compartir con un amigo", |s| {
@@ -404,7 +412,7 @@ impl Shell {
         bar.save.set_visible(has);
         bar.share
             .set_visible(has && self.dimensions.get().0 >= 1080);
-        let liked = current.is_some_and(|id| self.lists.borrow()[0].contains(&id));
+        let liked = current.is_some_and(|id| self.catalog.borrow().liked(id));
         toggle(&bar.favorite, liked);
         name(
             &bar.favorite,
