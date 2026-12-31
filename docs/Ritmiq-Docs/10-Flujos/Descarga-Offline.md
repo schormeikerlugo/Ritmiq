@@ -3,7 +3,7 @@ tipo: flujo
 capa: flujo
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 tags: [flujo, descarga, offline, cache-compartido]
 ---
 
@@ -83,4 +83,5 @@ sequenceDiagram
 - PWA: [[local-downloads]], [[dexie-adapter]].
 
 ## Notas / Changelog
+- 2026-12-30: la primera descarga completa confirmada por servidor y cliente permite corregir el catálogo de pistas nuevas. [[20261230-music-catalog]] explica los límites y la autenticación.
 - 2026-05-22: F8.

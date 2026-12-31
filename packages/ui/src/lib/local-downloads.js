@@ -232,7 +232,9 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
     const base = signed ?? withTokenInUrl(
       `${reachable.replace(/\/$/, '')}/stream/${encodeURIComponent(trackId)}${ytQs}`
     );
-    url = base.replace('/stream/', '/download/');
+    const target = new URL(base.replace('/stream/', '/download/'));
+    target.searchParams.set('confirm', '1');
+    url = target.href;
   } else if (ytId) {
     const sup = import.meta.env.VITE_SUPABASE_URL;
     if (!sup) throw new Error('Conecta tu PC para descargar canciones.');
@@ -271,6 +273,9 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
   }
   if (onProgress) onProgress(100);
 
+  if (!received || (total > 0 && received !== total) || !/^(audio\/|video\/mp4|application\/octet-stream)/i.test(mime)) {
+    throw new Error('El servidor no entregó un archivo de audio completo.');
+  }
   const blob = new Blob(chunks, { type: mime });
   await db.table('audioBlobs').put({
     trackId,
@@ -279,6 +284,8 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
     size: blob.size,
     downloadedAt: new Date().toISOString(),
   });
+  const receipt = res.headers.get('X-Ritmiq-Delivery');
+  if (receipt && res.status === 200) void confirmDelivery(trackId, receipt);
 
   // Revocar object URL viejo si lo había, así la próxima reproducción usa el nuevo blob.
   const old = objectUrls.get(trackId);
@@ -288,6 +295,17 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
   requestPersistOnce();
 
   return { size: blob.size, mime };
+}
+
+async function confirmDelivery(track, token) {
+  // The host can still be reporting the completed transfer to Supabase.
+  for (const delay of [0, 600, 1800, 5000, 15000]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      const { data } = await supabase.rpc('music_confirm', { p_track: track, p_token: token });
+      if (data === true) return;
+    } catch { /* a local download stays playable even without connectivity */ }
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────────────
@@ -347,6 +365,7 @@ async function cacheTracksNow(tracks, userId) {
     title: t.title,
     artist: t.artist ?? null,
     album: t.album ?? null,
+    metadataEdited: !!t.metadataEdited,
     durationSeconds: t.durationSeconds ?? null,
     coverUrl: t.coverUrl ?? null,
     createdAt: t.createdAt ?? null,

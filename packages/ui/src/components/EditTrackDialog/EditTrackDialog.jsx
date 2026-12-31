@@ -17,12 +17,8 @@
  *   4. Si el track esta sonando, el Player + NowPlaying + MediaSession
  *      se actualizan automaticamente (side effect en library.updateMeta).
  *   5. Realtime propaga el UPDATE a otros devices del mismo user.
- *   6. Fire-and-forget: contribuye al diccionario global tracks_global.
- *      Si era el primer humano publicando ese ytId, su edicion se
- *      vuelve canonica para futuros usuarios.
- *
- * IMPORTANTE: la edicion solo afecta SU biblioteca personal. Otros users
- * con el mismo ytId no ven cambios. tracks_global respeta first-write-wins.
+ *   6. Compartir con el catálogo es opcional, con permisos comprobados
+ *      por Supabase. La portada manual siempre pertenece a la cuenta.
  *
  * @module @ritmiq/ui/components/EditTrackDialog
  */
@@ -35,6 +31,7 @@ import styles from './EditTrackDialog.module.css';
 import { TrackImg } from '../primitives/TrackImg.jsx';
 import { artCandidates } from '../../lib/lan-client.js';
 import { isYouTubeThumb } from '../../lib/track-art.js';
+import { supabase } from '../../lib/supabase.js';
 
 /**
  * @param {Object} props
@@ -56,6 +53,19 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
   const [searchError, setSearchError] = useState(null);
   const [error, setError] = useState(null);
   const titleRef = useRef(null);
+  const [access, setAccess] = useState(null);
+  const [shared, setShared] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (track?.id) supabase.rpc('music_access', { p_track: track.id }).then(({ data }) => {
+      if (!active || !data) return;
+      if (data.title !== track.title || (data.artist ?? '') !== (track.artist ?? '')) {
+        setError('La canción cambió. Actualiza la biblioteca para editarla.');
+        setAccess({ stale: true });
+      } else setAccess(data);
+    });
+    return () => { active = false; };
+  }, [track?.id]);
 
   useEffect(() => {
     const t = setTimeout(() => titleRef.current?.focus(), 50);
@@ -72,7 +82,7 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
     cover === undefined;
   const hasManualCover = !!track?.coverUrl && !isYouTubeThumb(track.coverUrl);
 
-  const searchCovers = async () => {
+  const searchCovers = async (identify = false) => {
     setSearching(true);
     setSearchError(null);
     try {
@@ -80,6 +90,13 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
         title: titleClean, artist: artistClean, durationSeconds: track?.durationSeconds ?? null,
       });
       setCands(candidates ?? []);
+      if (identify && candidates?.length) {
+        const best = candidates[0];
+        setTitle(best.title);
+        setArtist(best.artist);
+        setAlbum(best.album ?? album);
+        if (!hasManualCover && cover === undefined) setCover(best.cover);
+      }
     } catch (e) {
       setSearchError('No se pudo buscar ahora. Inténtalo más tarde.');
     } finally {
@@ -90,7 +107,7 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
   // identificada por el servidor se aplica sola encima).
   const useAutomatic = () => setCover(track?.ytId ? `https://i.ytimg.com/vi/${track.ytId}/hqdefault.jpg` : '');
   const titleInvalid = titleClean.length === 0;
-  const canSave = !pristine && !titleInvalid && !saving;
+  const canSave = (!pristine || shared) && !access?.stale && !titleInvalid && !saving && (!shared || !!artistClean);
 
   const handleSave = async (e) => {
     e?.preventDefault?.();
@@ -103,7 +120,7 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
         artist: artistClean || null,
         album: albumClean || null,
         ...(cover !== undefined && { coverUrl: cover }),
-      });
+      }, { version: access?.version, action: !shared ? 'personal' : access?.can_edit ? 'catalog' : 'suggest' });
       onSaved?.(next);
       onClose();
     } catch (err) {
@@ -161,8 +178,11 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
         </div>
 
         <div className={styles.coverActions}>
-          <Button type="button" variant="subtle" size="sm" iconLeft="Search" onClick={searchCovers} loading={searching} loadingText="Buscando…">
+          <Button type="button" variant="subtle" size="sm" iconLeft="Search" onClick={() => searchCovers()} loading={searching} loadingText="Buscando…">
             Buscar portada
+          </Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => searchCovers(true)} disabled={searching}>
+            Identificar automáticamente
           </Button>
           {(hasManualCover || (cover !== undefined && !isYouTubeThumb(cover))) && (
             <Button type="button" variant="ghost" size="sm" onClick={useAutomatic}>
@@ -236,11 +256,23 @@ export function EditTrackDialog({ track, onClose, onSaved }) {
           placeholder="Nombre del álbum"
         />
 
+        {track.ytId && access?.version && <label className={styles.hint}>
+          <input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />
+          {access.can_edit ? 'Publicar también el título, artista y álbum en el catálogo' : 'Proponer esta corrección al administrador'}
+        </label>}
+        {access?.can_restore && <Button type="button" variant="ghost" size="sm" disabled={saving}
+          onClick={async () => {
+            if (!window.confirm('¿Recuperar los datos originales de tu biblioteca?')) return;
+            setSaving(true);
+            try {
+              const next = await updateMeta(track.id, {}, { action: 'restore', version: access.version });
+              onSaved?.(next); onClose();
+            } catch (e) { setError(e.message); } finally { setSaving(false); }
+          }}>Restaurar original</Button>}
         <p className={styles.hint}>
           <Icon name="Info" size={12} />
-          Los cambios solo afectan a tu biblioteca personal y a tus otros
-          dispositivos. Si eres el primero en limpiar este título en la
-          red Ritmiq, futuros usuarios lo verán así también.
+          {shared ? 'Tu portada sigue siendo personal. Las bibliotecas de otras personas se conservan.' :
+            'Solo cambia tu biblioteca. Revisa la versión de la canción antes de guardar.'}
         </p>
 
         <FormError onDismiss={() => setError(null)}>{error}</FormError>

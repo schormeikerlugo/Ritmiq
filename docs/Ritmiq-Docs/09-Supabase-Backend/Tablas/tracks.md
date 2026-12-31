@@ -3,12 +3,14 @@ tipo: tabla
 capa: supabase
 plataforma: backend
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: supabase/migrations/20260507000000_initial_schema.sql
 tags: [tabla, tracks, biblioteca, rls]
 ---
 
 # `tracks`
+
+`metadata_edited` marca los cambios personales de título, artista, álbum o portada. La inserción de canciones de YouTube nuevas limpia sufijos conocidos y prioriza correcciones aprobadas del catálogo. La revisión de filas existentes requiere confirmación. `music_edit` controla la versión, guarda el original y permite restaurarlo. Véase [[20261230-music-catalog]].
 
 > Biblioteca de tracks por usuario. RLS owner-only.
 
@@ -56,4 +58,5 @@ BEFORE UPDATE: touch_updated_at() → new.updated_at := now()
 - [[dexie-adapter]] en PWA (cache local).
 
 ## Notas / Changelog
+- 2026-12-30: edición por cuenta, restauración y revisión de información musical.
 - 2026-05-22: tabla del schema inicial.

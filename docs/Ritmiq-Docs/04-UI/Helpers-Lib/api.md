@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/lib/api.js
 tags: [helper, api, desktop, pwa, ipc, adaptador]
 ---
@@ -189,4 +189,5 @@ Prácticamente todos los stores y hooks que realizan operaciones de red: [[libra
 | `pwaProgressListeners` como array (no Set) | Múltiples registros del mismo listener → callback llamado N veces por evento. |
 
 ## Notas / Changelog
+- 2026-12-30: `rowToTrack` conserva `metadata_edited` como `metadataEdited` para distinguir correcciones personales.
 - 2026-05-22: nivel pleno. Nota central de F5 — es el adaptador que unifica Desktop y PWA.

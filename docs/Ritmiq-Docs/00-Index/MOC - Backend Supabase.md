@@ -3,7 +3,7 @@ tipo: moc
 capa: supabase
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-28
+ultima-revision: 2026-12-30
 tags: [moc, supabase, backend]
 ---
 
@@ -30,6 +30,8 @@ SORT file.name ASC
 ```
 
 ## Migraciones
+
+- [[20261230-music-catalog]] — revisión de títulos, propuestas y derechos de edición.
 
 ```dataview
 TABLE estado, ultima-revision

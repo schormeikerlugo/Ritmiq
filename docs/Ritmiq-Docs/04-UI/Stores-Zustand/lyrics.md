@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-27
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/stores/lyrics.js
 tags: [store, lyrics, lrclib, cache, edge-function]
 ---
@@ -96,5 +96,6 @@ Filtra metadata `[ti:Title]`, `[ar:Artist]` (no son timestamps). Ordena por `tim
 - **LRC malformado** (timestamps inválidos): `parseLrc()` los descarta silenciosamente; quedan menos líneas.
 
 ## Changelog
+- 2026-12-30: la clave combina vídeo, artista, título y duración. Una edición personal consulta la letra con los datos propios para evitar reutilizar otra identificación.
 
 - 2026-05-27 — Creado en Fase 4.1. Commit `1375f40`.

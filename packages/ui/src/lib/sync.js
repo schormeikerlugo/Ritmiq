@@ -29,6 +29,7 @@ function rowToTrack(row) {
     ytId: row.yt_id,
     title: row.title,
     artist: row.artist,
+    metadataEdited: !!row.metadata_edited,
     album: row.album,
     durationSeconds: row.duration_seconds,
     coverUrl: rewriteHost(row.cover_url),
@@ -56,12 +57,14 @@ function trackToRow(t) {
 
 /** @returns {Promise<Track[]>} */
 export async function pullTracks() {
-  const { data, error } = await supabase
-    .from('tracks')
-    .select('*')
-    .order('created_at', { ascending: false });
-  if (error) throw error;
-  return (data ?? []).map(rowToTrack);
+  const result = [];
+  for (;;) {
+    const { data, error } = await supabase.from('tracks').select('*')
+      .order('created_at', { ascending: false }).order('id').range(result.length, result.length + 499);
+    if (error) throw error;
+    result.push(...(data ?? []).map(rowToTrack));
+    if (!data || data.length < 500) return result;
+  }
 }
 
 /** @param {Track} track */

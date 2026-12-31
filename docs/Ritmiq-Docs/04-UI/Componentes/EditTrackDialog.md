@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-24
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/components/EditTrackDialog/EditTrackDialog.jsx
 tags: [componente, editar, track, modal, p2p, knowledge-base]
 ---
@@ -34,10 +34,10 @@ Cuando el user presiona "Guardar", se invoca [[library|library.updateMeta]]`(tra
 1. **Optimistic update**: el store `useLibraryStore.tracks` se actualiza inmediato.
 2. **Player sync**: si el track editado coincide con `currentTrack`, se reemplaza en el store del player → la barra del Player y NowPlaying se refrescan en vivo. El `MediaSession.metadata` también se refresca automáticamente vía el `useEffect[currentTrack]` de `use-player.js` (lockscreen / AirPods).
 3. **Queue sync**: cualquier ocurrencia del track en `queue` también se reemplaza.
-4. **Persiste a Supabase** vía `pushTrack` con `tryOrQueue` (resiliente offline).
+4. **Persiste en Supabase** vía `music_edit` con versión cuando hay conexión. El modo sin conexión conserva `pushTrack` con `tryOrQueue` para cambios personales.
 5. **Desktop**: replica a SQLite local vía nuevo IPC `library:update` → `apps/desktop/main/ipc.js`.
 6. **Realtime**: el UPDATE en Supabase llega a los otros devices del mismo user vía `applyRemote` (sin código nuevo).
-7. **Fire-and-forget**: invoca [[publish-meta-edit|publishMyMetaEdit]] que llama a [[publish-track-meta]] con los valores limpios. Si era el primer humano publicando ese `ytId`, su edición se vuelve canónica para futuros usuarios en [[tracks_global]] (first-write-wins). Si ya estaba canonizado, solo incrementa `contribution_count`.
+7. El usuario elige si quiere publicar o proponer el cambio según `music_access`. La edición privada no se envía al diccionario. `restore` recupera los datos personales anteriores a la primera edición registrada.
 
 ## Validación
 
@@ -60,7 +60,7 @@ Cuando el user presiona "Guardar", se invoca [[library|library.updateMeta]]`(tra
 - La edición es **per-user**. Otros usuarios con el mismo `ytId` en su biblioteca **NO ven cambios**.
 - El UPDATE en [[tracks]] respeta RLS `owner-only`.
 - La contribución a [[tracks_global]] es anónima (sin `user_id`, sin IP, sin device).
-- Si era el primer humano publicando ese yt_id → su edición se canoniza para la red. Si no → solo incrementa `contribution_count`.
+- El permiso de catálogo se comprueba en Supabase. Véase [[20261230-music-catalog]].
 
 ## Edge cases manejados
 
@@ -78,6 +78,7 @@ Cuando el user presiona "Guardar", se invoca [[library|library.updateMeta]]`(tra
 - Sistema de votos federado para [[tracks_global]] (modelo MusicBrainz, F2).
 
 ## Changelog
+- 2026-12-30: identificación automática con vista previa, propuestas, publicación y restauración personal.
 
 - 2026-05-24: añadido campo `album` opcional (3er input). Antes diferido, ahora incluido. Backend ya lo soportaba sin cambios — solo +10 LOC en el JSX.
 

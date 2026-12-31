@@ -3,7 +3,7 @@ tipo: componente
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/components/SettingsView/SettingsView.jsx
 tags: [componente, settings, ajustes, secciones, drill-down]
 ---
@@ -57,4 +57,5 @@ Controlado por `setSettingsSubview` de [[view]] store.
 | About | [[api]] (`ytdlpInfo`, `ytdlpUpdate`) |
 
 ## Notas / Changelog
+- 2026-12-30: `MusicReview` en Biblioteca llama a `music_review`, `music_apply` y `music_decide` para vista previa, confirmación y propuestas según [[20261230-music-catalog]].
 - 2026-05-22: nivel pleno. Nota simplificada dado el tamaño del componente (2214 líneas con subsecciones).

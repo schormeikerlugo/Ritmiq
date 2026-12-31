@@ -22,7 +22,12 @@ import styles from './ArtistInfoPanel.module.css';
 import { TrackImg } from '../primitives/TrackImg.jsx';
 
 /** @param {{ artistName: string }} props */
-export function ArtistInfoPanel({ artistName }) {
+function artistKey(name) {
+  return (name ?? '').trim().replace(/(\s+-\s*topic|vevo)$/i, '').trim();
+}
+
+export function ArtistInfoPanel({ artistName: rawName }) {
+  const artistName = artistKey(rawName);
   const fetchArtist = useArtistStore((s) => s.fetch);
   const details = useArtistStore((s) => s.details[artistName]);
   const tracks = useLibraryStore((s) => s.tracks);
@@ -32,6 +37,7 @@ export function ArtistInfoPanel({ artistName }) {
   const [bioExpanded, setBioExpanded] = useState(false);
 
   useEffect(() => {
+    setBioExpanded(false);
     if (artistName) fetchArtist(artistName);
   }, [artistName, fetchArtist]);
 
@@ -39,7 +45,7 @@ export function ArtistInfoPanel({ artistName }) {
 
   // Canciones del artista presentes en la biblioteca del user.
   const artistTracks = tracks.filter(
-    (t) => (t.artist ?? '').toLowerCase() === artistName.toLowerCase()
+    (t) => artistKey(t.artist).toLowerCase() === artistName.toLowerCase()
   );
 
   const onPlayFromLib = (idx) => {
@@ -52,7 +58,7 @@ export function ArtistInfoPanel({ artistName }) {
   };
 
   const loading = details?.loading;
-  const heroImage = details?.heroImage ?? details?.image ?? artistTracks[0]?.coverUrl ?? null;
+  const heroImage = details?.heroImage ?? details?.image ?? null;
   const listeners = details?.listeners;
   const bio = details?.bio ?? '';
   const similar = details?.similar ?? [];
@@ -75,12 +81,13 @@ export function ArtistInfoPanel({ artistName }) {
           </button>
           {listeners && (
             <p className={styles.listeners}>
-              {formatListeners(listeners)} oyentes mensuales
+              {formatListeners(listeners)} oyentes en Last.fm
             </p>
           )}
           {bio && (
             <div className={styles.bioBox}>
               <p className={styles.bio} data-expanded={bioExpanded}>{bio}</p>
+              {details?.bioUrl && <a className={styles.bioToggle} href={details.bioUrl} target="_blank" rel="noopener noreferrer">Fuente: {details.bioUrl.includes('wikipedia.org') ? 'Wikipedia' : 'Last.fm'}</a>}
               {bio.length > 240 && (
                 <button
                   type="button"
