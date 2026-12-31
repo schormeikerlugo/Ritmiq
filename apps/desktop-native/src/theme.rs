@@ -25,7 +25,8 @@ pub fn install() -> Result<(), String> {
     provider.load_from_string(concat!(
         include_str!(concat!(env!("OUT_DIR"), "/tokens.css")),
         include_str!("design.css"),
-        include_str!("activity.css")
+        include_str!("activity.css"),
+        include_str!("shell/style.css")
     ));
     if !errors.borrow().is_empty() {
         return Err(errors.borrow().join("\n"));

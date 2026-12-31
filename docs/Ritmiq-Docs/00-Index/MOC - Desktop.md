@@ -10,7 +10,8 @@ tags: [moc, desktop]
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
-- [[Desktop-Native-Diseno]] — `apps/desktop-native/` (Rust + GTK4, galería de componentes de la fase 2).
+- [[Desktop-Native-Ventana]] — `apps/desktop-native/` (Rust + GTK4, fase 3: navegación y transporte simulado).
+- [[Desktop-Native-Diseno]] — sistema de diseño y galería `--gallery` de la fase 2.
 
 ## Procesos
 

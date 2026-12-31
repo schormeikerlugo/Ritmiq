@@ -1,11 +1,12 @@
 [package]
 name = "ritmiq-native"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 edition = "2024"
 rust-version = "1.92"
 publish = false
 
 [dependencies]
+ritmiq-playback = { path = "../../crates/ritmiq-playback" }
 gtk = { package = "gtk4", version = "0.11.5", features = ["v4_22"] }
 pango = { version = "0.22", features = ["v1_56"] }
 rustix = { version = "1", features = ["fs"] }

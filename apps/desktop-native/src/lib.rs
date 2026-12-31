@@ -1,14 +1,18 @@
-//! Native design system. No player, account, network or database dependencies.
+//! Native desktop shell. Playback is simulated; no account, network or storage.
 pub mod activity;
 pub mod assets;
 pub mod components;
 pub mod gallery;
+pub mod shell;
 pub mod theme;
 
 pub mod layout {
     include!(concat!(env!("OUT_DIR"), "/layout.rs"));
     pub const QUEUE: i32 = 340;
     pub const NOW_PLAYING: i32 = 380;
+    pub const RAIL: i32 = 64;
+    pub const MIN_CENTER: i32 = 440;
+    pub const FRAME: i32 = 5 * GAP;
 
     pub fn player_height(height: i32) -> i32 {
         if height <= 720 { 60 } else { PLAYER }

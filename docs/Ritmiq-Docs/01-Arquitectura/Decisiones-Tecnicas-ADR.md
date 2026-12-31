@@ -457,4 +457,10 @@ Ritmiq Native mantiene su propio proyecto Cargo y un ejecutable de demostración
 
 El catálogo aislado permite comprobar tema, foco, movimiento y geometría antes de integrar la ventana principal. La fase 3 reutilizará los controles con el catálogo como banco de pruebas. Véanse [[Desktop-Native-Diseno]] y [[Desktop-Referencia-Visual]].
 
+## ADR-057 — Ventana y paneles adaptables en GTK4 (2026-12-30)
+
+El ejecutable nativo abre la ventana principal de prueba. El controlador de la ventana conserva la navegación y la cola al cambiar de vista. Reutiliza `ritmiq-playback` para avanzar, retroceder y repetir. El tiempo de reproducción procede de un reloj monotónico simulado en memoria, separado del futuro motor de audio.
+
+Con ambos paneles solicitados la disposición de Electron deja solo 106 px de centro a 934×1000. En GTK4 el ancho mínimo reservado al centro es 440 px. Desde 1440 px caben juntos el lateral de 240 px, la cola de 340 px y el artista o la letra de 380 px. Por debajo de ese umbral se prioriza el último panel solicitado y se recupera el otro al cerrar o ampliar. Si hace falta, la navegación pasa a 64 px de iconos. Véanse [[Desktop-Native-Ventana]] y [[Desktop-Referencia-Visual]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

@@ -27,7 +27,7 @@ Fase 2 de [[Decisiones-Tecnicas-ADR#ADR-056 — Sistema de diseño nativo en Lin
 
 ## Compilación y módulos
 
-Desde el repositorio: `cargo run --locked --release --manifest-path apps/desktop-native/Cargo.toml`. Linux con Rust ≥1.92, GTK ≥4.22, Pango ≥1.56, pkg-config y bibliotecas de desarrollo. Instrucciones y capturas en `apps/desktop-native/README.md`.
+Desde el repositorio: `cargo run --locked --release --manifest-path apps/desktop-native/Cargo.toml -- --gallery`. Sin la opción de galería se abre [[Desktop-Native-Ventana]]. Linux con Rust ≥1.92, GTK ≥4.22, Pango ≥1.56, pkg-config y bibliotecas de desarrollo. Instrucciones y capturas en `apps/desktop-native/README.md`.
 
 - `build.rs` extrae colores, fuentes, medidas, tiempos y curvas de `packages/ui/src/styles/tokens.css`. Convierte rem a px con base 16 y separa los cambios de tema claro. Genera las constantes de disposición y el enum de 93 iconos. `lib.rs` expone módulos y `layout::player_height(height)` conserva el corte en 720 px.
 - `main.rs` inicializa GTK y mantiene `assets::Fonts` vivo durante toda la sesión. `assets.rs` registra las fuentes con Pango mediante descriptores anónimos de Linux y comprueba la familia resuelta. `Icon::image(size)` y `Icon::filled(size)` adaptan los trazos Lucide a colores simbólicos de GtkSvg. `logo(width)` y `window_icon()` reutilizan las marcas de la UI compartida. Las licencias se consultan con `--licenses`.
@@ -45,5 +45,7 @@ Se validó en Arch con GTK 4.24.2 y en Fedora con GTK 4.22.5. Las 17 imágenes e
 Contra Electron se comparó el par de tarjetas de Inicio. El error medio absoluto por canal en escala 0–255 fue 0,763–2,063 en Arch y 1,436–3,340 en Fedora. Las diferencias se concentran en las fuentes, los bordes, los brillos y los degradados. Electron en Fedora empleaba Liberation Sans. En Wayland Fedora también informó dos referencias ausentes del tema de usuario, `libadwaita.css` y `libadwaita-tweaks.css`; se conservó la configuración local.
 
 ## Notas / Changelog
+
+- 2026-12-30 — Fase 3: `main.rs` selecciona la ventana normal o `--gallery`, `lib.rs` expone `shell` y las constantes adaptables, `theme.rs` carga los estilos de la ventana y `examples/verify.rs` comparte los auxiliares de captura con `examples/shell.rs`. Se mantiene el recorrido de la fase 2.
 
 - 2026-12-30 — Versión 2.0.0-alpha.2. Se incorpora el catálogo GTK4, pruebas de componentes y comparación visual. Pendiente la ventana de aplicación, navegación y barra de reproducción de la fase 3.

@@ -492,12 +492,17 @@ dependencies = [
 
 [[package]]
 name = "ritmiq-native"
-version = "2.0.0-alpha.2"
+version = "2.0.0-alpha.3"
 dependencies = [
  "gtk4",
  "pango",
+ "ritmiq-playback",
  "rustix",
 ]
+
+[[package]]
+name = "ritmiq-playback"
+version = "0.1.0"
 
 [[package]]
 name = "rustix"

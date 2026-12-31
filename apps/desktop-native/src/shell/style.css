@@ -1,0 +1,111 @@
+.ritmiq.shell { background: black; }
+.shell .sidebar, .shell .topbar, .shell .side-panel { background: var(--color-bg-1); border-radius: 12px; border:none; box-shadow:none; }
+.shell .main { background: var(--color-bg-0); border-radius: 12px; }
+.shell .nav { padding: 24px 12px; }
+.shell .rail { padding: 24px 6px; }
+.shell .brand { margin: 0 0 20px 12px; min-height: 32px; }
+.shell .rail .brand { margin-left: 0; color: var(--color-accent); }
+.shell button.nav-link {
+  border-radius: 8px;
+  min-height: 45px;
+  padding: 0 14px;
+  color: var(--color-text-2);
+}
+.shell .rail button.nav-link { padding: 0 12px; }
+.shell .rail button.nav-link:not(.list-link) { padding: 0 16px; }
+.shell .nav-label { font-family: var(--font-sans); font-size: 14px; font-weight: 600; }
+.shell button.nav-link:hover { background: var(--color-bg-2); color: var(--color-text-1); }
+.shell button.nav-link.selected {
+  background: var(--color-bg-2);
+  color: var(--color-text-1);
+  box-shadow: inset 3px 0 var(--color-accent);
+}
+.shell button.selected image:not(.cover) { color: var(--color-accent); }
+.shell .nav-heading { margin: 20px 0 4px 12px; color: var(--color-text-3); font-size: 12px; font-weight: 600; letter-spacing: 1px; min-height: 18px; }
+.shell button.list-link { padding: 0 12px; min-height: 52px; }
+.shell .topbar { padding: 8px 12px; min-height: 40px; }
+.shell .topbar entry.search { padding: 0 16px; }
+.shell .topbar entry.search placeholder { color: var(--color-text-3); opacity: 1; }
+.shell .shortcut { font: 10px var(--font-mono); color: var(--color-text-3); margin-right:12px; background:var(--color-bg-3); border-radius:4px; padding: 2px; }
+.shell .cover.avatar { border-radius: 50%; }
+.shell .online { min-width:6px; min-height:6px; border-radius:50%; border:2px solid var(--color-bg-1); background:var(--color-success); }
+.shell scrollbar { background:transparent; border:none; }
+.shell scrollbar slider { background: var(--color-bg-3); border:none; min-width:5px; }
+.shell scrollbar.overlay-indicator:not(.hovering) { opacity:0; }
+.shell .cover, .shell .library-art, .shell .heart-art { border-radius: 4px; }
+.shell .library-art { color: white; background: linear-gradient(135deg,#7c5cff,#5cd0ff); }
+.shell .heart-art { color: white; background: linear-gradient(135deg,#ff5d6c,#ff9966); }
+.shell popover contents { background: var(--color-bg-1); color: var(--color-text-1); padding: 16px; }
+.shell .page { padding: 24px; }
+.shell .greeting { min-height: 72px; font-variation-settings: "opsz" 14; }
+.shell .greeting.small, .shell .playlist-title.small { font-size: 32px; }
+.shell .subtitle { color: var(--color-text-2); min-height: 24px; }
+.shell button.quick {
+  min-height: 44px;
+  padding: 9px 15px 9px 9px;
+  border-radius: 4px;
+  background: rgba(255,255,255,.06);
+}
+.shell button.quick:hover, .shell button.music-card:hover { background: rgba(255,255,255,.12); }
+.light.shell button.quick:hover, .light.shell button.music-card:hover { background: var(--color-bg-3); }
+.shell .shelf-head { margin: 0 4px; min-height: 50px; }
+.shell .overflowing { margin-left:-4px; }
+.shell .shelf-head.wide { min-height:59px; }
+.shell .shelf-head.wide .shelf-title { font-size:24px; min-height:36px; }
+.shell .shelf-title { font-size: 18px; font-weight: 700; min-height: 27px; letter-spacing: -0.36px; }
+.shell .shelf-head .secondary { color: var(--color-text-3); min-height: 21px; }
+.shell button.pill { border-radius: 999px; padding: 0 16px; min-height: 31px; font-size: 14px; }
+.shell button.music-card { background: rgba(255,255,255,.03); padding:9px; border-radius:8px; }
+.shell .card-title { font-size: 14px; font-weight: 500; min-height: 21px; margin-top: 4px; }
+.shell .card-artist { font-size: 12px; color: var(--color-text-3); min-height: 18px; }
+.shell .fallback { background: linear-gradient(135deg,#a52b8a,#3a1c53); color:white; font-size:14px; font-weight:700; border-radius:4px; }
+.shell .night { background-image:linear-gradient(to bottom, #204f45, transparent 280px); }
+.light.shell .night { background-image:linear-gradient(to bottom, #a4dacc, transparent 280px); }
+.shell .playlist-title { font-size: 88px; font-weight: 800; letter-spacing: -0.04em; font-variation-settings: "opsz" 32; }
+.shell .playlist-title.medium { font-size: 56px; }
+.shell .eyebrow { font-weight: 600; font-size: 12px; letter-spacing: .6px; }
+.shell button.big-play { min-height: 56px; min-width:56px; background:var(--color-accent); color:white; box-shadow:0 4px 18px var(--color-accent-glow); }
+.shell .song { min-height: 61px; border-radius:8px; padding:0 12px; }
+.shell .song:hover { background:var(--color-bg-2); }
+.shell .song.current { background:var(--color-accent-soft); }
+.shell .current .track-title {color:var(--color-accent);}
+.shell .saved { color:var(--color-success); }
+.shell .player {
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-1);
+  padding: 0 24px;
+}
+.shell .player.compact { padding: 0 12px; }
+.shell .player button.icon-button, .shell .queue-item button.icon-button { min-width:32px; min-height:32px; }
+.shell .player button.mute { min-width: 18px; color: var(--color-text-3); }
+.shell .player button.play { min-width:40px; min-height:40px; background:var(--color-text-1); color:var(--color-bg-0); }
+.shell .player.compact button.play { min-width:36px; min-height:36px; }
+.shell .player .metadata:disabled { opacity:1; }
+.shell .player .metadata .track-title { font-size:14px; }
+.shell .player .blank { background: var(--color-bg-2); color: var(--color-text-3); border-radius: 8px; }
+.shell .player .metadata .secondary, .shell .time, .shell .queue-item .secondary { font-size: 12px; color: var(--color-text-3); }
+.shell .player .time { min-width:36px; }
+.shell .player button.on { color:var(--color-accent); }
+.shell .player .vinyl { border-radius: 50%; }
+.shell.motion .player.playing .vinyl { animation: vinyl-spin 16s linear infinite; }
+@keyframes vinyl-spin { from { transform:rotate(0deg); } to { transform:rotate(360deg); } }
+.shell .player scale { padding:0; min-height:16px; }
+.shell .player scale.seek trough { min-height: 4px; background: var(--color-bg-2); }
+.shell .player scale.seek slider { opacity: 0; }
+.shell .player scale.seek:hover slider, .shell .player scale.seek:focus-visible slider { opacity:1; }
+.shell .player scale:disabled { opacity:1; }
+.shell .player scale.volume trough { min-height:6px; background:var(--color-text-1); }
+.shell .player scale.volume slider { min-width:14px; min-height:14px; }
+.shell .queue-count { background:var(--color-accent); color:white; border-radius: 10px; padding: 1px 3px; font-size:10px; font-weight:600; }
+.shell .panel-header { padding: 12px 16px 12px 24px; border-bottom: 1px solid var(--color-border); }
+.shell .panel-title { font-size: 16px; font-weight: 600; }
+.shell .panel-body { padding:12px; }
+.shell .panel-body .eyebrow { color:var(--color-text-3); padding: 4px 8px; }
+.shell .queue-item { border-radius:4px; padding: 0 8px; min-height:55px; }
+.shell .queue-item:hover, .shell .lyric-line:hover { background:var(--color-bg-2); }
+.shell .queue-item.current { background:var(--color-accent-soft); }
+.shell .queue-item .track-title { font-size:14px; }
+.shell .queue-item:drop(active) { box-shadow:inset 0 2px var(--color-accent); }
+.shell .artist-cover { border-radius:8px; }
+.shell button.lyric-line { color:var(--color-text-3); padding:6px 4px; font-size:14px; }
+.shell button.active-line { color:var(--color-text-1); font-size:18px; font-weight:700; }

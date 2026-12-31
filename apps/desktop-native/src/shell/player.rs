@@ -1,0 +1,502 @@
+use super::*;
+use std::time::{Duration, Instant};
+
+pub(super) struct Transport {
+    left: gtk::Box,
+    progress: gtk::Box,
+    metadata: gtk::Button,
+    current: Cell<Option<usize>>,
+    play: gtk::Button,
+    favorite: gtk::Button,
+    save: gtk::Button,
+    share: gtk::Button,
+    seek: gtk::Scale,
+    elapsed: gtk::Label,
+    duration: gtk::Label,
+    volume: gtk::Scale,
+    mute: gtk::Button,
+    shuffle: gtk::Button,
+    repeat: gtk::Button,
+    lyrics: gtk::Button,
+    queue: gtk::Button,
+    count: gtk::Label,
+}
+
+fn toggle(button: &gtk::Button, active: bool) {
+    if active {
+        button.add_css_class("on")
+    } else {
+        button.remove_css_class("on")
+    }
+    button.update_state(&[gtk::accessible::State::Pressed(if active {
+        gtk::AccessibleTristate::True
+    } else {
+        gtk::AccessibleTristate::False
+    })]);
+}
+
+impl Shell {
+    pub fn play(self: &Rc<Self>, ids: Vec<usize>, index: usize) {
+        if ids.iter().any(|&id| id >= TRACKS.len()) {
+            return;
+        }
+        self.change_player(move |p| p.play(ids, index));
+    }
+
+    pub fn toggle_play(self: &Rc<Self>) {
+        if self.player.borrow().current().is_none() {
+            let tracks = match &*self.view.borrow() {
+                View::Playlist(i) => self.lists.borrow()[*i].clone(),
+                View::Search(q) => model::matches(q),
+                View::Downloads => (0..TRACKS.len()).filter(|&i| TRACKS[i].saved).collect(),
+                _ => (0..TRACKS.len()).collect(),
+            };
+            self.play(tracks, 0);
+        } else {
+            self.player.borrow_mut().toggle();
+            self.update_transport();
+            self.sync_clock();
+        }
+    }
+
+    fn sync_clock(self: &Rc<Self>) {
+        if !self.player.borrow().playing {
+            self.stop_clock();
+            return;
+        }
+        if self.clock.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let mut last = Instant::now();
+        let id = glib::timeout_add_local(Duration::from_millis(250), move || {
+            let Some(s) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let now = Instant::now();
+            let elapsed = now.duration_since(last).as_millis() as u64;
+            last = now;
+            let before = s.player.borrow().position();
+            let ended = s.player.borrow_mut().tick(elapsed, glib::random_int());
+            if ended {
+                s.highlight();
+                s.draw_panels();
+                s.update_transport();
+            } else if s.player.borrow().position() != before {
+                s.update_time();
+            }
+            if s.player.borrow().playing {
+                glib::ControlFlow::Continue
+            } else {
+                s.clock.take();
+                glib::ControlFlow::Break
+            }
+        });
+        self.clock.replace(Some(id));
+    }
+
+    pub fn stop_clock(&self) {
+        if let Some(id) = self.clock.take() {
+            id.remove();
+        }
+    }
+
+    pub(super) fn change_player(self: &Rc<Self>, apply: impl FnOnce(&mut Player)) {
+        apply(&mut self.player.borrow_mut());
+        self.highlight();
+        self.draw_panels();
+        self.update_transport();
+        self.sync_clock();
+    }
+
+    pub fn seek(&self, seconds: u64) {
+        self.player.borrow_mut().seek(seconds);
+        self.update_time();
+    }
+
+    pub fn set_volume(&self, volume: i32) {
+        let volume = volume.clamp(0, 100);
+        if volume > 0 {
+            self.unmuted.set(volume);
+        }
+        let old = self.volume.replace(volume);
+        if let Some(bar) = self.transport.borrow().as_ref() {
+            bar.volume.set_value(volume as f64);
+            if (old == 0) != (volume == 0) {
+                bar.mute.set_child(Some(
+                    &if volume == 0 {
+                        Icon::VolumeX
+                    } else {
+                        Icon::Volume2
+                    }
+                    .image(16),
+                ));
+                name(
+                    &bar.mute,
+                    if volume == 0 {
+                        "Restaurar volumen"
+                    } else {
+                        "Silenciar"
+                    },
+                );
+            }
+        }
+    }
+
+    pub fn mute(&self) {
+        self.set_volume(if self.volume.get() == 0 {
+            self.unmuted.get()
+        } else {
+            0
+        });
+    }
+
+    pub fn position(&self) -> (Option<usize>, u64, bool) {
+        let p = self.player.borrow();
+        (p.current(), p.position(), p.playing)
+    }
+
+    fn control(
+        self: &Rc<Self>,
+        icon: Icon,
+        title: &str,
+        f: impl Fn(&Rc<Self>) + 'static,
+    ) -> gtk::Button {
+        let b = ui::icon_button(icon, title);
+        self.click(&b, f);
+        b
+    }
+
+    pub(super) fn build_transport(self: &Rc<Self>) {
+        let compact = self.layout.get().compact;
+        let (width, height) = self.dimensions.get();
+        let narrow = width < 1080;
+        clear(&self.footer);
+        self.footer.set_height_request(player_height(height));
+        if compact {
+            self.footer.add_css_class("compact");
+        } else {
+            self.footer.remove_css_class("compact");
+        }
+        let left = row(4);
+        let metadata = gtk::Button::builder()
+            .hexpand(true)
+            .css_classes(["metadata"])
+            .build();
+        self.click(&metadata, |s| s.toggle_panel(Panel::Artist));
+        let favorite = self.control(Icon::Heart, "Añadir a favoritas", |s| {
+            let id = s.player.borrow().current();
+            if let Some(id) = id {
+                s.toggle_member(0, id);
+            }
+        });
+        let save = self.control(Icon::Plus, "Guardar en playlist", |s| {
+            let id = s.player.borrow().current();
+            if let Some(id) = id {
+                s.navigate(View::Save(id));
+            }
+        });
+        let share = self.control(Icon::Share2, "Compartir con un amigo", |s| {
+            s.navigate(View::Friends)
+        });
+        left.append(&metadata);
+        left.append(&favorite);
+        left.append(&save);
+        left.append(&share);
+        let controls = row(12);
+        controls.set_halign(Align::Center);
+        let shuffle = self.control(Icon::Shuffle, "Aleatorio", |s| {
+            s.player.borrow_mut().queue.shuffle ^= 1;
+            s.update_transport();
+        });
+        let previous = self.control(Icon::SkipBack, "Anterior", |s| {
+            s.change_player(|p| p.previous())
+        });
+        previous.set_child(Some(&Icon::SkipBack.filled(18)));
+        let play = self.control(Icon::Play, "Reproducir", |s| s.toggle_play());
+        play.add_css_class("play");
+        let next = self.control(Icon::SkipForward, "Siguiente", |s| {
+            s.change_player(|p| p.next(glib::random_int(), false))
+        });
+        next.set_child(Some(&Icon::SkipForward.filled(18)));
+        let repeat = self.control(Icon::Repeat, "Repetir", |s| {
+            let mode = s.player.borrow().queue.repeat_mode;
+            s.player.borrow_mut().queue.repeat_mode = (mode + 1) % 3;
+            s.update_transport();
+        });
+        for b in [&shuffle, &previous, &play, &next, &repeat] {
+            controls.append(b);
+        }
+        let timeline = row(12);
+        timeline.set_valign(Align::Center);
+        let seek = ui::slider("Posición de la canción", 0.0);
+        seek.add_css_class("seek");
+        seek.set_hexpand(true);
+        seek.set_width_request(60);
+        let elapsed = label("0:00", "time");
+        let duration = label("0:00", "time");
+        elapsed.set_xalign(1.0);
+        timeline.append(&elapsed);
+        timeline.append(&seek);
+        timeline.append(&duration);
+        elapsed.set_visible(!compact);
+        duration.set_visible(!compact);
+        let weak = Rc::downgrade(self);
+        seek.connect_value_changed(move |scale| {
+            if let Some(s) = weak.upgrade()
+                && !s.updating.get()
+            {
+                s.seek(scale.value().round() as u64);
+            }
+        });
+        let right = row(if narrow { 8 } else { 12 });
+        right.set_valign(Align::Center);
+        let lyrics = self.control(Icon::Music2, "Mostrar letra", |s| {
+            s.toggle_panel(Panel::Lyrics)
+        });
+        let jam = self.control(Icon::Users, "Jam con amigos", |s| s.navigate(View::Friends));
+        let queue = self.control(Icon::ListMusic, "Abrir cola", |s| {
+            s.toggle_panel(Panel::Queue)
+        });
+        let badge = gtk::Overlay::new();
+        badge.set_child(Some(&queue));
+        let count = label("", "queue-count");
+        count.set_can_target(false);
+        count.set_halign(Align::End);
+        count.set_valign(Align::Start);
+        badge.add_overlay(&count);
+        let mute = self.control(Icon::Volume2, "Silenciar", |s| s.mute());
+        mute.add_css_class("mute");
+        mute.set_child(Some(
+            &if self.volume.get() == 0 {
+                Icon::VolumeX
+            } else {
+                Icon::Volume2
+            }
+            .image(16),
+        ));
+        let volume = ui::slider("Volumen", self.volume.get() as f64);
+        volume.add_css_class("volume");
+        volume.set_width_request(100);
+        volume.set_valign(Align::Center);
+        let weak = Rc::downgrade(self);
+        volume.connect_value_changed(move |v| {
+            if let Some(s) = weak.upgrade() {
+                s.set_volume(v.value().round() as i32)
+            }
+        });
+        right.append(&lyrics);
+        right.append(&jam);
+        right.append(&badge);
+        right.append(&mute);
+        right.append(&volume);
+        let progress;
+        left.set_hexpand(false);
+        if compact {
+            progress = timeline.clone();
+            timeline.set_hexpand(false);
+            let line = row(12);
+            line.set_hexpand(true);
+            line.append(&left);
+            line.append(&controls);
+            line.append(&timeline);
+            let space = row(0);
+            space.set_hexpand(true);
+            line.append(&space);
+            line.append(&right);
+            self.footer.append(&line);
+        } else {
+            let center = column(8);
+            progress = center.clone();
+            center.set_hexpand(false);
+            center.set_valign(Align::Center);
+            center.append(&controls);
+            center.append(&timeline);
+            left.set_halign(Align::Start);
+            let line = gtk::CenterBox::new();
+            line.set_hexpand(true);
+            line.set_start_widget(Some(&left));
+            line.set_center_widget(Some(&center));
+            line.set_end_widget(Some(&right));
+            self.footer.append(&line);
+        }
+        self.transport.replace(Some(Transport {
+            left,
+            progress,
+            metadata,
+            current: Cell::new(Some(usize::MAX)),
+            play,
+            favorite,
+            save,
+            share,
+            seek,
+            elapsed,
+            duration,
+            volume,
+            mute,
+            shuffle,
+            repeat,
+            lyrics,
+            queue,
+            count,
+        }));
+    }
+
+    pub(super) fn size_transport(&self, width: i32) {
+        let bars = self.transport.borrow();
+        let Some(bar) = bars.as_ref() else { return };
+        let compact = self.layout.get().compact;
+        let left = ((width - 48) * 22 / 100).clamp(170, 452);
+        bar.left.set_width_request(if compact && width < 1080 {
+            left - 12
+        } else {
+            left
+        });
+        // Reserve the actual requisition of the controls (including their
+        // padding and spacing) before allocating the elastic progress bar.
+        bar.progress.set_width_request(-1);
+        let min = |widget: &gtk::Box| widget.measure(gtk::Orientation::Horizontal, -1).0;
+        let available = width - 2 * GAP - min(&self.footer) + min(&bar.progress);
+        let ideal = if compact {
+            600
+        } else {
+            (width - 552).clamp(300, 600)
+        };
+        bar.progress.set_width_request(ideal.min(available).max(0));
+    }
+
+    pub(super) fn update_transport(&self) {
+        let bars = self.transport.borrow();
+        let Some(bar) = bars.as_ref() else { return };
+        let p = self.player.borrow();
+        let current = p.current();
+        if bar.current.replace(current) != current {
+            let size = if self.layout.get().compact { 40 } else { 56 };
+            if let Some(id) = current {
+                let info = self.track(id, size);
+                info.first_child().unwrap().add_css_class("vinyl");
+                bar.metadata.set_child(Some(&info));
+                name(
+                    &bar.metadata,
+                    &format!("Ver artista de {}", TRACKS[id].title),
+                );
+            } else {
+                let info = row(12);
+                let art = Icon::Music.image(18);
+                art.set_size_request(size, size);
+                art.set_valign(Align::Center);
+                art.add_css_class("blank");
+                info.append(&art);
+                let meta = column(2);
+                meta.set_valign(Align::Center);
+                meta.append(&text("Nada en reproducción", "track-title"));
+                meta.append(&text("—", "secondary"));
+                info.append(&meta);
+                bar.metadata.set_child(Some(&info));
+                name(&bar.metadata, "Reproductor");
+            }
+        }
+        let has = current.is_some();
+        bar.metadata.set_sensitive(has);
+        bar.lyrics.set_sensitive(has);
+        bar.seek.set_sensitive(has);
+        bar.favorite.set_visible(has);
+        bar.save.set_visible(has);
+        bar.share
+            .set_visible(has && self.dimensions.get().0 >= 1080);
+        let liked = current.is_some_and(|id| self.lists.borrow()[0].contains(&id));
+        toggle(&bar.favorite, liked);
+        name(
+            &bar.favorite,
+            if liked {
+                "Quitar de favoritas"
+            } else {
+                "Añadir a favoritas"
+            },
+        );
+        bar.favorite.set_child(Some(&if liked {
+            Icon::Heart.filled(18)
+        } else {
+            Icon::Heart.image(18)
+        }));
+        if p.playing {
+            self.footer.add_css_class("playing")
+        } else {
+            self.footer.remove_css_class("playing")
+        }
+        bar.play.set_child(Some(
+            &if p.playing { Icon::Pause } else { Icon::Play }.filled(18),
+        ));
+        name(&bar.play, if p.playing { "Pausar" } else { "Reproducir" });
+        toggle(&bar.shuffle, p.queue.shuffle != 0);
+        toggle(&bar.repeat, p.queue.repeat_mode != 0);
+        name(
+            &bar.repeat,
+            ["Repetir", "Repetir cola", "Repetir canción"][p.queue.repeat_mode as usize],
+        );
+        bar.repeat.set_child(Some(
+            &if p.queue.repeat_mode == 2 {
+                Icon::Repeat1
+            } else {
+                Icon::Repeat
+            }
+            .image(18),
+        ));
+        let layout = self.layout.get();
+        toggle(&bar.lyrics, layout.detail == Some(Panel::Lyrics));
+        toggle(&bar.queue, layout.queue);
+        name(
+            &bar.queue,
+            if layout.queue {
+                "Cerrar cola"
+            } else {
+                "Abrir cola"
+            },
+        );
+        name(
+            &bar.lyrics,
+            if layout.detail == Some(Panel::Lyrics) {
+                "Ocultar letra"
+            } else {
+                "Mostrar letra"
+            },
+        );
+        bar.count.set_visible(has);
+        bar.count.set_text(&p.queue.count.to_string());
+        self.update_time();
+    }
+
+    fn update_time(&self) {
+        let bars = self.transport.borrow();
+        let Some(bar) = bars.as_ref() else { return };
+        let p = self.player.borrow();
+        self.updating.set(true);
+        bar.seek.set_range(0.0, p.duration().max(1) as f64);
+        bar.seek.set_value(p.position() as f64);
+        bar.elapsed.set_text(&model::time(p.position()));
+        bar.duration.set_text(&model::time(p.duration()));
+        self.updating.set(false);
+        let lyrics = self.lyrics.borrow();
+        let line = (p.position() / 3) as usize;
+        for (i, b) in lyrics.iter().enumerate() {
+            if i == line && !b.has_css_class("active-line") {
+                b.add_css_class("active-line");
+                self.center_line(b);
+            } else if i != line {
+                b.remove_css_class("active-line");
+            }
+        }
+    }
+
+    pub(super) fn center_line(&self, b: &gtk::Button) {
+        if let Some(scroll) = b
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+            && let Some(parent) = b.parent()
+            && let Some(bounds) = b.compute_bounds(&parent)
+        {
+            let adj = scroll.vadjustment();
+            adj.set_value(bounds.y() as f64 - adj.page_size() / 2.0 + 20.0);
+        }
+    }
+}

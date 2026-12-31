@@ -23,7 +23,9 @@ def main(argv):
                     if display.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError("Falló la creación de la pantalla GTK aislada")
                     time.sleep(0.01)
-                return subprocess.run(argv, env=env, timeout=90).returncode
+                # Without a browser, Broadway can limit each window to one
+                # frame per second. Allow for the extra resize test cases.
+                return subprocess.run(argv, env=env, timeout=180).returncode
             finally:
                 display.terminate()
 
