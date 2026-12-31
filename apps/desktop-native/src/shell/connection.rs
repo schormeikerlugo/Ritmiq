@@ -1,0 +1,256 @@
+use super::*;
+use reqwest::blocking::Client;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+const PC: &str = "http://127.0.0.1:3939";
+pub(super) struct Tunnel(std::process::Child);
+impl Drop for Tunnel {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn launch_tunnel() -> Result<Tunnel, &'static str> {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        process::{Command, Stdio},
+    };
+    let token = glib::user_config_dir().join("ritmiq-native/cloudflared.token");
+    if !token
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() > 0 && m.permissions().mode() & 0o077 == 0)
+    {
+        return Err(
+            "Configura el archivo privado ritmiq-native/cloudflared.token con permisos 600.",
+        );
+    }
+    let http = remote::client().map_err(|_| "No se pudo comprobar el servidor.")?;
+    if !cortex::health(&http, PC) {
+        return Err("Primero inicia el servicio local de Ritmiq en el puerto 3939.");
+    }
+    Command::new("cloudflared")
+        .args(["tunnel", "--no-autoupdate", "run", "--token-file"])
+        .arg(token)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(Tunnel)
+        .map_err(|_| "No se pudo iniciar cloudflared. Comprueba su instalación.")
+}
+const MODES: [&str; 4] = ["auto", "cortex", "pc", "https"];
+#[derive(Default)]
+struct State {
+    mode: usize,
+    cache: Option<(Instant, Option<&'static str>)>,
+}
+#[derive(Default)]
+pub(super) struct Route(Mutex<State>);
+impl Route {
+    pub fn https_only(&self) -> bool {
+        self.0.lock().is_ok_and(|s| s.mode == 3)
+    }
+    pub fn set(&self, mode: &str) {
+        if let Ok(mut state) = self.0.lock() {
+            state.mode = MODES.iter().position(|m| *m == mode).unwrap_or_default();
+            state.cache = None;
+        }
+    }
+    pub fn direct(&self, http: &Client) -> Option<&'static str> {
+        let mode = {
+            let state = self.0.lock().ok()?;
+            if let Some((at, url)) = state.cache
+                && at.elapsed() < Duration::from_secs(45)
+            {
+                return url;
+            }
+            state.mode
+        };
+        let selected = match mode {
+            3 => None,
+            2 => cortex::health(http, PC).then_some(PC),
+            1 => cortex::available(http).then_some(cortex::HOME),
+            _ => {
+                let (send, recv) = std::sync::mpsc::channel();
+                for base in [PC, cortex::HOME] {
+                    let http = http.clone();
+                    let send = send.clone();
+                    std::thread::spawn(move || {
+                        if cortex::health(&http, base) {
+                            let _ = send.send(base);
+                        }
+                    });
+                }
+                drop(send);
+                recv.recv_timeout(Duration::from_millis(1050)).ok()
+            }
+        };
+        if let Ok(mut state) = self.0.lock()
+            && state.mode == mode
+        {
+            state.cache = Some((Instant::now(), selected));
+        }
+        selected
+    }
+}
+
+impl Shell {
+    pub(super) fn connection_settings(self: &Rc<Self>, page: &gtk::Box) {
+        page.append(&heading("Conexión", 2));
+        let mode = self.option_value("audio-server").unwrap_or_default();
+        let index = MODES.iter().position(|m| *m == mode).unwrap_or_default();
+        let server =
+            gtk::DropDown::from_strings(&["Más rápido", "Cortex 24/7", "Mi PC", "Solo HTTPS"]);
+        server.set_selected(index as u32);
+        server.update_property(&[gtk::accessible::Property::Label("Servidor de reproducción")]);
+        let weak = Rc::downgrade(self);
+        server.connect_selected_notify(move |input| {
+            let Some(s) = weak.upgrade() else { return };
+            let Some(&mode) = MODES.get(input.selected() as usize) else {
+                return;
+            };
+            if let Some(api) = s.cloud.session.borrow().as_ref() {
+                api.route.set(mode);
+            }
+            s.save_option("audio-server", mode);
+            s.clear_preload();
+            s.cloud.art.borrow().clear();
+        });
+        let line = row(12);
+        line.append(&text("Servidor de reproducción", "track-title"));
+        line.append(&server);
+        page.append(&line);
+        community::note(
+            page,
+            "Mi PC requiere el servicio local en el puerto 3939. Si no responde, se usa Cortex por HTTPS.",
+        );
+        let buttons = row(8);
+        let devices = community::button("Dispositivos", Icon::Users);
+        self.click(&devices, |s| s.paired_devices());
+        buttons.append(&devices);
+        let check = community::button("Diagnóstico", Icon::RefreshCw);
+        self.click(&check, |s| {
+            s.social_task(
+                |api| {
+                    let name = match api.route.direct(&api.api.http) {
+                        Some(PC) => "Mi PC",
+                        Some(_) => "Cortex en red local",
+                        None if cortex::health(&api.api.http, remote::CORTEX) => "Cortex HTTPS",
+                        None => "Sin respuesta de Cortex",
+                    };
+                    Ok(format!(
+                        "{name} · Audio progresivo: {}",
+                        if crate::audio::Engine::supports_http() {
+                            "disponible"
+                        } else {
+                            "falta souphttpsrc"
+                        }
+                    ))
+                },
+                |s, result| s.notify(&result),
+            );
+        });
+        buttons.append(&check);
+        let clear = community::button("Limpiar caché", Icon::Trash2);
+        self.click(&clear, |s| {
+            s.cloud.art.borrow().clear();
+            s.suggestions.reset();
+            s.notify("Caché de imágenes y recomendaciones vaciada.");
+        });
+        buttons.append(&clear);
+        page.append(&buttons);
+        let active = self.tunnel.borrow().is_some();
+        let tunnel = community::button(
+            if active {
+                "Detener túnel de Cloudflare"
+            } else {
+                "Iniciar túnel de Cloudflare"
+            },
+            Icon::Radio,
+        );
+        tunnel.set_halign(Align::Start);
+        self.click(&tunnel,move|s|{
+            if active{s.tunnel.take();s.page(false);return;}
+            let weak=Rc::downgrade(s);let epoch=s.cloud.epoch.get();
+            ui::confirm(&s.root,"Acceso remoto","Se iniciará el túnel configurado en Cloudflare. Confirma que sus rutas públicas corresponden únicamente al servidor de Ritmiq que quieres compartir.","Iniciar",move||{
+                let Some(s)=weak.upgrade().filter(|s|s.cloud.epoch.get()==epoch && s.tunnel.borrow().is_none())else{return};
+                let weak=Rc::downgrade(&s);
+                glib::spawn_future_local(async move{
+                    let result=gtk::gio::spawn_blocking(launch_tunnel).await;
+                    let Some(s)=weak.upgrade().filter(|s|s.cloud.epoch.get()==epoch)else{return};
+                    match result{
+                        Ok(Ok(tunnel))=>{
+                            let pid=tunnel.0.id();
+                            s.tunnel.replace(Some(tunnel));
+                            if *s.view.borrow()==View::Settings{s.page(false);}
+                            glib::timeout_add_seconds_local(3,move||{
+                                let Some(s)=weak.upgrade()else{return glib::ControlFlow::Break};
+                                {
+                                    let mut current=s.tunnel.borrow_mut();
+                                    let Some(t)=current.as_mut().filter(|t|t.0.id()==pid)else{return glib::ControlFlow::Break};
+                                    if matches!(t.0.try_wait(),Ok(None)){return glib::ControlFlow::Continue;}
+                                    current.take();
+                                }
+                                if *s.view.borrow()==View::Settings{s.page(false);}
+                                s.notify("El túnel se cerró. Revisa la configuración de Cloudflare.");
+                                glib::ControlFlow::Break
+                            });
+                        }
+                        Ok(Err(e))=>s.notify(e),
+                        Err(_)=>s.notify("No se pudo iniciar el túnel."),
+                    }
+                });
+            });
+        });
+        page.append(&tunnel);
+    }
+    fn paired_devices(self: &Rc<Self>) {
+        self.social_task(|api|api.devices(None),|s,data|{
+            let Some((win,body))=s.form_window("Dispositivos de mi cuenta")else{return};
+            let list=column(8);
+            for kind in ["pending","devices"]{
+                for device in data[kind].as_array().into_iter().flatten(){
+                    if device["supabase_user_id"]!=data["userId"]{continue;}
+                    let Some(id)=device["device_id"].as_str()else{continue};
+                    let title=device["display_name"].as_str().unwrap_or("Dispositivo");
+                    let pending=kind=="pending";
+                    let status=if pending{"Solicitud pendiente"}else{device["status"].as_str().unwrap_or("Vinculado")};
+                    let line=community::detail(Icon::User,title,status);
+                    for (action,caption) in if pending {vec![("approve","Aprobar"),("reject","Rechazar")]}else{vec![("revoke","Revocar")]}{
+                        let button=community::button(caption,Icon::Check);
+                        let id=id.to_owned();
+                        let prompt=if pending{format!("{caption} «{title}». Comprueba que el PIN {} corresponde al equipo que intentas vincular.",device["pin"].as_str().unwrap_or("–"))}else{format!("¿Revocar el acceso de «{title}»?")};
+                        let epoch=s.cloud.epoch.get();
+                        s.click(&button,glib::clone!(#[weak]win,move|s|{
+                            let weak=Rc::downgrade(s);let id=id.clone();
+                            ui::confirm(&win,caption,&prompt,"Confirmar",glib::clone!(#[weak]win,move||{
+                                let Some(s)=weak.upgrade().filter(|s|s.cloud.epoch.get()==epoch)else{return};
+                                let id=id.clone();
+                                win.close();
+                                s.social_task(move|api|api.devices(Some((action,&id))),|s,_|s.paired_devices());
+                            }));
+                        }));
+                        line.append(&button);
+                    }
+                    list.append(&line);
+                }
+            }
+            if list.first_child().is_none(){community::note(&list,"No hay equipos vinculados ni solicitudes pendientes.");}
+            let frame=scroll("devices");frame.set_min_content_height(260);frame.set_child(Some(&list));body.append(&frame);
+            win.present();
+        });
+    }
+}
+
+#[test]
+fn https_mode_does_not_probe_lan() {
+    let route = Route::default();
+    route.set("https");
+    assert!(route.direct(&remote::client().unwrap()).is_none());
+    route.set("pc");
+    assert!(route.0.lock().unwrap().cache.is_none());
+}

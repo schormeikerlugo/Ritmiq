@@ -426,11 +426,7 @@ impl Shell {
                 } else if catalog.cloud.tracks.contains_key(&id) {
                     content.append(&self.cloud_cover(id, size));
                 } else {
-                    let blank = Icon::Music.image(20);
-                    blank.set_size_request(size, size);
-                    blank.add_css_class("blank");
-                    blank.set_valign(Align::Center);
-                    content.append(&blank);
+                    content.append(&self.embedded_cover(id, size));
                 }
             }
             let meta = column(if library { 5 } else { 2 });

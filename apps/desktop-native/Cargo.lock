@@ -1384,7 +1384,7 @@ dependencies = [
 
 [[package]]
 name = "ritmiq-native"
-version = "2.0.0-alpha.18"
+version = "2.0.0-beta.1"
 dependencies = [
  "gstreamer",
  "gtk4",

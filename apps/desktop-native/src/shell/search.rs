@@ -207,11 +207,7 @@ impl Session {
                 false,
             ),
             PlaylistLink::Spotify(id) => {
-                let base = if cortex::available(&self.api.http) {
-                    cortex::HOME
-                } else {
-                    remote::CORTEX
-                };
+                let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
                 let res = self
                     .api
                     .http
@@ -269,11 +265,7 @@ impl Session {
             return Err("Revisa la búsqueda.".into());
         }
         if let Some(id) = video_link(query)? {
-            let base = if cortex::available(&self.api.http) {
-                cortex::HOME
-            } else {
-                remote::CORTEX
-            };
+            let base = self.route.direct(&self.api.http).unwrap_or(remote::CORTEX);
             let response = self
                 .api
                 .http

@@ -525,4 +525,10 @@ El cliente solo publica eventos de pistas vinculadas a la cuenta. Usa el avance 
 
 Las consultas externas son explícitas, los resultados nuevos requieren confirmación para añadir referencias y la reproducción utiliza la biblioteca de la cuenta. El motor intenta el flujo de Cortex antes de la copia temporal. Las referencias a imágenes y las correcciones se actualizan con los permisos de Supabase. Se habilita la lectura periódica del catálogo sin publicar playlists automáticamente. Véase [[Desktop-Native-Catalogo]].
 
+## ADR-069 — Sesiones, conectividad y canal beta de GTK (2026-12-31)
+
+Jam revalida el rol y la pertenencia al reconectar. Las operaciones de dispositivos usan la cuenta por HTTPS. Las rutas locales se comprueban sin token y se conserva la alternativa HTTPS. Los túneles requieren configuración previa y confirmación.
+
+El canal nativo utiliza manifiestos firmados con destino propio, directorios de versión e instalación independiente de Electron. La actualización conserva una copia SQLite y un enlace de reversión. Véanse [[Desktop-Native-Social]], [[Desktop-Native-Catalogo]] y [[Desktop-Native-Distribucion]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

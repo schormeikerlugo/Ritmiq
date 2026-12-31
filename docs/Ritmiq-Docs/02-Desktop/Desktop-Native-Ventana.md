@@ -62,6 +62,8 @@ Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.19 a beta.1: Shell incluye el estado de conexión y un túnel opcional. Se retira el proceso del túnel al cerrar o cambiar la cuenta. ADR-069.
+
 - 2026-12-31 — Alpha.14–18: Nuevas vistas de búsqueda, edición y revisión de música. [[Desktop-Native-Catalogo]].
 
 - 2026-12-31 — Alpha.13: Shell incorpora reporting::Reporting para la actividad de la cuenta. Pruebas de tiempo, SQLite y HTTP local. ADR-067.

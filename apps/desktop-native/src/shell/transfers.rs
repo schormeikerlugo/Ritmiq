@@ -23,6 +23,8 @@ enum Preview {
 
 #[derive(Default)]
 pub(super) struct Transfers {
+    warm: RefCell<Option<(Uuid, std::time::Instant, reqwest::Url)>>,
+    scheduled: Cell<Option<(u64, usize)>>,
     queue: RefCell<Option<Arc<Progress>>>,
     fetch: RefCell<Option<Arc<Progress>>>,
     preview: RefCell<Option<(usize, NamedTempFile)>>,
@@ -31,6 +33,7 @@ pub(super) struct Transfers {
 
 impl Shell {
     pub(super) fn cancel_transfers(&self) {
+        self.clear_preload();
         let t = &self.cloud.transfers;
         for p in [&t.queue, &t.fetch] {
             if let Some(task) = p.take() {
@@ -39,6 +42,63 @@ impl Shell {
         }
         t.preview.take();
         t.confirming.set(false);
+    }
+
+    pub(super) fn clear_preload(&self) {
+        self.cloud.transfers.warm.take();
+        self.cloud.transfers.scheduled.take();
+    }
+
+    // Resolve only the next authorized URL. Never fetch audio speculatively.
+    pub(super) fn preload_next(self: &Rc<Self>, ms: u64) {
+        let p = self.player.borrow();
+        if !p.playing
+            || p.queue.shuffle != 0
+            || p.queue.repeat_mode == 2
+            || p.duration_ms.is_none_or(|d| d <= ms || d - ms > 15_000)
+        {
+            return;
+        }
+        let Some(&next) = p.tracks.get(p.queue.index as usize + 1) else {
+            return;
+        };
+        let key = (p.revision, next);
+        if self.cloud.transfers.scheduled.get() == Some(key) {
+            return;
+        }
+        self.cloud.transfers.scheduled.set(Some(key));
+        let c = self.catalog.borrow();
+        if c.downloaded.contains(&next) {
+            return;
+        }
+        let Some(track) = c.cloud.tracks.get(&next).cloned() else {
+            return;
+        };
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        let epoch = self.cloud.epoch.get();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let id = track.id;
+            let url = gio::spawn_blocking(move || {
+                crate::audio::Engine::supports_http()
+                    .then(|| api.stream_url(&track).ok())
+                    .flatten()
+            })
+            .await;
+            if let Ok(Some(url)) = url
+                && let Some(s) = weak.upgrade()
+                && epoch == s.cloud.epoch.get()
+                && s.cloud.transfers.scheduled.get() == Some(key)
+                && s.player.borrow().revision == key.0
+            {
+                s.cloud
+                    .transfers
+                    .warm
+                    .replace(Some((id, std::time::Instant::now(), url)));
+            }
+        });
     }
 
     pub(super) fn preview_path(&self, id: usize) -> Option<PathBuf> {
@@ -68,6 +128,17 @@ impl Shell {
             .join("ritmiq-native")
             .join(session.owner.to_string());
         let weak = Rc::downgrade(self);
+        let warm = self.cloud.transfers.warm.take();
+        self.cloud.transfers.scheduled.take();
+        if stream
+            && let Some((id_key, at, url)) = warm
+            && track.id == id_key
+            && at.elapsed() < Duration::from_secs(90)
+        {
+            self.cloud.transfers.fetch.take();
+            self.open_source(id, Source::Stream(url));
+            return true;
+        }
         self.notify("Preparando audio desde Cortex…");
         glib::spawn_future_local(async move {
             let flag = progress.clone();
@@ -109,9 +180,10 @@ impl Shell {
                     }
                 }
                 Ok(Ok(Preview::Copy(t))) => {
+                    let path = t.file.path().to_owned();
                     s.cloud.transfers.preview.replace(Some((id, t.file)));
                     if s.position().2 {
-                        s.load_audio();
+                        s.open_source(id, Source::File(path));
                         s.update_transport();
                     }
                 }

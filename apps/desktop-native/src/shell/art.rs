@@ -188,7 +188,59 @@ impl Request {
     }
 }
 
-type Sources = Vec<String>;
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct Sources {
+    urls: Vec<String>,
+    small: bool,
+}
+enum Load {
+    Web(Client),
+    Embedded(std::path::PathBuf),
+}
+impl Load {
+    fn read(self, key: &Sources) -> Option<Pixels> {
+        let pixels = match self {
+            Self::Web(client) => key.urls.iter().find_map(|u| download(&client, u))?,
+            Self::Embedded(path) => {
+                use lofty::{prelude::*, probe::Probe};
+                if !path.symlink_metadata().ok()?.is_file() {
+                    return None;
+                }
+                let file = Probe::open(path).ok()?.read().ok()?;
+                let tag = file.primary_tag().or_else(|| file.first_tag())?;
+                let image = tag.pictures().first()?.data();
+                if image.len() > 2_097_152
+                    || !(image.starts_with(&[0xff, 0xd8])
+                        || image.starts_with(b"\x89PNG\r\n\x1a\n")
+                        || image.get(8..12) == Some(b"WEBP"))
+                {
+                    return None;
+                }
+                decode(image.to_vec())?
+            }
+        };
+        if !key.small || pixels.0 <= 112 {
+            return Some(pixels);
+        }
+        let (w, h, stride, bytes) = pixels;
+        let full = gtk::gdk_pixbuf::Pixbuf::from_bytes(
+            &bytes,
+            gtk::gdk_pixbuf::Colorspace::Rgb,
+            true,
+            8,
+            w,
+            h,
+            stride as i32,
+        );
+        let scaled = full.scale_simple(112, 112, gtk::gdk_pixbuf::InterpType::Bilinear)?;
+        Some((
+            112,
+            112,
+            scaled.rowstride() as usize,
+            scaled.read_pixel_bytes(),
+        ))
+    }
+}
 type Pixels = (i32, i32, usize, glib::Bytes);
 
 fn download(client: &Client, url: &str) -> Option<Pixels> {
@@ -293,13 +345,19 @@ pub(super) struct Artwork {
     lan: Cell<Option<(Instant, bool)>>,
     matches: RefCell<HashMap<String, Option<Match>>>,
     waiting: RefCell<HashMap<Sources, Vec<ImageRef>>>,
-    tasks: RefCell<VecDeque<Sources>>,
+    tasks: RefCell<VecDeque<(Sources, Load)>>,
     missing: RefCell<HashMap<Sources, Instant>>,
     ready: RefCell<HashMap<Sources, gdk::Texture>>,
     workers: Cell<usize>,
 }
 
 impl Artwork {
+    pub fn clear(&self) {
+        self.ready.borrow_mut().clear();
+        self.missing.borrow_mut().clear();
+        self.matches.borrow_mut().clear();
+        self.lan.take();
+    }
     pub fn bind(self: &Rc<Self>, session: &Session, request: &Request, image: &gtk::Image) {
         self.resolve(session, request.clone(), ImageRef::Icon(image.downgrade()));
     }
@@ -334,7 +392,7 @@ impl Artwork {
                     .get()
                     .filter(|(at, _)| at.elapsed() < Duration::from_secs(60));
                 drop(art);
-                let probe = lan.is_none().then(|| {
+                let probe = (lan.is_none() && !session.route.https_only()).then(|| {
                     let http = session.api.http.clone();
                     gio::spawn_blocking(move || cortex::available(&http))
                 });
@@ -375,7 +433,7 @@ impl Artwork {
                                 .get(&request.yt)
                                 .and_then(Option::as_ref),
                         );
-                        art.enqueue(&session.api.http, sources, image);
+                        art.enqueue(Load::Web(session.api.http.clone()), sources, image);
                     }
                 }
             }
@@ -383,12 +441,14 @@ impl Artwork {
     }
     pub fn bind_storage(self: &Rc<Self>, http: &Client, raw: &str, image: &gtk::Image) {
         self.enqueue(
-            http,
+            Load::Web(http.clone()),
             vec![raw.to_owned()],
             ImageRef::Icon(image.downgrade()),
         );
     }
-    fn enqueue(self: &Rc<Self>, http: &Client, url: Sources, image: ImageRef) {
+    fn enqueue(self: &Rc<Self>, origin: Load, urls: Vec<String>, image: ImageRef) {
+        let small = matches!(&image,ImageRef::Icon(i) if i.upgrade().is_some_and(|im|(1..=56).contains(&im.width_request())));
+        let url = Sources { urls, small };
         if self
             .missing
             .borrow()
@@ -407,20 +467,19 @@ impl Artwork {
         if list.len() > 1 {
             return;
         }
-        if url[0].contains("/storage/v1/object/public/avatars/") {
-            self.tasks.borrow_mut().push_front(url);
+        if url.urls[0].contains("/storage/v1/object/public/avatars/") {
+            self.tasks.borrow_mut().push_front((url, origin));
         } else {
-            self.tasks.borrow_mut().push_back(url);
+            self.tasks.borrow_mut().push_back((url, origin));
         }
         if self.workers.get() >= 3 {
             return;
         }
         self.workers.set(self.workers.get() + 1);
         let weak = Rc::downgrade(self);
-        let http = http.clone();
         glib::spawn_future_local(async move {
             while let Some(art) = weak.upgrade() {
-                let Some(key) = art.tasks.borrow_mut().pop_front() else {
+                let Some((key, origin)) = art.tasks.borrow_mut().pop_front() else {
                     art.workers.set(art.workers.get() - 1);
                     break;
                 };
@@ -429,13 +488,11 @@ impl Artwork {
                     continue;
                 }
                 drop(art);
-                let client = http.clone();
                 let url = key.clone();
-                let bytes =
-                    gio::spawn_blocking(move || url.iter().find_map(|u| download(&client, u)))
-                        .await
-                        .ok()
-                        .flatten();
+                let bytes = gio::spawn_blocking(move || origin.read(&url))
+                    .await
+                    .ok()
+                    .flatten();
                 let Some(art) = weak.upgrade() else { return };
                 let images = art.waiting.borrow_mut().remove(&key).unwrap_or_default();
                 if let Some((w, h, stride, bytes)) = bytes {
@@ -504,6 +561,34 @@ pub(super) fn tint(texture: &gdk::Texture) -> &'static str {
 }
 
 impl super::Shell {
+    pub(super) fn embedded_cover(&self, id: usize, size: i32) -> gtk::Image {
+        let image = super::Icon::Music.image(size / 2);
+        image.set_size_request(size, size);
+        image.set_valign(gtk::Align::Center);
+        image.set_halign(gtk::Align::Center);
+        image.set_overflow(gtk::Overflow::Hidden);
+        image.add_css_class("blank");
+        if let Some(path) = self.catalog.borrow().media[id].path.clone()
+            && let Ok(uri) = glib::filename_to_uri(&path, None)
+        {
+            let cache = Rc::downgrade(&self.cloud.art.borrow());
+            image.connect_map(move |img| {
+                if let Some(cache) = cache.upgrade() {
+                    cache.enqueue(
+                        Load::Embedded(path.clone()),
+                        vec![uri.to_string()],
+                        ImageRef::Icon(img.downgrade()),
+                    );
+                }
+            });
+            image.connect_paintable_notify(move |img| {
+                img.set_pixel_size(size);
+                img.remove_css_class("blank");
+                img.add_css_class("cover");
+            });
+        }
+        image
+    }
     pub(super) fn artist_picture(&self, id: usize) -> gtk::Picture {
         let photo = gtk::Picture::builder()
             .content_fit(gtk::ContentFit::Cover)

@@ -324,8 +324,10 @@ impl Shell {
                             s.change_player(|p| p.next(glib::random_int(), true))
                         }
                     }
-                    Event::Failed(_) if remote && s.position().1 == 0 && s.position().2 => {
+                    Event::Failed(_) if remote && s.position().2 => {
                         s.sound.unload();
+                        s.hide_presence();
+                        s.report_seek();
                         s.listening.stop();
                         if !s.preview(id, false) {
                             s.failed("Cortex no está disponible.");
@@ -369,6 +371,12 @@ impl Shell {
             return;
         }
         self.sound.engine.replace(Some(engine));
+        if !remote && self.player.borrow().queue.position_ms > 0 && !self.preparing() {
+            let ms = self.player.borrow().queue.position_ms;
+            if !self.seek_audio(ms) {
+                self.notify("No se pudo recuperar el punto de reproducción.");
+            }
+        }
         self.sync_visualizer();
         if !self.preparing() {
             self.sync_fade();
@@ -451,6 +459,7 @@ impl Shell {
         }
         if let Some(ms) = position {
             self.report_progress(ms);
+            self.preload_next(ms);
         }
         if changed {
             self.changed(&["Metadata", "CanSeek"]);

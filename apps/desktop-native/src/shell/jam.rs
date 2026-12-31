@@ -55,6 +55,8 @@ struct Suggestion {
 struct Roster {
     members: Vec<Uuid>,
     queue: Vec<Suggestion>,
+    names: std::collections::HashMap<Uuid, String>,
+    new_host: Option<Uuid>,
 }
 struct Active {
     room: Room,
@@ -81,6 +83,7 @@ pub(super) struct Jam {
     offset: Cell<u64>,
     play_id: Cell<u64>,
     speakers: RefCell<Vec<Room>>,
+    retries: Cell<u32>,
 }
 impl Session {
     fn join(&self, requested: Option<String>) -> Result<Room> {
@@ -164,12 +167,15 @@ impl Session {
                 ("select", "user_id,role".into()),
             ],
         )?;
-        if !rows.iter().any(|m| m.user_id == self.owner)
-            || !rows
-                .iter()
-                .any(|m| m.user_id == room.host_id && m.role == "host")
-        {
+        if !rows.iter().any(|m| m.user_id == self.owner) {
             return Err(LOST.into());
+        }
+        let current = rows.iter().find(|m| m.role == "host").ok_or(LOST)?.user_id;
+        if current != room.host_id {
+            return Ok(Roster {
+                new_host: Some(current),
+                ..Default::default()
+            });
         }
         if heartbeat && (host || room.host_id != self.owner) {
             self.mutate::<Value>(
@@ -188,10 +194,73 @@ impl Session {
                 ("order", "position.asc,created_at.asc,id.asc".into()),
             ],
         )?;
+        let names = self
+            .people(rows.iter().map(|m| m.user_id).collect())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, p)| (id, p.name().to_owned()))
+            .collect();
         Ok(Roster {
             members: rows.into_iter().map(|m| m.user_id).collect(),
             queue,
+            names,
+            new_host: None,
         })
+    }
+    fn manage_member(&self, room: Uuid, member: Uuid, transfer: bool) -> Result<()> {
+        if member == self.owner {
+            return Err("Elige otro participante.".into());
+        }
+        if transfer {
+            self.rpc_void(
+                "jam_transfer_host",
+                json!({"p_session_id":room,"p_new_host_id":member}),
+            )
+        } else {
+            self.mutate::<Value>(
+                Method::DELETE,
+                "jam_participants",
+                &[
+                    ("session_id", eq(room)),
+                    ("user_id", eq(member)),
+                    ("role", "eq.guest".into()),
+                ],
+                Value::Null,
+            )?;
+            Ok(())
+        }
+    }
+
+    fn recover_room(&self, id: Uuid) -> Result<Room> {
+        let rows: Vec<Room> = self.get(
+            "rest/v1/jam_sessions",
+            &[("id", eq(id)), ("limit", "1".into())],
+        )?;
+        let room = rows
+            .into_iter()
+            .find(|r| r.id == id && matches!(r.kind.as_str(), "sync" | "speaker"))
+            .ok_or(LOST)?;
+        let members: Vec<Value> = self.get(
+            "rest/v1/jam_participants",
+            &[
+                ("session_id", eq(id)),
+                ("user_id", eq(self.owner)),
+                ("select", "user_id,role".into()),
+            ],
+        )?;
+        if members.iter().any(|m| {
+            m["user_id"] == json!(self.owner)
+                && m["role"]
+                    == if room.host_id == self.owner {
+                        "host"
+                    } else {
+                        "guest"
+                    }
+        }) {
+            Ok(room)
+        } else {
+            Err(LOST.into())
+        }
     }
 }
 impl Shell {
@@ -247,6 +316,8 @@ impl Shell {
         );
     }
     fn install_room(self: &Rc<Self>, api: Session, room: Room, host: bool) {
+        self.jam.epoch.set(self.jam.epoch.get().wrapping_add(1));
+        self.jam.round.take();
         let id = room.id;
         let link = Link::open(api.clone(), Some(id));
         let (snapshots, rx) = mpsc::sync_channel::<Value>(8);
@@ -303,14 +374,14 @@ impl Shell {
                     Some(Ok(Event::Broadcast(e, p))) => s.receive_jam(&e, p),
                     Some(Ok(Event::Refresh)) => s.refresh_jam(false),
                     Some(Err(mpsc::TryRecvError::Empty)) => break,
-                    other => {
-                        s.stop_jam();
-                        s.notify(if matches!(other, Some(Ok(Event::End))) {
-                            LOST
-                        } else {
-                            "La Jam se desconectó. Vuelve a unirte."
-                        });
+                    Some(Ok(Event::End)) => {
+                        s.detach_room();
+                        s.notify(LOST);
                         s.redraw_jam();
+                        return glib::ControlFlow::Break;
+                    }
+                    _ => {
+                        s.reconnect_room(false);
                         return glib::ControlFlow::Break;
                     }
                 }
@@ -355,6 +426,10 @@ impl Shell {
                 a.refreshing = false;
             }
             match r {
+                Ok(Ok(roster)) if roster.new_host.is_some() => {
+                    s.reconnect_room(true);
+                    return;
+                }
                 Ok(Ok(roster)) => {
                     if let Some(round) = s.jam.round.borrow_mut().as_mut() {
                         round.waiting.retain(|id| roster.members.contains(id));
@@ -365,7 +440,7 @@ impl Shell {
                     s.try_start(false);
                 }
                 Ok(Err(e)) if e == LOST => {
-                    s.stop_jam();
+                    s.detach_room();
                     s.notify(LOST);
                 }
                 _ => s.notify("No se pudo actualizar la sala."),
@@ -373,8 +448,58 @@ impl Shell {
             s.redraw_jam();
         });
     }
-    pub(super) fn stop_jam(&self) {
+    fn reconnect_room(self: &Rc<Self>, immediate: bool) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        let id = {
+            let mut active = self.jam.active.borrow_mut();
+            let Some(state) = active.as_mut() else { return };
+            state.connected = false;
+            state.room.id
+        };
+        self.jam.epoch.set(self.jam.epoch.get().wrapping_add(1));
+        let epoch = self.jam.epoch.get();
+        let wait = if immediate {
+            0
+        } else {
+            (2u32 << self.jam.retries.get().min(4)).min(30)
+        };
+        self.jam
+            .retries
+            .set(self.jam.retries.get().saturating_add(1));
+        let weak = Rc::downgrade(self);
+        self.redraw_jam();
+        glib::spawn_future_local(async move {
+            if wait > 0 {
+                glib::timeout_future(Duration::from_secs(wait.into())).await;
+            }
+            if weak.upgrade().is_none_or(|s| s.jam.epoch.get() != epoch) {
+                return;
+            }
+            let check = api.clone();
+            let result = gio::spawn_blocking(move || check.recover_room(id)).await;
+            let Some(s) = weak.upgrade().filter(|s| s.jam.epoch.get() == epoch) else {
+                return;
+            };
+            match result {
+                Ok(Ok(room)) => {
+                    let host = room.kind == "sync" && room.host_id == api.owner;
+                    s.install_room(api, room, host);
+                }
+                Ok(Err(e)) if e == LOST => {
+                    s.detach_room();
+                    s.notify(LOST);
+                    s.redraw_jam();
+                }
+                _ => s.reconnect_room(false),
+            }
+        });
+    }
+
+    fn detach_room(&self) -> Option<Active> {
         self.jam.epoch.set(self.jam.epoch.get() + 1);
+        self.jam.retries.set(0);
         if self.jam.round.take().is_some() {
             self.player.borrow_mut().playing = false;
             self.stop_clock();
@@ -382,7 +507,10 @@ impl Shell {
         }
         self.jam.offset.set(0);
         self.jam.speakers.take();
-        let Some(state) = self.jam.active.take() else {
+        self.jam.active.take()
+    }
+    pub(super) fn stop_jam(&self) {
+        let Some(state) = self.detach_room() else {
             return;
         };
         if let Some(api) = self.cloud.session.borrow().clone() {
@@ -420,6 +548,7 @@ impl Shell {
         }
     }
     fn jam_connected(self: &Rc<Self>) {
+        self.jam.retries.set(0);
         let room = {
             let mut state = self.jam.active.borrow_mut();
             let Some(a) = state.as_mut() else { return };
@@ -853,6 +982,24 @@ impl Shell {
                 controls.append(&b);
             }
             controls.append(&label(&model::time(room.position_seconds as u64), "time"));
+            if let Some(duration) = room
+                .current_track
+                .as_ref()
+                .and_then(|t| t.duration_seconds)
+                .filter(|n| *n > 0)
+            {
+                for (offset, icon, caption) in [
+                    (-10., Icon::ChevronLeft, "Retroceder 10 segundos"),
+                    (10., Icon::ChevronRight, "Avanzar 10 segundos"),
+                ] {
+                    let b = ui::icon_button(icon, caption);
+                    self.click(&b,move|s|{
+                        let pos=s.jam.active.borrow().as_ref().map(|a|a.room.position_seconds);
+                        if let Some(pos)=pos{s.broadcast("control",json!({"action":"seek","seconds":(pos+offset).clamp(0.,duration as f64),"speaker":true}));}
+                    });
+                    controls.append(&b);
+                }
+            }
             if let Some(track) = self
                 .position()
                 .0
@@ -871,6 +1018,46 @@ impl Shell {
             page.append(&controls);
         }
         if a.host {
+            for &member in a.roster.members.iter().filter(|id| **id != room.host_id) {
+                let Some(name) = a.roster.names.get(&member) else {
+                    continue;
+                };
+                let line = detail(Icon::User, name, "Invitado");
+                for (transfer, title, icon) in [
+                    (true, "Pasar el control", Icon::Users),
+                    (false, "Expulsar de la Jam", Icon::UserMinus),
+                ] {
+                    let b = ui::icon_button(icon, title);
+                    b.set_sensitive(a.connected);
+                    let id = room.id;
+                    let prompt = format!("{title}: {name}.");
+                    self.click(&b, move |s| {
+                        let epoch = s.jam.epoch.get();
+                        let weak = Rc::downgrade(s);
+                        ui::confirm(&s.root, title, &prompt, "Confirmar", move || {
+                            let Some(s) = weak.upgrade().filter(|s| {
+                                s.jam.epoch.get() == epoch && s.hosted_room() == Some(id)
+                            }) else {
+                                return;
+                            };
+                            s.social_task(
+                                move |api| api.manage_member(id, member, transfer),
+                                move |s, _| {
+                                    if s.jam.epoch.get() == epoch {
+                                        if transfer {
+                                            s.reconnect_room(true);
+                                        } else {
+                                            s.refresh_jam(false);
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    });
+                    line.append(&b);
+                }
+                page.append(&line);
+            }
             let invite = button("Invitar desde Amigos", Icon::UserPlus);
             self.link(&invite, View::Friends);
             page.append(&invite);
@@ -996,6 +1183,7 @@ mod tests {
                     json!([{"user_id":host,"role":"host"},{"user_id":me,"role":"guest"}]),
                 ),
                 ("GET /rest/v1/jam_queue", json!([])),
+                ("GET /rest/v1/profiles", json!([])),
                 ("DELETE /rest/v1/jam_participants", json!([{"user_id":me}])),
             ],
         );
@@ -1008,7 +1196,36 @@ mod tests {
         assert_eq!(calls[1].1["role"], "host");
         assert!(calls[2].0.contains(&format!("host_id=eq.{me}")));
         assert_eq!(calls[4].1["role"], "guest");
-        assert!(calls[7].0.contains(&format!("user_id=eq.{me}")));
-        assert!(calls[7].0.contains("role=eq.guest"));
+        assert!(calls[8].0.contains(&format!("user_id=eq.{me}")));
+        assert!(calls[8].0.contains("role=eq.guest"));
+    }
+    #[test]
+    fn moderation_and_reconnect_never_restore_removed_membership() {
+        let me = Uuid::new_v4();
+        let guest = Uuid::new_v4();
+        let id = Uuid::new_v4();
+        let (api, server) = mock(
+            me,
+            vec![
+                ("POST /rest/v1/rpc/jam_transfer_host", Value::Null),
+                (
+                    "DELETE /rest/v1/jam_participants",
+                    json!([{"user_id":guest}]),
+                ),
+                (
+                    "GET /rest/v1/jam_sessions",
+                    json!([{"id":id,"host_id":guest,"kind":"sync","code":"ABC123","position_seconds":0,"is_playing":false}]),
+                ),
+                ("GET /rest/v1/jam_participants", json!([])),
+            ],
+        );
+        assert!(api.manage_member(id, me, true).is_err());
+        api.manage_member(id, guest, true).unwrap();
+        api.manage_member(id, guest, false).unwrap();
+        assert!(api.recover_room(id).is_err());
+        let calls = server.join().unwrap();
+        assert_eq!(calls[0].1["p_new_host_id"], json!(guest));
+        assert!(calls[1].0.contains(&format!("session_id=eq.{id}")));
+        assert!(calls[1].0.contains("role=eq.guest"));
     }
 }

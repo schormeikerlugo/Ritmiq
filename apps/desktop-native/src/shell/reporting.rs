@@ -247,13 +247,16 @@ impl Shell {
                 return;
             };
             s.reporting.publishing.set(false);
-            if let Ok(Ok(sent)) = result
-                && s.cloud
+            let acknowledged = if let Ok(Ok(sent)) = result {
+                s.cloud
                     .store
                     .borrow_mut()
                     .as_mut()
                     .is_some_and(|db| db.acknowledge_plays(owner, &sent).is_ok())
-            {
+            } else {
+                false
+            };
+            if acknowledged {
                 s.flush_plays();
                 if !s.reporting.publishing.get() {
                     s.refresh_activity();
@@ -275,6 +278,103 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "Requires private GTK and a synthetic account"]
+    fn isolated_reporting() {
+        assert_eq!(std::env::var("GDK_BACKEND").as_deref(), Ok("broadway"));
+        gtk::init().unwrap();
+        theme::install().unwrap();
+        let s = Shell::local();
+        let tmp = tempfile::tempdir().unwrap();
+        s.cloud
+            .store
+            .replace(Some(store::Store::open(tmp.path().into()).unwrap()));
+        let owner = Uuid::new_v4();
+        let now = social::now();
+        let (api, server) = social::mock(
+            owner,
+            vec![
+                ("POST /rest/v1/play_history", json!([])),
+                ("GET /rest/v1/profiles", json!([{"timezone":"UTC"}])),
+                (
+                    "GET /rest/v1/user_streaks",
+                    json!([{"current_streak":1,"last_played_date":&now[..10]}]),
+                ),
+                (
+                    "GET /rest/v1/play_history",
+                    json!([{"yt_id":"demo0000000","played_at":now,"duration_seconds":100,"duration_played_seconds":30}]),
+                ),
+                ("GET /rest/v1/streak_milestones", json!([])),
+                ("GET /rest/v1/hour_milestones", json!([])),
+                ("POST /rest/v1/presence", json!([])),
+                ("DELETE /rest/v1/presence", json!([])),
+            ],
+        );
+        s.cloud.session.replace(Some(api));
+        s.catalog.replace(Catalog::default());
+        s.player.borrow_mut().play(vec![0], 0);
+        s.player.borrow_mut().duration_ms = Some(100_000);
+        let sample = |ms| {
+            s.reporting.meter.borrow_mut().last =
+                Some((0, Instant::now() - Duration::from_millis(ms)));
+            s.report_progress(ms);
+        };
+        sample(31_000);
+        assert!(s.reporting.meter.borrow().event.is_none());
+        s.catalog.borrow_mut().cloud.tracks.insert(
+            0,
+            sync::Identity {
+                id: Uuid::new_v4(),
+                yt: Some("demo0000000".into()),
+                cover_url: None,
+                metadata_edited: false,
+            },
+        );
+        sample(30_000);
+        assert!(s.reporting.meter.borrow().event.is_some());
+        assert!(s.reporting.heartbeat.get().is_none());
+        let context = glib::MainContext::default();
+        let until = |ready: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < deadline, "Tiempo de espera agotado");
+                context.block_on(glib::timeout_future(Duration::from_millis(10)));
+            }
+        };
+        until(&|| !s.reporting.publishing.get() && !s.home_history().1.is_empty());
+        assert!(
+            s.cloud
+                .store
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .pending_plays(owner)
+                .unwrap()
+                .is_empty()
+        );
+        s.social.profile.replace(Some(
+            serde_json::from_value(json!({"user_id":owner,"show_activity":true})).unwrap(),
+        ));
+        sample(500);
+        until(&|| {
+            s.reporting
+                .live
+                .borrow()
+                .published
+                .try_lock()
+                .is_ok_and(|v| v.is_some())
+        });
+        s.hide_presence();
+        until(&|| server.is_finished());
+        let calls = server.join().unwrap();
+        assert_eq!(calls[0].1[0]["duration_played_seconds"], 30);
+        assert_eq!(calls[6].1["user_id"], json!(owner));
+        assert!(
+            calls
+                .iter()
+                .all(|(_, data)| !data.to_string().contains("file_path"))
+        );
+    }
     #[test]
     fn authenticated_events_and_conditional_presence_cleanup() {
         let owner = Uuid::new_v4();

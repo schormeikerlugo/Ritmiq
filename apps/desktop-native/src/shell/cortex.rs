@@ -20,7 +20,10 @@ use uuid::Uuid;
 pub(super) const HOME: &str = "http://192.168.50.10:3939";
 
 pub(super) fn available(http: &reqwest::blocking::Client) -> bool {
-    http.get(format!("{HOME}/health"))
+    health(http, HOME)
+}
+pub(super) fn health(http: &reqwest::blocking::Client, base: &str) -> bool {
+    http.get(format!("{base}/health"))
         .timeout(Duration::from_secs(1))
         .send()
         .ok()
@@ -246,8 +249,8 @@ impl Session {
             .as_deref()
             .filter(|v| valid_video(v))
             .ok_or(INVALID)?;
-        if available(&self.api.http) {
-            return Url::parse(&format!("{HOME}/stream/{}?yt={yt}", track.id))
+        if let Some(base) = self.route.direct(&self.api.http) {
+            return Url::parse(&format!("{base}/stream/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID.into());
         }
         let signed: Signed = self.post(
@@ -282,8 +285,8 @@ impl Session {
                 .map_err(|_| "No se pudo contactar con Cortex.")?;
             receive(response, dir, progress)
         };
-        if available(&self.api.http) {
-            let url = Url::parse(&format!("{HOME}/download/{}?yt={yt}", track.id))
+        if let Some(base) = self.route.direct(&self.api.http) {
+            let url = Url::parse(&format!("{base}/download/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID)?;
             match get(url) {
                 Ok(t) => return Ok(t),

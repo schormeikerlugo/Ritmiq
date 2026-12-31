@@ -291,6 +291,7 @@ impl Shell {
             self.audio_settings(content);
             self.listening_preferences(content);
             if self.connected() {
+                self.connection_settings(content);
                 content.append(&heading("Biblioteca", 2));
                 let review = setting_link(
                     "Revisar información musical",
@@ -743,11 +744,7 @@ impl Shell {
         } else if catalog.cloud.tracks.contains_key(&id) {
             item.append(&self.cloud_cover(id, size));
         } else {
-            let fallback = Icon::Music.image(size / 2);
-            fallback.set_size_request(size, size);
-            fallback.set_valign(Align::Center);
-            fallback.add_css_class("blank");
-            item.append(&fallback);
+            item.append(&self.embedded_cover(id, size));
         }
         let meta = column(2);
         meta.set_valign(Align::Center);

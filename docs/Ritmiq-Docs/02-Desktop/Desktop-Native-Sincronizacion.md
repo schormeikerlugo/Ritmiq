@@ -52,7 +52,7 @@ Fase 6 de [[Decisiones-Tecnicas-ADR#ADR-060 — Perfiles, descargas y sincroniza
 
 `Session::transfer` verifica la salud de Cortex LAN y recurre a HTTPS con sign-stream. Valida origen, ruta e identidad del enlace, sin redirecciones ni credenciales de Supabase sobre HTTP. Comprueba estado 200, tipo, longitud (máximo 512 MiB) y cabecera ftyp. La corrección de duración DASH requiere un índice de segmentos coherente. Las portadas JPEG de 300 px se cargan desde Cortex con tres tareas como máximo y caché en memoria.
 
-La reproducción remota espera una copia temporal completa, sin pedir comprobante. Una descarga explícita solicita confirmación, muestra el progreso y permite cancelar. El archivo definitivo se guarda sin sobrescribir en `audio/<UUID>/<yt_id>.m4a` bajo el directorio nativo. Cuando hay comprobante, se registra antes de llamar a music_confirm. Si la confirmación falla, se reintenta en la siguiente sincronización. Quitar una descarga exige confirmación y solo afecta a rutas de descarga nativas.
+La reproducción intenta primero el flujo progresivo de Cortex y usa una copia temporal si falla, sin pedir comprobante. Una descarga explícita solicita confirmación, muestra el progreso y permite cancelar. El archivo definitivo se guarda sin sobrescribir en `audio/<UUID>/<yt_id>.m4a` bajo el directorio nativo. Cuando hay comprobante, se registra antes de llamar a music_confirm. Si la confirmación falla, se reintenta en la siguiente sincronización. Quitar una descarga exige confirmación y solo afecta a rutas de descarga nativas.
 
 ## Verificación
 
@@ -61,6 +61,8 @@ Arch y Fedora: 25 pruebas normales por equipo. Las pruebas adicionales de salud 
 La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Queda por verificar el recorrido completo con la cuenta del usuario, una descarga real y la salida física. Comandos en `apps/desktop-native/README.md`.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.19 a beta.1: Session::devices utiliza el endpoint HTTPS de Cortex por propietario. El perfil se conserva en las actualizaciones de [[Desktop-Native-Distribucion]]. ADR-069.
 
 - 2026-12-31 — Alpha.14–18: Lectura de fondo opcional cada cinco minutos y escritura explícita de cambios en listas. [[Desktop-Native-Catalogo]].
 

@@ -42,13 +42,13 @@ Fase 7 de [[Decisiones-Tecnicas-ADR#ADR-061 — Amigos, Jam y control de TV en G
 
 `Session::join` crea una sala sync o busca un código de seis caracteres. Registra el participante con su rol. Si la TV y el mando usan la misma cuenta, el mando conserva la fila del anfitrión tanto al entrar como al salir. El descubrimiento de televisores filtra por cuenta, kind=speaker y tres minutos de actividad. Véase [[Jam-Mode]].
 
-`live.rs` implementa Phoenix v1 sobre WebSocket TLS con tungstenite. Los mensajes de acceso, los latidos y las renovaciones se gestionan fuera de GTK. Cada conexión tiene canales acotados. La sala escucha los cambios de participantes y sugerencias, y las emisiones del tema realtime:jam:<UUID>. Al perder la conexión hay que volver a entrar.
+`live.rs` implementa Phoenix v1 sobre WebSocket TLS con tungstenite. Los mensajes de acceso, los latidos y las renovaciones se gestionan fuera de GTK. Cada conexión tiene canales acotados. La sala escucha los cambios de participantes y sugerencias, y las emisiones del tema realtime:jam:<UUID>. Si se corta el canal se reintenta con esperas de 2 a 30 segundos y se vuelve a comprobar la pertenencia a la sala.
 
-`Shell::jam_track` envía prepare con playId. [[Desktop-Native-Audio]] deja GStreamer en pausa hasta que recibe start. Los clientes envían ready; el anfitrión espera a los participantes o inicia manualmente. El arranque coordinado usa un retardo de 300 ms. La generación de sala y el playId invalidan temporizadores anteriores. El invitado reproduce solo pistas de su biblioteca. El modo de mando procesa speaker-state y emite control para pausa, reanudación, avance, retroceso y reproducción de una pista. El traspaso de anfitrión y la moderación avanzada quedan pendientes.
+`Shell::jam_track` envía prepare con playId. [[Desktop-Native-Audio]] deja GStreamer en pausa hasta que recibe start. Los clientes envían ready; el anfitrión espera a los participantes o inicia manualmente. El arranque coordinado usa un retardo de 300 ms. La generación de sala y el playId invalidan temporizadores anteriores. El invitado reproduce solo pistas de su biblioteca. El modo de mando procesa speaker-state y emite control para pausa, reanudación, avance, retroceso y reproducción de una pista. El anfitrión puede transferir el control y expulsar invitados con confirmación.
 
 ## Actividad y preferencias
 
-`Session::summary` pagina play_history, lee user_streaks y usa la zona horaria del perfil para separar días y meses. Las tarjetas conservan el brillo morado del mes y el naranja de la racha cumplida. La consulta admite el mes calendario y períodos de 7, 30, 90 o 365 días. Las estadísticas remotas son de lectura; el contador nativo de reproducciones sigue siendo local. La fila desktop de preferences conserva tema, reducción de movimiento, volumen y último volumen audible. Los ajustes de audio de la fase 5 mantienen su archivo propio.
+`Session::summary` pagina play_history, lee user_streaks y usa la zona horaria del perfil para separar días y meses. Las tarjetas conservan el brillo morado del mes y el naranja de la racha cumplida. La consulta admite el mes calendario y períodos de 7, 30, 90 o 365 días. Las estadísticas se recalculan tras confirmar las escuchas de la cuenta. El contador de apertura de archivos locales permanece en el equipo. La fila desktop de preferences conserva tema, reducción de movimiento, volumen y último volumen audible. Los ajustes de audio de la fase 5 mantienen su archivo propio.
 
 ## Pruebas y límites
 
@@ -57,6 +57,8 @@ Arch Linux y Fedora: 33 pruebas ordinarias por equipo. Se probaron por separado 
 Quedan por comprobar las operaciones con cuentas reales, la coordinación de audio entre dispositivos y el mando con una TV física. No se modificó el esquema de Supabase.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.19 a beta.1: Manage_member permite expulsar invitados y transferir el control por jam_transfer_host. La reconexión consulta la sala y la pertenencia sin volver a insertar al usuario. Amigos recupera el canal tras un corte; las listas visibles de cada contacto se obtienen mediante get-profile-playlists. La TV acepta saltos de diez segundos. ADR-069.
 
 - 2026-12-31 — Alpha.14–18: La importación reutiliza la confirmación de los envíos recibidos. El perfil permite cambiar la foto. [[Desktop-Native-Catalogo]].
 

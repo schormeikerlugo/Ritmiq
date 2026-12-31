@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-alpha.18
+# Ritmiq Native · 2.0.0-beta.1
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,14 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.19 a beta.1
+
+- **Amigos:** consulta las playlists visibles del perfil y guarda una copia tras confirmar. La conexión de actividad se reintenta al perder la red.
+- **Jam y TV:** el anfitrión puede pasar el control o expulsar invitados. Antes de reconectar se comprueba la pertenencia a la sala. El mando permite saltos de diez segundos si se conoce la duración.
+- **Ajustes → Conexión:** elige Más rápido, Cortex 24/7, Mi PC o Solo HTTPS. Más rápido compara la respuesta de salud del servicio en el equipo y en la LAN; la resolución se conserva 45 segundos. Mi PC requiere un servidor de Ritmiq ya activo en el puerto 3939. La aplicación GTK no inicia un segundo servidor de música. Diagnóstico muestra la ruta de audio y la disponibilidad de `souphttpsrc`. Dispositivos gestiona las solicitudes y revocaciones de la cuenta en Cortex mediante HTTPS.
+- **Acceso remoto:** el túnel administrado es opcional. Requiere `cloudflared` con `--token-file`, un servidor local en 3939 y el archivo privado `$XDG_CONFIG_HOME/ritmiq-native/cloudflared.token` (por defecto `~/.config/ritmiq-native/cloudflared.token`, permisos 600). Verifica las rutas de publicación en Cloudflare antes de confirmar. Solo se detiene el proceso creado por esta ventana. El botón indica si el proceso está activo; la disponibilidad externa depende de Cloudflare.
+- **Reproducción:** en los últimos 15 segundos se puede resolver por anticipado la URL de la siguiente pista de la cola, sin descargar el audio ni reclamar derechos. Ante una interrupción del flujo se intenta recuperar la posición usando una copia temporal. Las portadas pequeñas usan texturas de hasta 112 px. Limpiar caché elimina las referencias en memoria de imágenes y recomendaciones, conservando las descargas.
 
 ### Novedades de alpha.14 a alpha.18
 
@@ -93,14 +101,14 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 - **Amigos** muestra la actividad que tus contactos comparten. Puedes buscar por usuario o correo, enviar y responder solicitudes, cancelar las pendientes y eliminar una amistad. La vista escucha cambios de Supabase Realtime mientras está abierta. Usa **Actualizar** si se interrumpe la conexión.
 - **Compartir** en el menú de una canción o playlist permite elegir destinatario y escribir un mensaje. Se excluyen los archivos locales. **Compartido** (Bandeja en ventanas pequeñas) permite marcar envíos como leídos y reproducir las pistas disponibles en tu biblioteca. Al confirmar **Guardar**, las referencias que faltan se añaden a tu cuenta. La playlist recibida se crea en el equipo, pendiente de publicación.
 - Desde **Amigos → Jam** puedes crear una sala, copiar su enlace, invitar a amigos o entrar con un código de seis caracteres. El anfitrión controla la escucha sincronizada. Cada cliente prepara el audio desde su biblioteca y avisa cuando está listo. Si falta una canción, el invitado recibe un aviso. El menú **Proponer en la Jam** añade sugerencias. El anfitrión puede iniciar sin esperar, reproducir propuestas disponibles o quitarlas.
-- **Ajustes → Jam y TV → Buscar mis televisores** muestra las salas de altavoz de la cuenta activas en los últimos tres minutos. También puedes usar el código de la TV. El mando permite pausar, reanudar, cambiar de pista y enviar la canción actual. Para salir usa **Salir** o, si eres anfitrión, **Finalizar**. Tras una desconexión hay que volver a entrar.
+- **Ajustes → Jam y TV → Buscar mis televisores** muestra las salas de altavoz de la cuenta activas en los últimos tres minutos. También puedes usar el código de la TV. El mando permite pausar, reanudar, cambiar de pista y enviar la canción actual. Para salir usa **Salir** o, si eres anfitrión, **Finalizar**.
 - **Mi perfil** permite actualizar nombre, usuario, biografía y visibilidad de la actividad. El tema, el movimiento reducido y el volumen se conservan en SQLite en el equipo. La sección de almacenamiento muestra el tamaño de las descargas disponibles.
 - **Inicio → Tu actividad** consulta el historial y la racha de Supabase con la zona horaria del perfil. Permite consultar el mes actual y los últimos 7, 30, 90 o 365 días. Tras confirmar las escuchas se actualiza la actividad.
 
 ### Audio local
 
 - Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca del perfil. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones se conserva el archivo original.
-- Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Se admiten letras LRC externas. Las portadas incrustadas siguen pendientes.
+- Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Se admiten letras LRC externas y la primera portada incrustada compatible de hasta 2 MiB.
 - En **Ajustes → Reproducción** puedes activar el ecualizador de seis bandas (60, 170, 400, 1000, 3500 y 10000 Hz), usar siete perfiles o ajustar ganancias de −12 a +12 dB. La entrada gradual de 0 a 8 segundos aumenta el volumen al comenzar una pista. El cambio automático al finalizar abre una nueva pista; puede haber una pausa corta entre archivos. No se mezclan dos pistas.
 - El ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Los archivos se referencian por ruta; si los mueves, tendrás que volver a abrirlos.
 - En el bus D-Bus de la sesión se anuncia `org.mpris.MediaPlayer2.ritmiq_native`. Prueba `playerctl -p ritmiq_native play-pause`, `next`, `previous`, `position 30`, `volume 0.6`, `shuffle On`, `loop Playlist` o `stop`. Se publican etiquetas, posición y duración. La interfaz no admite abrir archivos ni URL por D-Bus.
@@ -150,6 +158,9 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 
 ```sh
 cargo test --locked
+cargo test --locked --lib progressive_http -- --ignored
+cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_reporting -- --ignored
+python3 -B scripts/test_native_release.py
 cargo build --locked --example shell
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py --host-theme target/debug/examples/shell captures/host
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py --host-theme --wayland target/debug/examples/shell captures/interaction --interaction
@@ -290,6 +301,23 @@ Para 1.065 canciones, la apertura de la cola pasó de 683,6 a 122,2 ms en Arch y
 
 La prueba gráfica recorrió el final de la cola, buscó y añadió la última canción y verificó los 1.065 artistas de prueba. En Arch coincidieron píxel por píxel 45 de las 46 capturas del catálogo y 10 de las 40 de la ventana respecto a la referencia GTK de la fase 6. En las demás variaron hasta 164 píxeles por imagen, concentrados en el borde circular del disco y el texto de versión de Ajustes.
 
+## Paquete de Linux y canal de actualización independiente
+
+`scripts/native_release.py` requiere Linux x86_64, Python ≥3.11 y OpenSSL con Ed25519. Se distribuye el ejecutable dinámico con el icono y un manifiesto firmado. Se necesitan las bibliotecas GTK y GStreamer del sistema. El actualizador se distribuye con el instalador por un canal de confianza. El perfil nativo y las descargas se conservan; el instalador no transforma ni elimina archivos de Electron.
+
+```sh
+# En el equipo de publicación, con la clave privada autorizada:
+python3 -B scripts/native_release.py package target/candidate /ruta/privada/key.pem
+# Publicación opcional mediante el alias SSH cortex:
+python3 -B scripts/native_release.py publish target/candidate /ruta/confiable/public.pem
+# En cada equipo, con la clave pública verificada por separado:
+python3 -B scripts/native_release.py install target/candidate /ruta/confiable/public.pem --automatic
+python3 -B ~/.local/lib/ritmiq-native/native_release.py update
+python3 -B ~/.local/lib/ritmiq-native/native_release.py rollback
+```
+
+`--automatic` es opcional y habilita `ritmiq-native-update.timer` para el usuario. Requiere el alias SSH `cortex` configurado con su identidad de host verificada. Se comprueba cada 12 horas. La instalación crea `org.ritmiq.Native.desktop`, guarda la versión anterior y hace una copia coherente de SQLite antes de cambiar el enlace `current`. `rollback` recupera el ejecutable anterior verificado y conserva la base actual. La copia de seguridad queda en `~/.local/lib/ritmiq-native/before-update.sqlite3`. No restaura datos automáticamente. La versión retirada no vuelve a instalarse por el temporizador hasta que se publique otra superior.
+
 ### Qué queda para sustituir Electron
 
 | Área | Estado y verificación pendiente |
@@ -298,7 +326,7 @@ La prueba gráfica recorrió el final de la cola, buscó y añadió la última c
 | Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras de la cuenta y audio remoto con Cortex. |
 | Catálogo | Verificar importación, edición, descargas y conflictos entre dos equipos autorizados. |
 | Actividad y social | Validar el registro de escuchas entre cuentas de prueba, dos participantes en Jam y un televisor físico. |
-| Distribución | Faltan paquete nativo actualizable, verificación de firma, prueba de reversión y migración definitiva. El tamaño del ejecutable no mide el instalador con dependencias. |
+| Distribución | Validar la publicación firmada y el temporizador en el canal real. Mantener Electron en paralelo hasta finalizar la migración. |
 
 ## Recursos y licencias
 

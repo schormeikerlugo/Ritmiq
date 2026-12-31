@@ -211,6 +211,7 @@ impl Api {
         credentials.update(grant)?;
         Ok(Session {
             api: self,
+            route: Default::default(),
             owner,
             email: credentials.saved.email.clone(),
             auth: Arc::new(Mutex::new(credentials)),
@@ -224,6 +225,7 @@ impl Api {
         }
         Ok(Session {
             api: self,
+            route: Default::default(),
             owner,
             email: saved.email.clone(),
             auth: Arc::new(Mutex::new(Credentials {
@@ -258,6 +260,7 @@ impl Credentials {
 #[derive(Clone)]
 pub(super) struct Session {
     pub api: Api,
+    pub route: Arc<super::connection::Route>,
     pub owner: Uuid,
     pub email: String,
     auth: Arc<Mutex<Credentials>>,
@@ -277,6 +280,7 @@ impl Session {
     #[cfg(test)]
     pub fn fixture_on(owner: Uuid, port: u16) -> Self {
         Self {
+            route: Default::default(),
             owner,
             email: "perfil@example.invalid".into(),
             api: Api {
@@ -339,6 +343,30 @@ impl Session {
             200..=299 => Ok(response),
             status => Err(format!("Supabase respondió HTTP {status}.")),
         }
+    }
+    pub(super) fn devices(&self, operation: Option<(&str, &str)>) -> Result<Value> {
+        let request = if let Some((action, id)) = operation {
+            if !matches!(action, "approve" | "reject" | "revoke") || id.is_empty() {
+                return Err("Acción no válida.".into());
+            }
+            self.api
+                .http
+                .post(format!("{CORTEX}/devices/{action}"))
+                .json(&json!({"device_id":id}))
+        } else {
+            self.api.http.get(format!("{CORTEX}/devices/mine"))
+        };
+        let response: Value = decode(self.send(request.timeout(Duration::from_secs(10)))?)?;
+        if operation.is_some() {
+            if response["ok"] != true {
+                return Err("No se pudo confirmar la acción.".into());
+            }
+            return Ok(Value::Null);
+        }
+        if response["userId"] != json!(self.owner) {
+            return Err("Los dispositivos no corresponden a esta sesión.".into());
+        }
+        Ok(response)
     }
     pub fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
         decode(self.send(self.api.request(Method::POST, path).json(&body))?)

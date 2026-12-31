@@ -64,6 +64,8 @@ En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.19 a beta.1: La prueba isolated_reporting verifica el envío, la recarga de las vistas de actividad, la privacidad y la retirada condicionada de presencia. ADR-069.
+
 - 2026-12-31 — Alpha.14–18: Se actualiza la actividad tras confirmar las escuchas; se incorporan recomendaciones a Inicio. [[Desktop-Native-Catalogo]].
 
 - 2026-12-31 — Alpha.13: reporting.rs: Meter controla el umbral de 30 s o 30 % y Reporting conserva el progreso. refresh_activity e invalidate_history renuevan las vistas tras confirmar el lote en Supabase. ADR-067.

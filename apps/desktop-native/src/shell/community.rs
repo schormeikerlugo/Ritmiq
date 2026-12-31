@@ -91,7 +91,19 @@ impl Shell {
             };
             if disconnected {
                 s.social.live.take();
-                s.notify("Amigos sin conexión en vivo. Usa Actualizar para reintentar.");
+                let retry = Rc::downgrade(&s);
+                glib::timeout_add_seconds_local_once(10, move || {
+                    if let Some(s) = retry.upgrade()
+                        && s.social.watch.get() == watch
+                        && s.cloud.epoch.get() == epoch
+                        && *s.view.borrow() == View::Friends
+                    {
+                        s.watch_people();
+                        if !s.social.busy.get() && s.social.tab.get() != 2 {
+                            s.refresh_people();
+                        }
+                    }
+                });
                 return glib::ControlFlow::Break;
             }
             if (pending || last.elapsed().as_secs() >= 60)
@@ -419,6 +431,10 @@ impl Shell {
                     let caption = active
                         .map_or_else(|| person.handle(), |t| format!("Escuchando ahora · {t}"));
                     let line = self.person_line(person, &caption, active.is_some());
+                    let lists = ui::icon_button(Icon::ListMusic, "Ver playlists compartidas");
+                    let owner_name = person.name().to_owned();
+                    self.click(&lists, move |s| s.friend_lists(id, owner_name.clone()));
+                    line.append(&lists);
                     if let Some(room) = self.hosted_room() {
                         self.action(
                             &line,
@@ -446,6 +462,61 @@ impl Shell {
             }
         }
     }
+    fn friend_lists(self: &Rc<Self>, id: Uuid, owner_name: String) {
+        self.social_task(
+            move |api| {
+                api.post::<serde_json::Value>(
+                    "functions/v1/get-profile-playlists",
+                    serde_json::json!({"ownerId":id}),
+                )
+            },
+            move |s, data| {
+                let Some((win, body)) = s.form_window("Playlists compartidas") else {
+                    return;
+                };
+                body.append(&text(&owner_name, "track-title"));
+                let list = column(8);
+                for p in data["playlists"].as_array().into_iter().flatten() {
+                    let name = p["name"].as_str().unwrap_or("Compartida").to_owned();
+                    let tracks = p["tracks"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(search::item)
+                        .collect::<Vec<_>>();
+                    let line = detail(
+                        Icon::ListMusic,
+                        &name,
+                        &format!("{} canciones", tracks.len()),
+                    );
+                    let b = ui::icon_button(Icon::Plus, "Guardar copia en mi biblioteca");
+                    b.set_sensitive(!tracks.is_empty());
+                    s.click(
+                        &b,
+                        glib::clone!(
+                            #[weak]
+                            win,
+                            move |s| {
+                                win.close();
+                                s.confirm_import(None, tracks.clone(), Some(name.clone()), false);
+                            }
+                        ),
+                    );
+                    line.append(&b);
+                    list.append(&line);
+                }
+                if list.first_child().is_none() {
+                    note(&list, "Este perfil no tiene playlists visibles.");
+                }
+                let scroller = scroll("shared-lists");
+                scroller.set_min_content_height(260);
+                scroller.set_child(Some(&list));
+                body.append(&scroller);
+                win.present();
+            },
+        );
+    }
+
     fn person_line(&self, person: &Person, caption: &str, active: bool) -> gtk::Box {
         let line = row(12);
         line.add_css_class("friend-row");

@@ -5,6 +5,7 @@ mod art;
 mod catalog;
 mod collection;
 mod community;
+mod connection;
 mod cortex;
 mod discovery;
 mod highlights;
@@ -85,6 +86,7 @@ pub struct Shell {
     player: RefCell<Player>,
     reporting: reporting::Reporting,
     online: search::Online,
+    tunnel: RefCell<Option<connection::Tunnel>>,
     suggestions: recommendations::Suggestions,
     transport: RefCell<Option<player::Transport>>,
     clock: RefCell<Option<glib::SourceId>>,
@@ -297,6 +299,7 @@ impl Shell {
             player: RefCell::default(),
             reporting: Default::default(),
             online: Default::default(),
+            tunnel: Default::default(),
             suggestions: Default::default(),
             clock: RefCell::default(),
             transport: RefCell::default(),

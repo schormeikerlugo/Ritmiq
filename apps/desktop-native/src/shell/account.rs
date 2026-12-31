@@ -187,6 +187,7 @@ impl Shell {
         }
     }
     pub fn close_profile(&self) {
+        self.tunnel.take();
         self.social.live.take();
         self.save_appearance();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
@@ -286,6 +287,7 @@ impl Shell {
         self.cancel_transfers();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
         self.reporting.reset();
+        self.tunnel.take();
         self.online.reset();
         self.suggestions.reset();
         self.social.reset();
@@ -298,6 +300,13 @@ impl Shell {
         }
         self.cloud.art.take();
         self.cloud.session.replace(session);
+        if let Some(api) = self.cloud.session.borrow().as_ref() {
+            api.route.set(
+                self.option_value("audio-server")
+                    .as_deref()
+                    .unwrap_or("auto"),
+            );
+        }
         self.search.set_placeholder_text(Some(if self.connected() {
             "Busca música o pega un enlace de YouTube o Spotify…"
         } else {

@@ -15,6 +15,9 @@ archivos:
   - apps/desktop-native/src/shell/collection.rs
   - apps/desktop-native/src/shell/community.rs
   - apps/desktop-native/src/shell/cortex.rs
+  - apps/desktop-native/src/shell/connection.rs
+  - apps/desktop-native/src/shell/library.rs
+  - apps/desktop-native/src/shell/jam.rs
   - apps/desktop-native/src/shell/discovery.rs
   - apps/desktop-native/src/shell/local.rs
   - apps/desktop-native/src/shell/metadata.rs
@@ -57,5 +60,7 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 `pictures.rs` acepta imágenes JPEG, PNG y WebP de hasta 2 MiB. Se aplica EXIF y se genera una copia PNG y una miniatura para el avatar. Se modifica la referencia por propietario tras la subida. La versión anterior puede permanecer en Storage. Para listas publicadas se ofrecen privada, amigos y pública; Favoritas queda excluida. La actualización de fondo consulta la biblioteca cada cinco minutos en vistas compatibles, preserva las ediciones pendientes y no autoriza escrituras automáticas de playlists.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.19 a beta.1: connection.rs ofrece selección de ruta para audio y metadatos de importación, diagnóstico, control de túnel y dispositivos. Se almacenan miniaturas adaptadas y se lee la portada incrustada de archivos locales. ADR-069.
 
 - 2026-12-31 — Alpha.13 a alpha.18: actividad, reproducción progresiva, búsqueda, recomendaciones, importación, metadatos e imágenes. Pruebas locales y de cuenta ficticia. Queda validar los recorridos con servicios reales y cuentas de prueba autorizadas.
