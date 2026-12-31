@@ -78,6 +78,15 @@ impl Shell {
         self.option(&choices, &pop, "Añadir canciones", Icon::Plus, move |s| {
             s.navigate(View::AddSongs(index))
         });
+        if self.connected() {
+            self.option(
+                &choices,
+                &pop,
+                "Compartir playlist",
+                Icon::Share2,
+                move |s| s.navigate(View::ShareList(index)),
+            );
+        }
         if index != FAVORITES {
             self.option(
                 &choices,
@@ -228,6 +237,20 @@ impl Shell {
             s.option(&list, &pop, "Guardar en playlist", Icon::Plus, move |s| {
                 s.navigate(View::Save(vec![id]))
             });
+            if catalog.shared(id).is_some() {
+                s.option(
+                    &list,
+                    &pop,
+                    "Compartir con un amigo",
+                    Icon::Share2,
+                    move |s| s.navigate(View::ShareTrack(id)),
+                );
+                if s.in_jam() {
+                    s.option(&list, &pop, "Proponer en la Jam", Icon::Radio, move |s| {
+                        s.suggest(id)
+                    });
+                }
+            }
             let artist = t.artist.clone();
             let album = View::Album(t.artist.clone(), t.album.clone());
             s.option(&list, &pop, "Ver artista", Icon::User, move |s| {

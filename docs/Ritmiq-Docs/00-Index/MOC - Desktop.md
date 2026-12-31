@@ -10,6 +10,7 @@ tags: [moc, desktop]
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
+- [[Desktop-Native-Social]] — fase 7: Amigos, perfil, compartir, Jam, TV, actividad y ajustes.
 - [[Desktop-Native-Sincronizacion]] — fase 6: perfiles SQLite, autenticación, sincronización de playlists y descargas desde Cortex.
 - [[Desktop-Native-Audio]] — fase 5: reproducción de archivos locales con GStreamer, PipeWire, ecualizador y MPRIS.
 - [[Desktop-Native-Biblioteca]] — fase 4: canciones, selección, playlists, artistas y álbumes en el perfil de muestra.

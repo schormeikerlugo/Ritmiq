@@ -1,0 +1,61 @@
+---
+tipo: modulo
+capa: desktop-renderer
+plataforma: desktop
+estado: beta
+ultima-revision: 2026-12-31
+archivo: apps/desktop-native/src/shell/social.rs
+archivos:
+  - apps/desktop-native/Cargo.toml
+  - apps/desktop-native/Cargo.lock
+  - apps/desktop-native/README.md
+  - apps/desktop-native/src/shell/community.rs
+  - apps/desktop-native/src/shell/jam.rs
+  - apps/desktop-native/src/shell/live.rs
+  - apps/desktop-native/src/shell/stats.rs
+  - apps/desktop-native/src/shell/account.rs
+  - apps/desktop-native/src/shell/collection.rs
+  - apps/desktop-native/src/shell/local.rs
+  - apps/desktop-native/src/shell/mod.rs
+  - apps/desktop-native/src/shell/model.rs
+  - apps/desktop-native/src/shell/mpris.rs
+  - apps/desktop-native/src/shell/player.rs
+  - apps/desktop-native/src/shell/remote.rs
+  - apps/desktop-native/src/shell/store.rs
+  - apps/desktop-native/src/shell/views.rs
+  - apps/desktop-native/src/shell/style.css
+tags: [desktop, rust, gtk4, supabase, jam, social]
+---
+
+# Ritmiq Native — Amigos, Jam y actividad
+
+Fase 7 de [[Decisiones-Tecnicas-ADR#ADR-061 — Amigos, Jam y control de TV en GTK4 (2026-12-31)|Desktop 2.0]]. Continúa [[Desktop-Native-Sincronizacion]]. La versión de producción sigue en [[Desktop-Linux]]. Los datos sociales se mantienen en la memoria de la ventana y se descartan al cambiar de cuenta.
+
+## Perfil, amistades y envíos
+
+- `Session::community` reúne perfiles de friend_changes, solicitudes, invitaciones, los 50 últimos envíos y presencia vigente de amigos. `Session::find_people` usa search-users y oculta la cuenta propia y bloqueos. `Shell::social_task` ejecuta la llamada fuera de GTK y comprueba la generación de cuenta antes de aplicar el resultado.
+- `View::Friends` muestra Amigos, Solicitudes, Buscar y Bandeja. Mientras está visible, `watch_people` agrupa los avisos de Realtime y renueva la presencia. Evita reconstruir la pestaña Buscar durante la escritura. Hay actualización manual tras un corte.
+- `View::Profile` permite cambiar nombre, usuario, biografía y show_activity. El cliente consulta la presencia de amigos; la publicación de presencia propia y la gestión de avatar quedan pendientes.
+- `Catalog::share_body` prepara metadatos de pistas con identificador de vídeo válido. Excluye las rutas y los archivos locales. El envío utiliza send-share. La bandeja reproduce las canciones ya disponibles. Guardar exige confirmación, inserta en tracks las referencias ausentes, actualiza el catálogo y guarda la lista local. La publicación de la playlist sigue el flujo de la fase 6. Estas operaciones usan varias peticiones.
+
+## Jam y TV
+
+`Session::join` crea una sala sync o busca un código de seis caracteres. Registra el participante con su rol. Si la TV y el mando usan la misma cuenta, el mando conserva la fila del anfitrión tanto al entrar como al salir. El descubrimiento de televisores filtra por cuenta, kind=speaker y tres minutos de actividad. Véase [[Jam-Mode]].
+
+`live.rs` implementa Phoenix v1 sobre WebSocket TLS con tungstenite. Los mensajes de acceso, los latidos y las renovaciones se gestionan fuera de GTK. Cada conexión tiene canales acotados. La sala escucha los cambios de participantes y sugerencias, y las emisiones del tema realtime:jam:<UUID>. Al perder la conexión hay que volver a entrar.
+
+`Shell::jam_track` envía prepare con playId. [[Desktop-Native-Audio]] deja GStreamer en pausa hasta que recibe start. Los clientes envían ready; el anfitrión espera a los participantes o inicia manualmente. El arranque coordinado usa un retardo de 300 ms. La generación de sala y el playId invalidan temporizadores anteriores. El invitado reproduce solo pistas de su biblioteca. El modo de mando procesa speaker-state y emite control para pausa, reanudación, avance, retroceso y reproducción de una pista. El traspaso de anfitrión y la moderación avanzada quedan pendientes.
+
+## Actividad y preferencias
+
+`Session::summary` pagina play_history, lee user_streaks y usa la zona horaria del perfil para separar días y meses. Las tarjetas conservan el brillo morado del mes y el naranja de la racha cumplida. La consulta admite el mes calendario y períodos de 7, 30, 90 o 365 días. Las estadísticas remotas son de lectura; el contador nativo de reproducciones sigue siendo local. La fila desktop de preferences conserva tema, reducción de movimiento, volumen y último volumen audible. Los ajustes de audio de la fase 5 mantienen su archivo propio.
+
+## Pruebas y límites
+
+Arch Linux y Fedora: 33 pruebas ordinarias por equipo. Se probaron por separado la interfaz GTK con un perfil ficticio y el latido público de Supabase Realtime sin autenticar una cuenta. Los servidores locales comprobaron peticiones REST, privacidad de envíos, roles y mensajes WebSocket. Coincidieron los píxeles de los tres pares de capturas de Amigos, perfil y Jam y los seis de acceso. En Arch se comprobó la reproducción de ocho formatos con señales sintéticas y salida nula. Ver comandos en `apps/desktop-native/README.md`.
+
+Quedan por comprobar las operaciones con cuentas reales, la coordinación de audio entre dispositivos y el mando con una TV física. No se modificó el esquema de Supabase.
+
+## Notas / Changelog
+
+- 2026-12-31 — 2.0.0-alpha.7. Funciones sociales, Jam, TV, lectura de estadísticas y persistencia de ajustes.

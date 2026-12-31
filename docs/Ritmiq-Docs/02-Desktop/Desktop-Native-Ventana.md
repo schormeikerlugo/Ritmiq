@@ -56,6 +56,8 @@ En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio di
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. Se conectan Amigos, perfil, compartir, Jam, estadísticas y ajustes en el modo con cuenta.
+
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `View::Account` permite entrar, actualizar, publicar y salir. El cambio de cuenta vacía el historial, los paneles y la cola.
 
 - 2026-12-31 — Fase 5: `Shell::local()` usa la posición de GStreamer, controla PipeWire y publica MPRIS. `Shell::build()` mantiene las pruebas visuales simuladas. El argumento `--demo` separa los dos modos.

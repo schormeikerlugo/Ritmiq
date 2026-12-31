@@ -47,6 +47,10 @@ impl Shell {
     }
 
     pub fn toggle_play(self: &Rc<Self>) {
+        if self.jam_locked() {
+            self.notify("El anfitrión controla la reproducción.");
+            return;
+        }
         if self.player.borrow().current().is_none() {
             let tracks = match &*self.view.borrow() {
                 View::Playlist(_)
@@ -74,6 +78,7 @@ impl Shell {
             }
             self.update_transport();
             self.sync_clock();
+            self.jam_control(if self.position().2 { "play" } else { "pause" }, None);
         }
     }
 
@@ -124,9 +129,14 @@ impl Shell {
     }
 
     pub(super) fn change_player(self: &Rc<Self>, apply: impl FnOnce(&mut Player)) {
+        if self.jam_locked() {
+            self.notify("El anfitrión controla la reproducción.");
+            return;
+        }
         let revision = self.player.borrow().revision;
         apply(&mut self.player.borrow_mut());
         if !self.demo && revision != self.player.borrow().revision {
+            self.jam_track();
             self.load_audio();
         }
         if !self.demo && self.player.borrow().duration_ms.is_none() {
@@ -145,6 +155,9 @@ impl Shell {
         self.seek_ms(seconds.saturating_mul(1000));
     }
     pub(super) fn seek_ms(&self, ms: u64) {
+        if self.jam_locked() {
+            return;
+        }
         let max = self.player.borrow().duration() * 1000;
         let target = ms.min(self.player.borrow().duration_ms.unwrap_or(max));
         if !self.demo && !self.seek_audio(target) {
@@ -153,6 +166,7 @@ impl Shell {
         self.player.borrow_mut().queue.position_ms = target;
         self.update_time();
         self.seeked(target);
+        self.jam_control("seek", Some(target as f64 / 1000.));
     }
 
     pub fn set_volume(&self, volume: i32) {
@@ -244,7 +258,11 @@ impl Shell {
             }
         });
         let share = self.control(Icon::Share2, "Compartir con un amigo", |s| {
-            s.navigate(View::Friends)
+            if s.demo {
+                s.navigate(View::Friends)
+            } else if let Some(id) = s.position().0 {
+                s.navigate(View::ShareTrack(id));
+            }
         });
         left.append(&metadata);
         left.append(&favorite);
@@ -301,7 +319,9 @@ impl Shell {
         let lyrics = self.control(Icon::Music2, "Mostrar letra", |s| {
             s.toggle_panel(Panel::Lyrics)
         });
-        let jam = self.control(Icon::Users, "Jam con amigos", |s| s.navigate(View::Friends));
+        let jam = self.control(Icon::Users, "Jam con amigos", |s| {
+            s.navigate(if s.demo { View::Friends } else { View::Jam })
+        });
         let queue = self.control(Icon::ListMusic, "Abrir cola", |s| {
             s.toggle_panel(Panel::Queue)
         });
@@ -333,7 +353,7 @@ impl Shell {
             }
         });
         right.append(&lyrics);
-        if self.demo {
+        if self.demo || self.connected() {
             right.append(&jam);
         }
         right.append(&badge);
@@ -456,8 +476,11 @@ impl Shell {
             .set_sensitive(has && p.duration() > 0 && (self.demo || self.sound.loaded()));
         bar.favorite.set_visible(has);
         bar.save.set_visible(has);
-        bar.share
-            .set_visible(self.demo && has && self.dimensions.get().0 >= 1080);
+        bar.share.set_visible(
+            has && self.dimensions.get().0 >= 1080
+                && (self.demo
+                    || current.is_some_and(|id| self.catalog.borrow().shared(id).is_some())),
+        );
         let liked = current.is_some_and(|id| self.catalog.borrow().liked(id));
         toggle(&bar.favorite, liked);
         name(

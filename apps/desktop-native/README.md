@@ -1,8 +1,8 @@
-# Ritmiq Native · Fase 6
+# Ritmiq Native · Fase 7
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
-[Acceso](samples/login.png) · [Tema claro](samples/login-light.png)
+[Acceso](samples/login.png) · [Tema claro](samples/login-light.png) · [Amigos](samples/friends.png) · [Perfil](samples/profile.png) · [Jam](samples/jam.png)
 
 [Abrir audio](samples/audio-local.png) · [Archivos locales](samples/audio-files.png) · [Ecualizador](samples/audio-eq.png)
 
@@ -35,11 +35,20 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 - **Actualizar desde la nube** combina el estado remoto y las ediciones pendientes. **Publicar cambios** exige confirmación y comprueba la última versión de las playlists antes de enviar nombres, orden, miembros y eliminaciones. Solo se publican referencias a pistas de la cuenta. Las pistas locales, las portadas de muestra y los archivos no se suben. Los cambios se envían en varias peticiones, sin transacción global: si se interrumpe una publicación, actualiza y revisa los conflictos. **Recuperar playlists de la nube** descarta los cambios locales de listas vinculadas previa confirmación.
 - En la biblioteca se muestran hasta 80 canciones por página. Reproducción y selección se aplican al conjunto filtrado. El menú **… → Descargar**, la acción por lotes y el botón de playlist guardan archivos en `audio/<cuenta>/` dentro del directorio nativo. Puedes cancelar desde el indicador de progreso. Solo se permite quitar los archivos descargados por el cliente nativo.
 - Si una canción no está en disco, se prepara una copia temporal completa desde Cortex. El arranque depende del tiempo de transferencia. La vista previa nunca solicita derechos de edición. La descarga explícita valida el M4A, lo guarda y registra el comprobante en SQLite antes de confirmar la entrega en Supabase. Se intenta el servidor doméstico sin enviar credenciales por HTTP y luego HTTPS con una URL temporal de `sign-stream`.
-- **Cerrar sesión** vuelve al perfil local y conserva la caché de la cuenta para el próximo inicio. La sincronización se hace al iniciar sesión y a petición del usuario. Aún no hay suscripción en tiempo real.
+- **Cerrar sesión** vuelve al perfil local y conserva la caché de la cuenta para el próximo inicio. La biblioteca se sincroniza al iniciar sesión y a petición del usuario.
+
+### Amigos, Jam y TV
+
+- **Amigos** muestra la actividad que tus contactos comparten. Puedes buscar por usuario o correo, enviar y responder solicitudes, cancelar las pendientes y eliminar una amistad. La vista escucha cambios de Supabase Realtime mientras está abierta. Usa **Actualizar** si se interrumpe la conexión.
+- **Compartir** en el menú de una canción o playlist permite elegir destinatario y escribir un mensaje. Se excluyen los archivos locales. **Bandeja** permite marcar envíos como leídos y reproducir las pistas disponibles en tu biblioteca. Al confirmar **Guardar**, las referencias que faltan se añaden a tu cuenta. La playlist recibida se crea en el equipo, pendiente de publicación.
+- Desde **Amigos → Jam** puedes crear una sala, copiar su enlace, invitar a amigos o entrar con un código de seis caracteres. El anfitrión controla la escucha sincronizada. Cada cliente prepara el audio desde su biblioteca y avisa cuando está listo. Si falta una canción, el invitado recibe un aviso. El menú **Proponer en la Jam** añade sugerencias. El anfitrión puede iniciar sin esperar, reproducir propuestas disponibles o quitarlas.
+- **Ajustes → Jam y TV → Buscar mis televisores** muestra las salas de altavoz de la cuenta activas en los últimos tres minutos. También puedes usar el código de la TV. El mando permite pausar, reanudar, cambiar de pista y enviar la canción actual. Para salir usa **Salir** o, si eres anfitrión, **Finalizar**. Tras una desconexión hay que volver a entrar.
+- **Mi perfil y privacidad** permite actualizar nombre, usuario, biografía y visibilidad de la actividad. El tema, el movimiento reducido y el volumen se conservan en SQLite en el equipo. La sección de almacenamiento muestra el tamaño de las descargas disponibles.
+- **Inicio → Tu actividad** consulta el historial y la racha de Supabase con la zona horaria del perfil. Permite consultar el mes actual y los últimos 7, 30, 90 o 365 días. Esta versión lee la actividad de la cuenta; todavía no publica las escuchas ni la presencia propias del cliente nativo. Tampoco incluye cambio de avatar, moderación avanzada o traspaso de anfitrión.
 
 ### Audio local
 
-- Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca de la sesión. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones solo cambia el catálogo en memoria.
+- Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca del perfil. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones se conserva el archivo original.
 - Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Las portadas incrustadas y las letras locales no se importan en esta versión.
 - En **Ajustes → Reproducción** puedes activar el ecualizador de seis bandas (60, 170, 400, 1000, 3500 y 10000 Hz), usar siete perfiles o ajustar ganancias de −12 a +12 dB. La entrada gradual de 0 a 8 segundos aumenta el volumen al comenzar una pista. El cambio automático al finalizar abre una nueva pista; puede haber una pausa corta entre archivos. No se mezclan dos pistas.
 - El ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Los archivos se referencian por ruta; si los mueves, tendrás que volver a abrirlos.
@@ -71,7 +80,7 @@ Todos los cambios se descartan al cerrar. Las descargas solo cambian una marca l
 - **Espacio** reproduce o pausa. **←** vuelve al inicio después de tres segundos o a la pista anterior; **→** avanza. **↑/↓** cambia el volumen en pasos de 5 y **M** silencia o restaura el valor previo. Los campos editables y deslizadores conservan sus teclas.
 - En una fila, usa **Añadir a la cola** o **Guardar en playlist**. En la cola se pueden reproducir, arrastrar, quitar o vaciar las pistas siguientes. La portada inferior abre la ficha de artista. Las líneas de letra de prueba permiten saltar al instante correspondiente.
 - Con los dos paneles solicitados y menos de 1440 px, se muestra el último solicitado. Al ensanchar se recuperan ambos. El lateral se reduce a iconos cuando el área central bajaría de 440 px.
-- Los perfiles y las estadísticas usan datos de muestra. Amigos, Jam y compartir todavía no tienen conexión. No hay búsqueda en YouTube, descargas reales ni sincronización.
+- En `--demo` los perfiles y las estadísticas usan datos de muestra. Amigos, Jam y compartir están desconectados. No hay búsqueda en YouTube, descargas reales ni sincronización en este modo.
 
 ### Galería de la fase 2
 
@@ -86,14 +95,16 @@ Usa `cargo run --release --locked -- --gallery` para abrirla por separado.
 
 ## Verificar
 
-Las pruebas normales de fase 6 usan SQLite temporal, cuentas ficticias y respuestas HTTP de bucle local. La prueba gráfica requiere un perfil vacío:
+Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y WebSocket locales. La prueba gráfica requiere un perfil vacío:
 
 ```sh
 cargo test --locked
 cargo build --locked --example sync
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py target/debug/examples/sync captures/sync
-cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+RITMIQ_SOCIAL_CAPTURES=captures/social7 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
 ```
+
+`cargo test --locked --lib public_realtime -- --ignored` negocia TLS y comprueba la respuesta de Supabase al mensaje de conexión sin entrar en una sala ni iniciar sesión. La prueba de una Jam con dos cuentas y una TV física requiere dispositivos autorizados.
 
 `cargo test --locked --lib public_health -- --ignored` comprueba la salud de Supabase y Cortex sin iniciar sesión. `cargo test --locked --lib audit_electron -- --ignored --nocapture` cuenta archivos accesibles en la base de Electron del equipo, sin imprimir identidades ni títulos. La prueba `isolated_keyring` requiere un llavero temporal vacío y D-Bus privado, y no forma parte del recorrido habitual.
 

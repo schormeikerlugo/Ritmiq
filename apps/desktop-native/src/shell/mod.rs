@@ -3,15 +3,20 @@ mod account;
 mod art;
 mod catalog;
 mod collection;
+mod community;
 mod cortex;
 mod discovery;
+mod jam;
 mod library;
+mod live;
 mod local;
 pub mod model;
 mod mpris;
 mod panels;
 mod player;
 mod remote;
+mod social;
+mod stats;
 mod store;
 mod sync;
 mod transfers;
@@ -35,6 +40,9 @@ use std::{
 pub struct Shell {
     demo: bool,
     cloud: account::Cloud,
+    social: social::Social,
+    jam: jam::Jam,
+    stats: stats::Stats,
     sound: local::Sound,
     mpris: RefCell<Option<mpris::Server>>,
     pub root: gtk::Overlay,
@@ -169,6 +177,9 @@ impl Shell {
         let sound = local::Sound::new(&root);
         let shell = Rc::new(Self {
             demo,
+            social: Default::default(),
+            jam: Default::default(),
+            stats: Default::default(),
             cloud: account::Cloud::default(),
             sound,
             mpris: RefCell::default(),
@@ -532,7 +543,14 @@ impl Shell {
         };
         let editing = matches!(
             *self.view.borrow(),
-            View::EditList(..) | View::AddSongs(_) | View::Account
+            View::EditList(..)
+                | View::AddSongs(_)
+                | View::Account
+                | View::Profile
+                | View::Friends
+                | View::Jam
+                | View::ShareTrack(_)
+                | View::ShareList(_)
         );
         if first || (!editing && breaks(prev, old_w) != breaks(next, width)) {
             self.page(false);
@@ -595,9 +613,7 @@ impl Shell {
             ("Amigos", View::Friends, Icon::Users),
             ("Ajustes", View::Settings, Icon::Settings),
         ] {
-            if !self.demo
-                && (view == View::Friends || (view == View::Downloads && !self.connected()))
-            {
+            if !self.demo && !self.connected() && matches!(view, View::Friends | View::Downloads) {
                 continue;
             }
             add(title, view, icon.image(20).upcast(), false);

@@ -129,3 +129,28 @@
 .shell .account-form checkbutton { color:var(--color-text-2); font-size:14px; }
 .shell .account-form check:checked { background:var(--color-accent);color:white; }
 .shell button.transfer { background:var(--color-accent);color:white;padding:10px 20px; border-radius:24px; }
+.shell .person-row {
+  min-height: 48px;
+  padding: 8px 12px;
+  background: var(--color-bg-1);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.shell .person-row .secondary { font-size: 13px; }
+.shell .person-icon {
+  color: var(--color-accent);
+  background: var(--color-bg-2);
+  border-radius: 50%;
+  padding: 10px;
+}
+.shell entry.social-field {
+  min-height: 42px;
+  padding: 0 12px;
+  color: var(--color-text-1);
+  background: var(--color-bg-2);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  outline: none;
+  box-shadow: none;
+}
+.shell entry.social-field:focus-within { border-color: var(--color-accent); }

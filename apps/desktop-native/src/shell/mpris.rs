@@ -170,6 +170,7 @@ impl Shell {
                 p.playing = false;
                 p.queue.position_ms = 0;
                 drop(p);
+                self.jam_control("pause", None);
                 self.update_transport();
             }
             "Next" => self.change_player(|p| p.next(glib::random_int(), false)),

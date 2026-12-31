@@ -46,6 +46,8 @@ Contra Electron se comparó el par de tarjetas de Inicio. El error medio absolut
 
 ## Notas / Changelog
 
+- 2026-12-31 — Fase 7: [[Desktop-Native-Social]]. Formularios, filas de amigos y controles de Jam reutilizan los dos temas y los iconos integrados.
+
 - 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `build.rs` incorpora solo los dos valores públicos para el cliente de Supabase. Se añaden estilos del formulario de cuenta y del progreso de descarga.
 
 - 2026-12-30 — Fase 3: `main.rs` selecciona la ventana normal o `--gallery`, `lib.rs` expone `shell` y las constantes adaptables, `theme.rs` carga los estilos de la ventana y `examples/verify.rs` comparte los auxiliares de captura con `examples/shell.rs`. Se mantiene el recorrido de la fase 2.

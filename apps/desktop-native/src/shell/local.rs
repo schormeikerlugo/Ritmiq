@@ -266,6 +266,7 @@ impl Shell {
     pub(super) fn failed(self: &Rc<Self>, message: &str) {
         self.sound.unload();
         self.player.borrow_mut().playing = false;
+        self.jam_failed();
         self.stop_clock();
         self.update_transport();
         self.notify(&format!("No se pudo reproducir el archivo. {message}"));
@@ -305,12 +306,19 @@ impl Shell {
                 }
                 match event {
                     Event::End => {
-                        if s.player.borrow().playing {
+                        if s.following() {
+                            s.player.borrow_mut().playing = false;
+                            s.stop_clock();
+                            s.update_transport();
+                        } else if s.player.borrow().playing {
                             s.change_player(|p| p.next(glib::random_int(), true))
                         }
                     }
                     Event::Failed(message) => s.failed(&message),
-                    Event::Ready => s.poll_audio(),
+                    Event::Ready => {
+                        s.poll_audio();
+                        s.jam_ready();
+                    }
                 }
             });
         });
@@ -330,12 +338,14 @@ impl Shell {
         } else {
             self.volume.get() as f64 / 100.
         });
-        if let Err(e) = engine.set_playing(true) {
+        if let Err(e) = engine.set_playing(!self.preparing()) {
             self.failed(&e);
             return;
         }
         self.sound.engine.replace(Some(engine));
-        self.sync_fade();
+        if !self.preparing() {
+            self.sync_fade();
+        }
     }
 
     pub(super) fn resume_audio(self: &Rc<Self>) {

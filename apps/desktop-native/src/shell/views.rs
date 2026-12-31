@@ -11,6 +11,9 @@ impl Shell {
         self.selection_bar.take();
         match view {
             View::Account => self.account_page(&content),
+            View::Jam => self.jam_page(&content),
+            View::Friends | View::Profile if !self.demo => self.social_page(&content, &view),
+            View::ShareTrack(_) | View::ShareList(_) => self.social_page(&content, &view),
             View::Home if !self.demo => self.local_home(&content),
             View::Home => self.home(&content),
             View::Library => self.library(&content, false),
@@ -30,6 +33,7 @@ impl Shell {
             View::Album(artist, album) => self.album(&content, (artist, album)),
             View::EditList(id, tracks) => self.edit_list(&content, id, tracks),
             View::AddSongs(id) => self.add_songs(&content, id),
+            View::Stats if self.connected() => self.stats_page(&content),
             View::Stats => {
                 content.append(&heading("Tu actividad", 1));
                 if self.demo {
@@ -89,6 +93,7 @@ impl Shell {
         let scroll = self.main.vadjustment();
         let top = if reset { 0.0 } else { scroll.value() };
         self.main.set_child(Some(&content));
+        self.watch_people();
         self.main.vadjustment().set_value(top);
         self.highlight();
     }
@@ -110,6 +115,21 @@ impl Shell {
             account.set_halign(Align::Start);
             self.link(&account, View::Account);
             content.append(&account);
+            if self.connected() {
+                let jam = ui::button("Jam y TV", Some(Icon::Cast), Variant::Subtle, Size::Medium);
+                jam.set_halign(Align::Start);
+                self.link(&jam, View::Jam);
+                content.append(&jam);
+                let profile = ui::button(
+                    "Mi perfil y privacidad",
+                    Some(Icon::UserCheck),
+                    Variant::Subtle,
+                    Size::Medium,
+                );
+                profile.set_halign(Align::Start);
+                self.link(&profile, View::Profile);
+                content.append(&profile);
+            }
             self.audio_settings(content);
         }
         content.append(&heading("Apariencia", 2));
@@ -126,6 +146,7 @@ impl Shell {
                 if let Some(s) = weak.upgrade() {
                     s.theme.set(themes[i]);
                     theme::set(&s.root, themes[i]);
+                    s.save_appearance();
                 }
             },
         );
@@ -139,11 +160,43 @@ impl Shell {
             if let Some(s) = weak.upgrade() {
                 s.reduced.set(switch.is_active());
                 theme::reduce_motion(&s.root, switch.is_active());
+                s.save_appearance();
             }
         });
         line.append(&label("Reducir movimiento", "secondary"));
         line.append(&reduce);
         content.append(&line);
+        if !self.demo {
+            content.append(&heading("Almacenamiento", 2));
+            let catalog = self.catalog.borrow();
+            let bytes: u64 = catalog
+                .downloaded
+                .iter()
+                .filter_map(|&id| {
+                    catalog.media[id]
+                        .path
+                        .as_ref()?
+                        .metadata()
+                        .ok()
+                        .map(|m| m.len())
+                })
+                .sum();
+            let line = community::detail(
+                Icon::Download,
+                "Descargas disponibles",
+                &format!(
+                    "{} canciones · {:.1} MiB",
+                    catalog.downloaded.len(),
+                    bytes as f64 / 1048576.
+                ),
+            );
+            if self.connected() {
+                let manage = community::button("Gestionar", Icon::ChevronRight);
+                self.link(&manage, View::Downloads);
+                line.append(&manage);
+            }
+            content.append(&line);
+        }
         let help = ui::button(
             "Atajos de teclado",
             Some(Icon::Info),

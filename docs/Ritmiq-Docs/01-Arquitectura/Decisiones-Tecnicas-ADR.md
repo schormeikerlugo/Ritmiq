@@ -481,4 +481,10 @@ El cliente GTK4 usa una base SQLite propia, con una revisión por perfil y un ca
 
 La lectura al iniciar sesión y la actualización manual combinan las playlists con la última versión conocida. La publicación exige confirmación y comprueba el estado antes y después de escribir. Las peticiones remotas no son atómicas entre sí. El cliente distingue la copia temporal de reproducción de una descarga explícita: solo esta última solicita comprobante de entrega y registra el reintento en SQLite. Detalles y límites en [[Desktop-Native-Sincronizacion]].
 
+## ADR-061 — Amigos, Jam y control de TV en GTK4 (2026-12-31)
+
+El cliente nativo reutiliza la sesión de Supabase para el perfil, las amistades y los envíos. Abre canales de Realtime solo mientras se consulta Amigos o se participa en una Jam. El protocolo Phoenix v1 comparte los mensajes de preparación, arranque y control con los demás clientes. La reproducción sincronizada se limita a las pistas disponibles en la biblioteca de cada participante. El mando de TV preserva la fila del anfitrión si ambos usan la misma cuenta.
+
+La actividad remota se consulta en la zona horaria del perfil. Las preferencias de apariencia y volumen pertenecen al equipo. Detalles de implementación y límites en [[Desktop-Native-Social]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

@@ -24,7 +24,7 @@ const PAGE: usize = 500;
 const OFFLINE: &str = "No se pudo conectar con Supabase. Se conserva la biblioteca local.";
 pub(super) const LOGIN: &str = "Vuelve a iniciar sesión para conectar con tu cuenta.";
 const VAULT: &str = "No se pudo acceder al llavero de Linux.";
-const CONFLICT: &str =
+pub(super) const CONFLICT: &str =
     "Otra aplicación modificó una playlist. Revisa los cambios antes de publicar.";
 
 #[derive(Deserialize)]
@@ -236,12 +236,16 @@ struct Membership {
 impl Session {
     #[cfg(test)]
     pub fn fixture(owner: Uuid) -> Self {
+        Self::fixture_on(owner, 1)
+    }
+    #[cfg(test)]
+    pub fn fixture_on(owner: Uuid, port: u16) -> Self {
         Self {
             owner,
             email: "perfil@example.invalid".into(),
             api: Api {
                 http: client().unwrap(),
-                base: "http://127.0.0.1:1".into(),
+                base: format!("http://127.0.0.1:{port}"),
                 key: "test".into(),
             },
             auth: Arc::new(Mutex::new(Credentials {
@@ -276,7 +280,7 @@ impl Session {
             auth.access.clear();
         }
     }
-    fn token(&self) -> Result<String> {
+    pub(super) fn token(&self) -> Result<String> {
         let mut auth = self.auth.lock().map_err(|_| LOGIN)?;
         if auth.saved.refresh.is_empty() {
             return Err(LOGIN.into());
@@ -295,12 +299,63 @@ impl Session {
         match response.status().as_u16() {
             401 => Err(LOGIN.into()),
             409 => Err(CONFLICT.into()),
+            429 => Err("Demasiadas solicitudes. Inténtalo más tarde.".into()),
             200..=299 => Ok(response),
             status => Err(format!("Supabase respondió HTTP {status}.")),
         }
     }
     pub fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
         decode(self.send(self.api.request(Method::POST, path).json(&body))?)
+    }
+    pub(super) fn insert_tracks(&self, rows: &[Value]) -> Result<()> {
+        self.send(self.api.request(Method::POST, "rest/v1/tracks").json(rows))?;
+        Ok(())
+    }
+    pub(super) fn realtime_url(&self) -> Result<reqwest::Url> {
+        let mut url = reqwest::Url::parse(&format!("{}/realtime/v1/websocket", self.api.base))
+            .map_err(|_| OFFLINE)?;
+        if url.scheme() != "https" {
+            return Err(OFFLINE.into());
+        }
+        url.set_scheme("wss").map_err(|_| OFFLINE)?;
+        url.query_pairs_mut()
+            .append_pair("apikey", &self.api.key)
+            .append_pair("vsn", "1.0.0");
+        Ok(url)
+    }
+
+    pub(super) fn get<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<T> {
+        decode(self.send(self.api.request(Method::GET, path).query(params))?)
+    }
+
+    pub(super) fn mutate<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        table: &str,
+        params: &[(&str, String)],
+        body: Value,
+    ) -> Result<T> {
+        let mut request = self
+            .api
+            .request(method, &format!("rest/v1/{table}"))
+            .query(params);
+        let prefer = if params.iter().any(|(key, _)| *key == "on_conflict") {
+            "resolution=merge-duplicates,return=representation"
+        } else {
+            "return=representation"
+        };
+        if !body.is_null() {
+            request = request.json(&body);
+        }
+        let mut rows: Vec<T> = decode(self.send(request.header("Prefer", prefer))?)?;
+        if rows.len() != 1 {
+            return Err("El servidor no confirmó el cambio. Actualiza la vista.".into());
+        }
+        Ok(rows.remove(0))
     }
     fn rows<T: DeserializeOwned>(
         &self,

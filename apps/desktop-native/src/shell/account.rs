@@ -21,6 +21,23 @@ pub(super) struct Cloud {
 }
 
 impl Shell {
+    pub(super) fn save_appearance(&self) {
+        let theme = match self.theme.get() {
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+            Theme::System => "system",
+        };
+        if let Some(db) = self.cloud.store.borrow().as_ref()
+            && let Err(e) = db.save_appearance(
+                theme,
+                self.reduced.get(),
+                self.volume.get(),
+                self.unmuted.get(),
+            )
+        {
+            eprintln!("{e}");
+        }
+    }
     pub(super) fn connected(&self) -> bool {
         self.cloud.session.borrow().is_some()
     }
@@ -32,6 +49,7 @@ impl Shell {
         image.set_overflow(gtk::Overflow::Hidden);
         image.add_css_class("cover");
         if let Some(session) = self.cloud.session.borrow().as_ref()
+            && (!cfg!(test) || session.realtime_url().is_ok())
             && let Some(yt) = self
                 .catalog
                 .borrow()
@@ -75,6 +93,10 @@ impl Shell {
         }
     }
     pub fn close_profile(&self) {
+        self.social.live.take();
+        self.save_appearance();
+        self.cloud.epoch.set(self.cloud.epoch.get() + 1);
+        self.stop_jam();
         self.shutdown();
         self.cancel_transfers();
         if let Err(e) = self.checkpoint(None) {
@@ -89,6 +111,19 @@ impl Shell {
         let init = || -> Result<_> {
             let mut store = Store::open(glib::user_data_dir().join("ritmiq-native"))?;
             let guest = store.load(LOCAL)?;
+            if let Some((mode, reduced, volume, unmuted)) = store.appearance() {
+                let theme = match mode.as_str() {
+                    "light" => Theme::Light,
+                    "system" => Theme::System,
+                    _ => Theme::Dark,
+                };
+                self.theme.set(theme);
+                self.reduced.set(reduced);
+                theme::set(&self.root, theme);
+                theme::reduce_motion(&self.root, reduced);
+                self.unmuted.set(unmuted.clamp(1, 100));
+                self.set_volume(volume);
+            }
             let owner = store.remembered();
             self.catalog.replace(guest);
             self.cloud.store.replace(Some(store));
@@ -148,9 +183,12 @@ impl Shell {
             db.remember(remembered)?;
             db.load(&owner)?
         };
+        self.stop_jam();
         self.shutdown();
         self.cancel_transfers();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
+        self.social.reset();
+        self.stats.reset();
         self.cloud.art.take();
         self.cloud.session.replace(session);
         self.catalog.replace(catalog);
@@ -177,6 +215,7 @@ impl Shell {
             self.open_files(paths);
         }
         self.synchronize(None, false);
+        self.load_stats(0);
     }
     fn leave(self: &Rc<Self>) {
         if self.cloud.busy.get() {
@@ -299,7 +338,16 @@ impl Shell {
             let msg = result.unwrap_or_else(|e| e);
             s.cloud.status.replace(msg.clone());
             s.notify(&msg);
-            if !matches!(*s.view.borrow(), View::EditList(..) | View::AddSongs(_)) {
+            if !matches!(
+                *s.view.borrow(),
+                View::EditList(..)
+                    | View::AddSongs(_)
+                    | View::Profile
+                    | View::Friends
+                    | View::Jam
+                    | View::ShareTrack(_)
+                    | View::ShareList(_)
+            ) {
                 s.show_page();
             }
         });
@@ -469,6 +517,7 @@ impl Shell {
         ));
         let status = text(&self.cloud.status.borrow(), "secondary");
         page.append(&status);
+        self.account_metrics(page);
         self.tiles(page, true);
         if !ids.is_empty() {
             page.append(&heading("Últimas canciones", 2));
@@ -593,6 +642,11 @@ mod tests {
         assert_eq!(c.downloaded.len(), 535);
         assert_eq!(c.media[600].path.as_ref(), Some(&path));
         drop(c);
+        s.exercise_social_views(owner);
+        s.switch(None).unwrap();
+        assert!(s.social.profile.borrow().is_none());
+        assert!(s.social.data.borrow().is_none());
+        assert!(s.social.query.borrow().is_empty());
         s.close_profile();
     }
 }

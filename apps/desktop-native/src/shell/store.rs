@@ -29,6 +29,33 @@ pub(super) fn private_dir(path: &Path) -> Result<()> {
 }
 
 impl Store {
+    pub fn appearance(&self) -> Option<(String, bool, i32, i32)> {
+        let data: String = self
+            .db
+            .query_row(
+                "SELECT value FROM preferences WHERE key='desktop'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()?;
+        serde_json::from_str(&data).ok()
+    }
+    pub fn save_appearance(
+        &self,
+        theme: &str,
+        reduced: bool,
+        volume: i32,
+        unmuted: i32,
+    ) -> Result<()> {
+        let data = serde_json::json!([theme, reduced, volume, unmuted]).to_string();
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO preferences VALUES('desktop',?)",
+                [data],
+            )
+            .map_err(|_| DB_ERROR)?;
+        Ok(())
+    }
     pub fn open(dir: PathBuf) -> Result<Self> {
         private_dir(&dir)?;
         let file = dir.join("library.sqlite3");

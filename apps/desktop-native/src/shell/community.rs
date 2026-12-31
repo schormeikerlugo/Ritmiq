@@ -1,0 +1,782 @@
+use super::{
+    remote::Session,
+    social::{Action, Community, Person, Shared},
+    store::Result,
+    *,
+};
+use gtk::gio;
+use ui::{Size, Variant};
+use uuid::Uuid;
+
+pub(super) fn detail(icon: Icon, title: &str, subtitle: &str) -> gtk::Box {
+    let line = row(12);
+    line.add_css_class("person-row");
+    let badge = icon.image(19);
+    badge.add_css_class("person-icon");
+    badge.set_valign(Align::Center);
+    line.append(&badge);
+    let labels = column(3);
+    labels.set_valign(Align::Center);
+    labels.append(&text(title, "track-title"));
+    if !subtitle.is_empty() {
+        labels.append(&text(subtitle, "secondary"));
+    }
+    line.append(&labels);
+    line
+}
+pub(super) fn button(title: &str, icon: Icon) -> gtk::Button {
+    ui::button(title, Some(icon), Variant::Subtle, Size::Small)
+}
+pub(super) fn note(parent: &gtk::Box, message: &str) {
+    let l = label(message, "secondary");
+    l.set_wrap(true);
+    l.set_wrap_mode(pango::WrapMode::WordChar);
+    l.set_max_width_chars(44);
+    parent.append(&l);
+}
+pub(super) fn field(parent: &gtk::Box, title: &str, value: &str, limit: i32) -> gtk::Entry {
+    let entry = gtk::Entry::builder()
+        .placeholder_text(title)
+        .text(value)
+        .max_length(limit)
+        .hexpand(true)
+        .css_classes(["social-field"])
+        .build();
+    entry.update_property(&[Property::Label(title)]);
+    parent.append(&entry);
+    entry
+}
+impl Shell {
+    pub(super) fn watch_people(self: &Rc<Self>) {
+        if *self.view.borrow() != View::Friends || self.demo {
+            self.social.live.take();
+            return;
+        }
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        if self.social.live.borrow().is_some() || api.realtime_url().is_err() {
+            return;
+        }
+        self.social.live.replace(Some(live::Link::open(api, None)));
+        let epoch = self.cloud.epoch.get();
+        let weak = Rc::downgrade(self);
+        let mut pending = false;
+        let mut last = std::time::Instant::now();
+        let watch = self.social.watch.get().wrapping_add(1);
+        self.social.watch.set(watch);
+        glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+            let Some(s) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            if s.social.watch.get() != watch
+                || s.cloud.epoch.get() != epoch
+                || *s.view.borrow() != View::Friends
+            {
+                return glib::ControlFlow::Break;
+            }
+            let disconnected = {
+                let state = s.social.live.borrow();
+                let Some(link) = state.as_ref() else {
+                    return glib::ControlFlow::Break;
+                };
+                loop {
+                    match link.events.try_recv() {
+                        Ok(live::Event::Refresh) => pending = true,
+                        Ok(_) => {}
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break true,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break false,
+                    }
+                }
+            };
+            if disconnected {
+                s.social.live.take();
+                s.notify("Amigos sin conexión en vivo. Usa Actualizar para reintentar.");
+                return glib::ControlFlow::Break;
+            }
+            if (pending || last.elapsed().as_secs() >= 60)
+                && !s.social.busy.get()
+                && s.social.tab.get() != 2
+            {
+                pending = false;
+                last = std::time::Instant::now();
+                s.refresh_people();
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+    // A reply belongs to a window and an account generation, even for the
+    // same UUID after signing out and signing in again.
+    pub(super) fn social_task<T: Send + 'static>(
+        self: &Rc<Self>,
+        work: impl FnOnce(Session) -> Result<T> + Send + 'static,
+        apply: impl FnOnce(&Rc<Self>, T) + 'static,
+    ) {
+        let Some(session) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        if self.social.busy.replace(true) {
+            self.notify("Espera a que termine la operación.");
+            return;
+        }
+        self.social.error.take();
+        let epoch = self.cloud.epoch.get();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = gio::spawn_blocking(move || work(session)).await;
+            let Some(s) = weak.upgrade() else { return };
+            if epoch != s.cloud.epoch.get() {
+                return;
+            }
+            s.social.busy.set(false);
+            match result.unwrap_or_else(|_| Err("No se pudo completar la operación.".into())) {
+                Ok(value) => apply(&s, value),
+                Err(e) => {
+                    s.notify(&e);
+                    s.social.error.replace(e);
+                    if *s.view.borrow() == View::Profile && s.social.profile.borrow().is_some() {
+                        return;
+                    }
+                }
+            }
+            if matches!(
+                *s.view.borrow(),
+                View::Friends
+                    | View::ShareList(_)
+                    | View::ShareTrack(_)
+                    | View::Jam
+                    | View::Profile
+            ) {
+                s.page(false);
+            }
+        });
+    }
+
+    fn refresh_people(self: &Rc<Self>) {
+        self.social_task(
+            |api| api.community(),
+            |s, data| {
+                s.social.data.replace(Some(data));
+            },
+        );
+    }
+    fn refresh_profile(self: &Rc<Self>) {
+        self.social_task(
+            |api| api.profile(),
+            |s, p| {
+                s.social.profile.replace(Some(p));
+            },
+        );
+    }
+    fn act(self: &Rc<Self>, action: Action) {
+        let shared = matches!(action, Action::Share(..));
+        self.social_task(
+            move |api| api.send_action(action),
+            move |s, ()| {
+                s.notify(if shared {
+                    "Música enviada."
+                } else {
+                    "Cambio confirmado."
+                });
+                s.social.data.take();
+                s.social.results.borrow_mut().clear();
+                if shared && matches!(*s.view.borrow(), View::ShareList(_) | View::ShareTrack(_)) {
+                    s.back();
+                }
+                if matches!(*s.view.borrow(), View::Friends) {
+                    s.refresh_people();
+                }
+            },
+        );
+    }
+    fn action(self: &Rc<Self>, parent: &gtk::Box, icon: Icon, title: &str, action: Action) {
+        let b = ui::icon_button(icon, title);
+        self.click(&b, move |s| s.act(action.clone()));
+        parent.append(&b);
+    }
+    pub(super) fn social_page(self: &Rc<Self>, page: &gtk::Box, view: &View) {
+        let Some(owner) = self.cloud.session.borrow().as_ref().map(|s| s.owner) else {
+            self.account_page(page);
+            return;
+        };
+        page.set_spacing(12);
+        let profile = *view == View::Profile;
+        let sharing = matches!(view, View::ShareTrack(_) | View::ShareList(_));
+        let top = row(8);
+        let title = heading(
+            if profile {
+                "Mi perfil"
+            } else if sharing {
+                "Compartir"
+            } else {
+                "Amigos"
+            },
+            1,
+        );
+        title.set_hexpand(true);
+        top.append(&title);
+        if !profile && !sharing {
+            let jam = button("Jam", Icon::Radio);
+            self.link(&jam, View::Jam);
+            top.append(&jam);
+            let me = ui::icon_button(Icon::User, "Mi perfil");
+            self.link(&me, View::Profile);
+            top.append(&me);
+        }
+        let refresh = ui::icon_button(Icon::RefreshCw, "Actualizar");
+        self.click(&refresh, move |s| {
+            if profile {
+                s.refresh_profile()
+            } else {
+                s.refresh_people()
+            }
+            s.page(false);
+        });
+        top.append(&refresh);
+        page.append(&top);
+        let missing = if profile {
+            self.social.profile.borrow().is_none()
+        } else {
+            self.social.data.borrow().is_none()
+        };
+        if missing && self.social.error.borrow().is_empty() && !self.social.busy.get() {
+            if profile {
+                self.refresh_profile()
+            } else {
+                self.refresh_people()
+            }
+        }
+        refresh.set_sensitive(!self.social.busy.get());
+        if self.social.busy.get() {
+            note(page, "Actualizando…");
+        }
+        if !self.social.error.borrow().is_empty() {
+            note(page, &self.social.error.borrow());
+        }
+        if profile {
+            if let Some(person) = self.social.profile.borrow().as_ref() {
+                self.profile_form(page, person);
+            }
+            return;
+        }
+        let data = self.social.data.borrow();
+        let Some(data) = data.as_ref() else { return };
+        if sharing {
+            self.share_form(page, view, data);
+            return;
+        }
+        let tab = self.social.tab.get();
+        let weak = Rc::downgrade(self);
+        let compact = self.layout.get().center < 620;
+        let tabs = ui::segments(
+            &[
+                ("Amigos", Icon::Users),
+                (
+                    if compact { "Peticiones" } else { "Solicitudes" },
+                    Icon::UserPlus,
+                ),
+                ("Buscar", Icon::Search),
+                ("Bandeja", Icon::Inbox),
+            ],
+            tab,
+            move |i| {
+                if let Some(s) = weak.upgrade() {
+                    s.social.tab.set(i);
+                    s.page(true);
+                }
+            },
+        );
+        let scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(PolicyType::Automatic)
+            .vscrollbar_policy(PolicyType::Never)
+            .child(&tabs)
+            .build();
+        page.append(&scroll);
+        match tab {
+            1 => self.requests_page(page, data, owner),
+            2 => self.find_page(page),
+            3 => self.inbox_page(page, data),
+            _ => {
+                let unread = data.items.iter().filter(|i| i.read_at.is_none()).count();
+                let count = data.friends.len();
+                let pending = data
+                    .requests
+                    .iter()
+                    .filter(|r| r.addressee == owner)
+                    .count()
+                    + data.invites.len();
+                let people = if count == 1 { "amigo" } else { "amigos" };
+                let requests = if pending == 1 {
+                    "solicitud"
+                } else {
+                    "solicitudes"
+                };
+                note(
+                    page,
+                    &format!("{count} {people} · {pending} {requests} · {unread} sin leer"),
+                );
+                if data.friends.is_empty() {
+                    note(
+                        page,
+                        "Busca a alguien por su @usuario o correo para enviarle una solicitud.",
+                    );
+                }
+                for person in &data.friends {
+                    let id = person.user_id;
+                    let active = data.listening.get(&id);
+                    let caption = active
+                        .map_or_else(|| person.handle(), |t| format!("Escuchando ahora · {t}"));
+                    let line = detail(
+                        if active.is_some() {
+                            Icon::Headphones
+                        } else {
+                            Icon::User
+                        },
+                        person.name(),
+                        &caption,
+                    );
+                    if let Some(room) = self.hosted_room() {
+                        self.action(
+                            &line,
+                            Icon::Radio,
+                            "Invitar a la Jam",
+                            Action::Invite(id, room),
+                        );
+                    }
+                    let remove = ui::icon_button(Icon::UserMinus, "Eliminar amistad");
+                    let title = format!("¿Eliminar a {} de tus amigos?", person.name());
+                    self.click(&remove, move |s| {
+                        let weak = Rc::downgrade(s);
+                        let epoch = s.cloud.epoch.get();
+                        ui::confirm(&s.root, "Eliminar amistad", &title, "Eliminar", move || {
+                            if let Some(s) = weak.upgrade()
+                                && epoch == s.cloud.epoch.get()
+                            {
+                                s.act(Action::Remove(id));
+                            }
+                        });
+                    });
+                    line.append(&remove);
+                    page.append(&line);
+                }
+            }
+        }
+    }
+    fn requests_page(self: &Rc<Self>, page: &gtk::Box, d: &Community, owner: Uuid) {
+        if d.requests.is_empty() && d.invites.is_empty() {
+            note(page, "No tienes solicitudes ni invitaciones pendientes.");
+        }
+        for invite in &d.invites {
+            let line = detail(
+                Icon::Radio,
+                d.name(&invite.sender_id),
+                "Invitación a una Jam",
+            );
+            let accept = button("Unirme", Icon::Headphones);
+            let (id, code) = (invite.id, invite.code.clone());
+            self.click(&accept, move |s| s.join_jam(Some(code.clone()), Some(id)));
+            line.append(&accept);
+            self.action(
+                &line,
+                Icon::X,
+                "Rechazar invitación",
+                Action::Answer(id, false),
+            );
+            page.append(&line);
+        }
+        for req in &d.requests {
+            let incoming = req.addressee == owner;
+            let other = if incoming {
+                req.requester
+            } else {
+                req.addressee
+            };
+            let line = detail(
+                Icon::UserPlus,
+                d.name(&other),
+                if incoming {
+                    "Solicitud recibida"
+                } else {
+                    "Solicitud enviada"
+                },
+            );
+            if incoming {
+                self.action(
+                    &line,
+                    Icon::Check,
+                    "Aceptar solicitud",
+                    Action::Respond(req.id, true),
+                );
+                self.action(
+                    &line,
+                    Icon::X,
+                    "Rechazar solicitud",
+                    Action::Respond(req.id, false),
+                );
+            } else {
+                self.action(&line, Icon::X, "Cancelar solicitud", Action::Cancel(req.id));
+            }
+            page.append(&line);
+        }
+    }
+    fn find_page(self: &Rc<Self>, page: &gtk::Box) {
+        let bar = row(8);
+        let search = field(
+            &bar,
+            "@usuario o correo electrónico",
+            &self.social.query.borrow(),
+            254,
+        );
+        let go = button("Buscar", Icon::Search);
+        search.connect_activate(glib::clone!(
+            #[weak]
+            go,
+            move |_| go.emit_clicked()
+        ));
+        self.click(&go, move |s| {
+            let q = search.text().trim().to_owned();
+            if q.chars().count() < 2 {
+                s.notify("Escribe al menos dos caracteres.");
+                return;
+            }
+            s.social.query.replace(q.clone());
+            s.social_task(
+                move |api| api.find_people(&q),
+                |s, results| {
+                    s.social.results.replace(results);
+                },
+            );
+        });
+        bar.append(&go);
+        page.append(&bar);
+        let results = self.social.results.borrow();
+        if !self.social.query.borrow().is_empty() && results.is_empty() {
+            note(page, "Sin resultados.");
+        }
+        for p in results.iter() {
+            let line = detail(Icon::User, p.name(), &p.handle());
+            match p.status.as_deref() {
+                Some("none") => self.action(
+                    &line,
+                    Icon::UserPlus,
+                    "Enviar solicitud",
+                    Action::Send(p.user_id),
+                ),
+                Some("accepted") => line.append(&label("Amigos", "secondary")),
+                _ => line.append(&label("Pendiente", "secondary")),
+            }
+            page.append(&line);
+        }
+    }
+    fn share_form(self: &Rc<Self>, page: &gtk::Box, view: &View, d: &Community) {
+        let Some((title, body)) = self.catalog.borrow().share_body(view) else {
+            note(
+                page,
+                "La selección no contiene canciones de la cuenta que se puedan compartir.",
+            );
+            return;
+        };
+        page.append(&detail(
+            Icon::Music,
+            &title,
+            "Se excluyen los archivos locales.",
+        ));
+        let message = field(page, "Mensaje opcional", "", 280);
+        if d.friends.is_empty() {
+            note(page, "Añade un amigo para poder enviarle música.");
+        }
+        for p in &d.friends {
+            let line = detail(Icon::User, p.name(), &p.handle());
+            let send = button("Enviar", Icon::Send);
+            let (id, body, message) = (p.user_id, body.clone(), message.clone());
+            self.click(&send, move |s| {
+                s.act(Action::Share(body.clone(), id, message.text().into()))
+            });
+            line.append(&send);
+            page.append(&line);
+        }
+    }
+    fn inbox_page(self: &Rc<Self>, page: &gtk::Box, d: &Community) {
+        if d.items.is_empty() {
+            note(page, "Aquí aparecerá la música que te envíen tus amigos.");
+        }
+        for item in &d.items {
+            let tracks = item.tracks();
+            let title = item
+                .playlist_name
+                .as_deref()
+                .or_else(|| tracks.first().map(|t| t.title.as_str()))
+                .unwrap_or("Contenido no disponible");
+            let mut caption = if tracks.len() == 1 {
+                format!("{} · 1 canción", d.name(&item.sender_id))
+            } else {
+                format!("{} · {} canciones", d.name(&item.sender_id), tracks.len())
+            };
+            if let Some(message) = &item.message {
+                caption.push_str(&format!(" · {message}"));
+            }
+            let line = detail(
+                if item.kind == "playlist" {
+                    Icon::ListMusic
+                } else {
+                    Icon::Music
+                },
+                title,
+                &caption,
+            );
+            line.set_tooltip_text(Some(&caption));
+            if item.read_at.is_none() {
+                self.action(
+                    &line,
+                    Icon::Check,
+                    "Marcar como leído",
+                    Action::Read(item.id),
+                );
+            }
+            let ids = tracks
+                .iter()
+                .filter_map(|t| self.catalog.borrow().by_video(&t.yt_id))
+                .collect::<Vec<_>>();
+            if !ids.is_empty() {
+                let play = ui::icon_button(
+                    Icon::Play,
+                    &format!("Reproducir {} canciones disponibles", ids.len()),
+                );
+                self.click(&play, move |s| s.play(ids.clone(), 0));
+                line.append(&play);
+            }
+            if !tracks.is_empty() && item.saved_at.is_none() {
+                let save = ui::icon_button(Icon::Plus, "Guardar en mi biblioteca");
+                let (id, name) = (item.id, item.playlist_name.clone());
+                self.click(&save, move |s| {
+                    s.save_received(id, tracks.clone(), name.clone())
+                });
+                line.append(&save);
+            }
+            page.append(&line);
+        }
+    }
+    fn save_received(self: &Rc<Self>, id: Uuid, tracks: Vec<Shared>, name: Option<String>) {
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        ui::confirm(
+            &self.root,
+            "Guardar música",
+            &format!(
+                "Se añadirán a tu biblioteca de Supabase las canciones que te falten de esta selección ({}). La playlist se guarda en este equipo hasta que la publiques.",
+                tracks.len()
+            ),
+            "Guardar",
+            move || {
+                let Some(s) = weak.upgrade() else { return };
+                if s.cloud.epoch.get() != epoch {
+                    return;
+                }
+                let (tracks, name) = (tracks.clone(), name.clone());
+                s.social_task(move|api|{
+                let base=glib::user_config_dir().join("@ritmiq/desktop");
+                let mut snapshot=api.fetch(&base)?;
+                let mut known:std::collections::HashSet<_>=snapshot.songs.iter().filter_map(|t|t.yt_id.clone()).collect();
+                let new=tracks.iter().filter(|t|known.insert(t.yt_id.clone())).map(|t|serde_json::json!({
+                    "user_id":api.owner,"source":"youtube","yt_id":t.yt_id,"title":t.title,"artist":t.artist,"duration_seconds":t.duration_seconds
+                })).collect::<Vec<_>>();
+                if !new.is_empty(){
+                    api.insert_tracks(&new)?;
+                    snapshot=api.fetch(&base)?;
+                }
+                Ok((snapshot,tracks,name))
+            },move|s,(snapshot,tracks,name)|{
+                let mut c=s.catalog.borrow().clone();
+                if let Err(e)=c.merge(snapshot,false){s.notify(&e);return;}
+                let mut ids=Vec::new();
+                for t in tracks {
+                    if let Some((&idx,_))=c.cloud.tracks.iter().find(|(_,i)|i.yt.as_ref()==Some(&t.yt_id)){
+                        c.library.insert(idx);
+                        ids.push(idx);
+                    }
+                }
+                if let Some(name)=name{
+                    let base:String=name.trim().chars().take(64).collect();
+                    let mut title=if base.is_empty(){"Compartida".into()}else{base.clone()};
+                    let mut suffix=1;
+                    while c.lists.values().any(|l|model::fold(&l.title)==model::fold(&title)){suffix+=1;title=format!("{base} ({suffix})");}
+                    if let Err(e)=c.edit(None,&title,None,&ids){s.notify(e);return;}
+                }
+                s.catalog.replace(c);
+                if let Err(e)=s.checkpoint(None){s.notify(&e);return;}
+                s.navigation();
+                s.social_task(move|api|if api.mark_shared(id,true)?{api.community()}else{Err("No se pudo marcar el envío.".into())},|s,d|{
+                    s.social.data.replace(Some(d));s.notify("Guardado en tu biblioteca.");
+                });
+            });
+            },
+        );
+    }
+    fn profile_form(self: &Rc<Self>, page: &gtk::Box, p: &Person) {
+        let form = column(10);
+        form.add_css_class("account-form");
+        form.append(&detail(Icon::User, p.name(), &p.handle()));
+        form.append(&label("Nombre público", "secondary"));
+        let name = field(
+            &form,
+            "Nombre",
+            p.display_name.as_deref().unwrap_or_default(),
+            60,
+        );
+        form.append(&label("Usuario", "secondary"));
+        let handle = field(
+            &form,
+            "Usuario",
+            p.username.as_deref().unwrap_or_default(),
+            24,
+        );
+        form.append(&label("Biografía", "secondary"));
+        let bio = field(
+            &form,
+            "Biografía",
+            p.bio.as_deref().unwrap_or_default(),
+            200,
+        );
+        let privacy = row(8);
+        privacy.append(&text("Mostrar actividad a mis amigos", "secondary"));
+        let visible = ui::switch("Mostrar actividad a mis amigos");
+        visible.set_active(p.show_activity.unwrap_or(false));
+        privacy.append(&visible);
+        form.append(&privacy);
+        let save = ui::button(
+            "Guardar perfil",
+            Some(Icon::Check),
+            Variant::Primary,
+            Size::Medium,
+        );
+        self.click(&save, move |s| {
+            let fields = (
+                handle.text().to_string(),
+                name.text().to_string(),
+                bio.text().to_string(),
+                visible.is_active(),
+            );
+            s.social_task(
+                move |api| api.update_profile(fields.0, fields.1, fields.2, fields.3),
+                |s, p| {
+                    s.social.profile.replace(Some(p));
+                    s.notify("Perfil actualizado.");
+                },
+            );
+        });
+        form.append(&save);
+        page.append(&form);
+    }
+}
+#[cfg(test)]
+#[path = "../../examples/common/mod.rs"]
+mod capture;
+
+#[cfg(test)]
+impl Shell {
+    pub(super) fn exercise_social_views(self: &Rc<Self>, owner: Uuid) {
+        use serde_json::json;
+        let friend = Uuid::new_v4();
+        let p: Person = serde_json::from_value(
+            json!({"user_id":friend,"username":"luna","display_name":"Luna Díaz"}),
+        )
+        .unwrap();
+        let mut d = Community::default();
+        d.friends.push(p.clone());
+        d.people.insert(friend, p.clone());
+        d.listening.insert(friend, "Horizonte · Jardín Azul".into());
+        for (username, display) in [
+            ("mara", "Mara Sol"),
+            ("nico", "Nico Vera"),
+            ("noa", "Noa Peña"),
+        ] {
+            let id = Uuid::new_v4();
+            let person: Person = serde_json::from_value(
+                json!({"user_id":id,"username":username,"display_name":display}),
+            )
+            .unwrap();
+            d.people.insert(id, person.clone());
+            d.friends.push(person);
+        }
+        d.requests.push(
+            serde_json::from_value(
+                json!({"id":Uuid::new_v4(),"requester":friend,"addressee":owner}),
+            )
+            .unwrap(),
+        );
+        d.invites.push(
+            serde_json::from_value(json!({"id":Uuid::new_v4(),"sender_id":friend,"code":"AB12CD"}))
+                .unwrap(),
+        );
+        d.items.push(serde_json::from_value(json!({"id":Uuid::new_v4(),"sender_id":friend,"kind":"track","yt_id":"demo0000000","title":"Muestra","artist":"Prueba"})).unwrap());
+        self.social.data.replace(Some(d));
+        self.social.profile.replace(Some(serde_json::from_value(json!({"user_id":owner,"username":"alex","display_name":"Alex Ríos","bio":"Música para viajar","show_activity":true})).unwrap()));
+        self.social.results.replace(vec![p]);
+        self.social.query.replace("luna".into());
+        if let Some(out) = std::env::var_os("RITMIQ_SOCIAL_CAPTURES") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::create_dir_all(&out).unwrap();
+            self.root.set_size_request(1280, 800);
+            theme::reduce_motion(&self.root, true);
+            self.navigate(View::Friends);
+            let win = gtk::Window::builder()
+                .decorated(false)
+                .child(&self.root)
+                .build();
+            win.present();
+            capture::settle(&self.root);
+            for (file, view, mode) in [
+                ("friends", View::Friends, Theme::Dark),
+                ("profile", View::Profile, Theme::Light),
+                ("jam", View::Jam, Theme::Dark),
+            ] {
+                self.navigate(view);
+                theme::set(&self.root, mode);
+                capture::settle(&self.root);
+                capture::snapshot(&self.root, out.join(format!("{file}.png"))).unwrap();
+            }
+            win.set_child(gtk::Widget::NONE);
+            win.destroy();
+        }
+        for width in [940, 1280, 1920] {
+            self.reflow(width, 800, false);
+            for view in [
+                View::Friends,
+                View::Profile,
+                View::Jam,
+                View::ShareTrack(0),
+                View::ShareList(1),
+                View::Settings,
+                View::Stats,
+            ] {
+                self.navigate(view.clone());
+                if view == View::Friends {
+                    for i in 0..4 {
+                        self.social.tab.set(i);
+                        self.page(false);
+                        assert!(!self.social.busy.get());
+                    }
+                }
+                let min = self
+                    .main
+                    .child()
+                    .unwrap()
+                    .measure(gtk::Orientation::Horizontal, -1)
+                    .0;
+                assert!(
+                    min <= self.layout.get().center,
+                    "{view:?}: {min} > {}",
+                    self.layout.get().center
+                );
+            }
+        }
+        self.theme.set(Theme::System);
+        self.reduced.set(true);
+        self.set_volume(34);
+        self.save_appearance();
+        assert_eq!(
+            self.cloud.store.borrow().as_ref().unwrap().appearance(),
+            Some(("system".into(), true, 34, 34))
+        );
+    }
+}
