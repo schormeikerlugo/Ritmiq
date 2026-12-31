@@ -17,6 +17,7 @@ Ruta en repo: `apps/desktop/`
 - **Preload**: `apps/desktop/preload/index.cjs` (puente seguro)
 - **Renderer**: `apps/desktop/renderer/` (React + Vite, monta `@ritmiq/ui`)
 - [[Desktop-Linux]] — descargas con Cortex, firma, instalación y actualizaciones privadas.
+- [[Desktop-Referencia-Visual]] — auditoría de 1.13.0 y comparación con el futuro cliente Rust/GTK4.
 
 ## Notas (auto-generado)
 

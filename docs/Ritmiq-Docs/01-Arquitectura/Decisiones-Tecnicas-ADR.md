@@ -445,4 +445,10 @@ La cuenta controla su copia de [[tracks]]. Una corrección global requiere autor
 
 La PC firma el manifiesto de cada AppImage. Cada equipo consulta Cortex por SSH con verificación de host y valida el manifiesto mediante una clave pública ya instalada. El cambio de versión es atómico y entra en vigor al volver a abrir el reproductor. Este método conserva los datos del usuario y permite distinguir la publicación de Desktop del despliegue web. Véase [[Desktop-Linux]].
 
+## ADR-055 — Referencia visual para Desktop 2.0 (2026-12-30)
+
+El futuro cliente de Linux se desarrollará en paralelo en Rust con GTK4. Electron 1.13.0 sigue en producción. La primera fase fija como referencia el renderer y el preload del AppImage instalado. Un proceso de pruebas aislado ofrece los datos ficticios y conserva las medidas de ambas máquinas, las familias tipográficas que utiliza Chromium y las diferencias entre repeticiones. El perfil y las descargas reales quedan fuera del ensayo.
+
+Cada vista nativa se contrastará con el mismo estado, tamaño, escala y tema. Se revisarán por separado texto, controles, interacción y movimiento. Los problemas de navegación y recorte observados en Electron quedan identificados para evitar reproducirlos en GTK4. El consumo se medirá en una fase posterior con las dos aplicaciones completas. Véase [[Desktop-Referencia-Visual]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.
