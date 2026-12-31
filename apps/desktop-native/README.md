@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-alpha.13
+# Ritmiq Native · 2.0.0-alpha.18
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,15 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.14 a alpha.18
+
+- **Buscar:** escribe para filtrar tu biblioteca. Pulsa Intro para consultar el buscador externo o resolver un enlace de YouTube. Al seleccionar un resultado nuevo, confirma si quieres guardar su referencia en tu cuenta. Para la reproducción progresiva de la biblioteca se utiliza `souphttpsrc` de GStreamer. Si falta o el inicio falla, se intenta la copia temporal.
+- **Inicio:** recomendaciones por canción, artista, género y descubrimiento, con orden por franja horaria si hay etiquetas. Desde la ficha del artista se consulta la biografía y el número de oyentes cuando están disponibles.
+- **Importar:** pega una URL HTTPS de una playlist pública de Spotify o YouTube en el buscador y pulsa Intro. Spotify requiere el servicio de metadatos de Cortex. Se revisan hasta 200 entradas, se eliminan duplicados y se muestran las coincidencias para elegir cuáles guardar. La lista se crea en el equipo y se publica por separado.
+- **Información musical:** el menú de canción permite editar tu copia, sugerir cambios, publicar con los permisos del servidor o restaurar el original. En **Ajustes → Biblioteca** se revisa cada cambio y, para administración, las sugerencias del catálogo.
+- **Cuenta:** en Mi perfil puedes cambiar o quitar la foto. En una playlist publicada (excepto Favoritas), el menú permite ajustar la visibilidad y la portada. Las imágenes se recortan en el equipo y se suben al almacenamiento público previa confirmación. Quitar una referencia no elimina las imágenes anteriores del servidor.
+- **Actualizar desde la nube** lee el catálogo cada cinco minutos en las vistas de consulta sin filtros ni selección, si está activado. El envío de modificaciones locales de playlists sigue requiriendo confirmación.
 
 ### Novedades de alpha.13
 
@@ -76,7 +85,7 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 - Al entrar se recuperan las canciones y playlists de Supabase. Se vinculan por identidad las descargas del mismo usuario presentes en `~/.config/@ritmiq/desktop/audio/`. La base de Electron se abre en modo de solo lectura y los archivos se reproducen en su ubicación original. No se modifica la caché compartida ni se importan sesiones ajenas.
 - **Actualizar desde la nube** combina el estado remoto y las ediciones pendientes. **Publicar cambios** exige confirmación y comprueba la última versión de las playlists antes de enviar nombres, orden, miembros y eliminaciones. Solo se publican referencias a pistas de la cuenta. Las pistas locales, las portadas de muestra y los archivos no se suben. Los cambios se envían en varias peticiones, sin transacción global: si se interrumpe una publicación, actualiza y revisa los conflictos. **Recuperar playlists de la nube** descarta los cambios locales de listas vinculadas previa confirmación.
 - En la biblioteca se muestran hasta 80 canciones por página. Reproducción y selección se aplican al conjunto filtrado. El menú **… → Descargar**, la acción por lotes y el botón de playlist guardan archivos en `audio/<cuenta>/` dentro del directorio nativo. Puedes cancelar desde el indicador de progreso. Solo se permite quitar los archivos descargados por el cliente nativo.
-- Si una canción no está en disco, se prepara una copia temporal completa desde Cortex. El arranque depende del tiempo de transferencia. La vista previa nunca solicita derechos de edición. La descarga explícita valida el M4A, lo guarda y registra el comprobante en SQLite antes de confirmar la entrega en Supabase. Se intenta el servidor doméstico sin enviar credenciales por HTTP y luego HTTPS con una URL temporal de `sign-stream`.
+- Si una canción no está en disco, se intenta abrir el flujo de Cortex. La reproducción nunca solicita derechos de edición. La descarga explícita valida el M4A, lo guarda y registra el comprobante en SQLite antes de confirmar la entrega en Supabase. Se intenta el servidor doméstico sin enviar credenciales por HTTP y luego HTTPS con una URL temporal de `sign-stream`.
 - **Cerrar sesión** vuelve al perfil local y conserva la caché de la cuenta para el próximo inicio. La biblioteca se sincroniza al iniciar sesión y a petición del usuario.
 
 ### Amigos, Jam y TV
@@ -286,8 +295,8 @@ La prueba gráfica recorrió el final de la cola, buscó y añadió la última c
 | Área | Estado y verificación pendiente |
 | --- | --- |
 | Interfaz | Comprobar escalado fraccional y avisos en el servicio de escritorio de cada equipo. Las celebraciones y la guía están adaptadas a GTK; quedan diferencias en las animaciones y el contenido de algunas vistas. |
-| Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras de la cuenta, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
-| Catálogo | Faltan búsqueda externa, importación de Spotify y edición global con permisos, vista previa y aprobación. Verificar descargas y conflictos entre dos equipos autorizados. |
+| Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras de la cuenta y audio remoto con Cortex. |
+| Catálogo | Verificar importación, edición, descargas y conflictos entre dos equipos autorizados. |
 | Actividad y social | Validar el registro de escuchas entre cuentas de prueba, dos participantes en Jam y un televisor físico. |
 | Distribución | Faltan paquete nativo actualizable, verificación de firma, prueba de reversión y migración definitiva. El tamaño del ejecutable no mide el instalador con dependencias. |
 

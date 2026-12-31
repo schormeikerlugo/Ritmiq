@@ -521,4 +521,8 @@ Para mantener la respuesta a clics y teclado, la navegación instala el destino 
 
 El cliente solo publica eventos de pistas vinculadas a la cuenta. Usa el avance real del motor, excluye saltos y esperas y deduplica por vídeo durante un minuto. La cola SQLite conserva UUID, momento y duración por propietario. Supabase recibe el mismo UUID al reintentar o ampliar la duración y calcula la racha. La presencia requiere show_activity, vence en dos minutos y se elimina por usuario y marca de inicio para respetar otros dispositivos.
 
+## ADR-068 — Flujo de catálogo y reproducción progresiva en GTK (2026-12-31)
+
+Las consultas externas son explícitas, los resultados nuevos requieren confirmación para añadir referencias y la reproducción utiliza la biblioteca de la cuenta. El motor intenta el flujo de Cortex antes de la copia temporal. Las referencias a imágenes y las correcciones se actualizan con los permisos de Supabase. Se habilita la lectura periódica del catálogo sin publicar playlists automáticamente. Véase [[Desktop-Native-Catalogo]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

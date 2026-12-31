@@ -685,36 +685,61 @@ impl Shell {
                 let save = ui::icon_button(Icon::Plus, "Guardar en mi biblioteca");
                 let (id, name) = (item.id, item.playlist_name.clone());
                 self.click(&save, move |s| {
-                    s.save_received(id, tracks.clone(), name.clone())
+                    s.confirm_import(Some(id), tracks.clone(), name.clone(), false)
                 });
                 line.append(&save);
             }
             page.append(&line);
         }
     }
-    fn save_received(self: &Rc<Self>, id: Uuid, tracks: Vec<Shared>, name: Option<String>) {
+    pub(super) fn confirm_import(
+        self: &Rc<Self>,
+        id: Option<Uuid>,
+        tracks: Vec<Shared>,
+        name: Option<String>,
+        play: bool,
+    ) {
+        if tracks.is_empty() || !tracks.iter().all(Shared::valid) {
+            self.notify("No hay canciones válidas para guardar.");
+            return;
+        }
+        let hint = if name.is_some() {
+            " La playlist se guarda en este equipo hasta que la publiques."
+        } else {
+            ""
+        };
         let weak = Rc::downgrade(self);
         let epoch = self.cloud.epoch.get();
         ui::confirm(
             &self.root,
             "Guardar música",
             &format!(
-                "Se añadirán a tu biblioteca de Supabase las canciones que te falten de esta selección ({}). La playlist se guarda en este equipo hasta que la publiques.",
+                "Se añadirán a tu biblioteca de Supabase las canciones que te falten de esta selección ({}).{hint}",
                 tracks.len()
             ),
-            "Guardar",
+            if play {
+                "Guardar y reproducir"
+            } else {
+                "Guardar"
+            },
             move || {
                 let Some(s) = weak.upgrade() else { return };
                 if s.cloud.epoch.get() != epoch {
                     return;
                 }
                 let (tracks, name) = (tracks.clone(), name.clone());
+                if s.cloud.busy.get() {
+                    s.notify("Espera a que se sincronice la biblioteca.");
+                    return;
+                }
+                let revision = s.player.borrow().revision;
                 s.social_task(move|api|{
                 let base=glib::user_config_dir().join("@ritmiq/desktop");
                 let mut snapshot=api.fetch(&base)?;
                 let mut known:std::collections::HashSet<_>=snapshot.songs.iter().filter_map(|t|t.yt_id.clone()).collect();
                 let new=tracks.iter().filter(|t|known.insert(t.yt_id.clone())).map(|t|serde_json::json!({
-                    "user_id":api.owner,"source":"youtube","yt_id":t.yt_id,"title":t.title,"artist":t.artist,"duration_seconds":t.duration_seconds
+                    "user_id":api.owner,"source":"youtube","yt_id":t.yt_id,"title":t.title,"artist":t.artist,"duration_seconds":t.duration_seconds,
+                    "cover_url":format!("https://i.ytimg.com/vi/{}/hqdefault.jpg",t.yt_id)
                 })).collect::<Vec<_>>();
                 if !new.is_empty(){
                     api.insert_tracks(&new)?;
@@ -731,16 +756,23 @@ impl Shell {
                         ids.push(idx);
                     }
                 }
+                if ids.is_empty(){s.notify("Actualiza tu biblioteca para comprobar el resultado.");return;}
+                let mut list=None;
                 if let Some(name)=name{
                     let base:String=name.trim().chars().take(64).collect();
                     let mut title=if base.is_empty(){"Compartida".into()}else{base.clone()};
                     let mut suffix=1;
                     while c.lists.values().any(|l|model::fold(&l.title)==model::fold(&title)){suffix+=1;title=format!("{base} ({suffix})");}
-                    if let Err(e)=c.edit(None,&title,None,&ids){s.notify(e);return;}
+                    match c.edit(None,&title,None,&ids){Ok(i)=>list=Some(i),Err(e)=>{s.notify(e);return;}}
                 }
                 s.catalog.replace(c);
                 if let Err(e)=s.checkpoint(None){s.notify(&e);return;}
                 s.navigation();
+                let Some(id)=id else{
+                    if let Some(i)=list{s.navigate(View::Playlist(i));}else{s.page(false);}
+                    if play && revision==s.player.borrow().revision{s.play(ids,0);}else{s.notify("Guardado en tu biblioteca.");}
+                    return;
+                };
                 s.social_task(move|api|if api.mark_shared(id,true)?{api.community()}else{Err("No se pudo marcar el envío.".into())},|s,d|{
                     s.social.data.replace(Some(d));s.notify("Guardado en tu biblioteca.");
                 });
@@ -751,6 +783,17 @@ impl Shell {
     fn profile_form(self: &Rc<Self>, page: &gtk::Box, p: &Person) {
         let form = column(10);
         form.add_css_class("account-form");
+        let photos = row(8);
+        photos.append(&self.avatar(48));
+        let upload = button("Cambiar foto", Icon::Pencil);
+        self.click(&upload, |s| s.select_picture(None));
+        photos.append(&upload);
+        if p.avatar_url.is_some() {
+            let remove = button("Quitar", Icon::Trash2);
+            self.click(&remove, |s| s.confirm_picture(None, None));
+            photos.append(&remove);
+        }
+        form.append(&photos);
         form.append(&detail(Icon::User, p.name(), &p.handle()));
         form.append(&label("Nombre público", "secondary"));
         let name = field(

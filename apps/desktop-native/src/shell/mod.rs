@@ -15,12 +15,16 @@ mod listening;
 mod live;
 mod local;
 mod lyrics;
+mod metadata;
 pub mod model;
 mod mpris;
 mod panels;
+mod pictures;
 mod player;
+mod recommendations;
 mod remote;
 mod reporting;
+mod search;
 mod social;
 mod stats;
 mod store;
@@ -80,6 +84,8 @@ pub struct Shell {
     updating: Cell<bool>,
     player: RefCell<Player>,
     reporting: reporting::Reporting,
+    online: search::Online,
+    suggestions: recommendations::Suggestions,
     transport: RefCell<Option<player::Transport>>,
     clock: RefCell<Option<glib::SourceId>>,
     volume: Cell<i32>,
@@ -290,6 +296,8 @@ impl Shell {
             updating: Cell::default(),
             player: RefCell::default(),
             reporting: Default::default(),
+            online: Default::default(),
+            suggestions: Default::default(),
             clock: RefCell::default(),
             transport: RefCell::default(),
             volume: Cell::new(75),
@@ -566,6 +574,9 @@ impl Shell {
                 && !entry.text().trim().is_empty()
             {
                 s.navigate(View::Search(entry.text().trim().to_owned()));
+                if s.connected() {
+                    s.search_online(entry.text().trim().to_owned());
+                }
                 if let Some(root) = entry.root() {
                     root.set_focus(gtk::Widget::NONE);
                 }

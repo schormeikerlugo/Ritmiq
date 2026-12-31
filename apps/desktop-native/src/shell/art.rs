@@ -68,6 +68,7 @@ fn cdn(raw: &str) -> Option<String> {
         && url.password().is_none()
         && url.fragment().is_none()
         && (host.ends_with(".mzstatic.com")
+            || host.ends_with(".deezer.com")
             || host.ends_with(".dzcdn.net")
             || matches!(host, "i.scdn.co" | "lastfm.freetls.fastly.net")))
     .then(|| url.to_string())
@@ -103,13 +104,33 @@ pub(super) struct Request {
 }
 
 impl Request {
+    pub fn thumbnail(yt: String) -> Self {
+        Self {
+            yt,
+            custom: None,
+            edited: None,
+            artist: false,
+        }
+    }
     pub fn track(catalog: &Catalog, id: usize) -> Option<Self> {
         let track = catalog.cloud.tracks.get(&id)?;
         let item = catalog.media.get(id)?;
         let yt = track.yt.as_ref().filter(|s| valid_video(s))?.clone();
         Some(Self {
             yt,
-            custom: track.cover_url.as_deref().and_then(cdn),
+            custom: track.cover_url.as_deref().and_then(|raw| {
+                cdn(raw).or_else(|| {
+                    let url = reqwest::Url::parse(raw).ok()?;
+                    (track.metadata_edited
+                        && url.scheme() == "https"
+                        && url.host_str() == Some("i.ytimg.com")
+                        && url.port().is_none()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.path().starts_with("/vi/"))
+                    .then(|| url.to_string())
+                })
+            }),
             edited: track
                 .metadata_edited
                 .then(|| (item.title.to_lowercase(), item.artist.to_lowercase())),
@@ -212,6 +233,31 @@ fn decode(data: Vec<u8>) -> Option<Pixels> {
     )
     .ok()?;
     square_pixels(&pix)
+}
+
+pub(super) fn prepare_upload(data: Vec<u8>) -> Option<(Vec<u8>, Vec<u8>)> {
+    if data.len() > 2_097_152
+        || !(data.starts_with(&[0xff, 0xd8])
+            || data.starts_with(b"\x89PNG\r\n\x1a\n")
+            || (data.starts_with(b"RIFF") && data.get(8..12) == Some(b"WEBP")))
+    {
+        return None;
+    }
+    let (w, h, stride, bytes) = decode(data)?;
+    let pix = gtk::gdk_pixbuf::Pixbuf::from_bytes(
+        &bytes,
+        gtk::gdk_pixbuf::Colorspace::Rgb,
+        true,
+        8,
+        w,
+        h,
+        stride as i32,
+    );
+    let small = pix.scale_simple(96, 96, gtk::gdk_pixbuf::InterpType::Bilinear)?;
+    Some((
+        pix.save_to_bufferv("png", &[]).ok()?,
+        small.save_to_bufferv("png", &[]).ok()?,
+    ))
 }
 
 fn square_pixels(raw: &gtk::gdk_pixbuf::Pixbuf) -> Option<Pixels> {

@@ -343,6 +343,48 @@ impl Session {
     pub fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
         decode(self.send(self.api.request(Method::POST, path).json(&body))?)
     }
+    pub(super) fn rpc_void(&self, name: &'static str, body: Value) -> Result<()> {
+        self.send(
+            self.api
+                .request(Method::POST, &format!("rest/v1/rpc/{name}"))
+                .json(&body),
+        )?;
+        Ok(())
+    }
+    pub(super) fn upload_image(
+        &self,
+        playlist: bool,
+        (picture, small): (Vec<u8>, Vec<u8>),
+    ) -> Result<String> {
+        let bucket = if playlist {
+            "playlist-covers"
+        } else {
+            "avatars"
+        };
+        let name = format!(
+            "{bucket}/{}/{}-{}",
+            self.owner,
+            if playlist { "cover" } else { "avatar" },
+            Uuid::new_v4()
+        );
+        let put = |suffix: &str, bytes: Vec<u8>| {
+            let path = format!("storage/v1/object/{name}{suffix}.png");
+            self.send(
+                self.api
+                    .request(Method::POST, &path)
+                    .header("content-type", "image/png")
+                    .body(bytes),
+            )
+        };
+        if !playlist {
+            put("-sm", small)?;
+        }
+        put("", picture)?;
+        Ok(format!(
+            "{}/storage/v1/object/public/{name}.png",
+            self.api.base
+        ))
+    }
     pub(super) fn send_plays(&self, rows: &[Value]) -> Result<()> {
         if rows.iter().any(|r| {
             r["user_id"] != self.owner.to_string()

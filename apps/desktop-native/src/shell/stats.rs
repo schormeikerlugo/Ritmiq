@@ -55,6 +55,7 @@ struct Summary {
     offer: Option<highlights::Offer>,
     resume: Vec<String>,
     top_month: Vec<(String, usize)>,
+    monthly_artists: Vec<(String, usize)>,
     unique_tracks: usize,
     unique_artists: usize,
     active_days: usize,
@@ -83,6 +84,7 @@ fn summarize(
     let mut tracks = HashMap::new();
     let mut artists = HashMap::new();
     let mut top_month = HashMap::new();
+    let mut monthly_artists = HashMap::new();
     let mut days = HashMap::<_, u32>::new();
     let cutoff = today.add_days(-29).unwrap();
     let mut summary = Summary::default();
@@ -118,6 +120,9 @@ fn summarize(
             && let Some(yt) = play.yt_id.as_ref()
         {
             *top_month.entry(yt.clone()).or_default() += 1;
+            if let Some(name) = play.artist.as_ref().filter(|a| !a.trim().is_empty()) {
+                *monthly_artists.entry(name.clone()).or_default() += 1;
+            }
             if summary.resume.len() < 8
                 && !summary.resume.contains(yt)
                 && let (Some(played), Some(length)) =
@@ -157,6 +162,7 @@ fn summarize(
         day = next;
     }
     summary.top_month = rank(top_month);
+    summary.monthly_artists = rank(monthly_artists);
     summary.tracks = rank(tracks);
     summary.artists = rank(artists);
     summary
@@ -246,6 +252,14 @@ impl Session {
     }
 }
 impl Shell {
+    pub(super) fn monthly_artists(&self) -> Vec<(String, usize)> {
+        self.stats
+            .data
+            .borrow()
+            .as_ref()
+            .map(|d| d.monthly_artists.clone())
+            .unwrap_or_default()
+    }
     #[cfg(test)]
     pub(super) fn mock_history(&self) {
         self.stats.recent.fixture();
@@ -285,6 +299,7 @@ impl Shell {
                 .map(|i| format!("demo{i:07}"))
                 .collect(),
             top_month: (0..16).map(|i| (format!("demo{i:07}"), 4)).collect(),
+            monthly_artists: vec![],
             tracks: (0..10).map(|i| (format!("demo{i:07}"), 4)).collect(),
             artists: vec![("Atlas Sur".into(), 12)],
         }));

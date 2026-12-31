@@ -12,6 +12,15 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+pub(super) enum Source {
+    File(PathBuf),
+    Stream(reqwest::Url),
+}
+enum Preview {
+    Copy(cortex::Transfer),
+    Stream(reqwest::Url),
+}
+
 #[derive(Default)]
 pub(super) struct Transfers {
     queue: RefCell<Option<Arc<Progress>>>,
@@ -42,7 +51,7 @@ impl Shell {
     }
 
     // A one-track, non-persistent copy. It never requests an ownership receipt.
-    pub(super) fn preview(self: &Rc<Self>, id: usize) -> bool {
+    pub(super) fn preview(self: &Rc<Self>, id: usize, stream: bool) -> bool {
         let Some(session) = self.cloud.session.borrow().clone() else {
             return false;
         };
@@ -62,8 +71,18 @@ impl Shell {
         self.notify("Preparando audio desde Cortex…");
         glib::spawn_future_local(async move {
             let flag = progress.clone();
-            let result =
-                gio::spawn_blocking(move || session.transfer(&track, &dir, false, &flag)).await;
+            let result = gio::spawn_blocking(move || {
+                if stream
+                    && crate::audio::Engine::supports_http()
+                    && let Ok(url) = session.stream_url(&track)
+                {
+                    return Ok(Preview::Stream(url));
+                }
+                session
+                    .transfer(&track, &dir, false, &flag)
+                    .map(Preview::Copy)
+            })
+            .await;
             let Some(s) = weak.upgrade() else { return };
             if !s
                 .cloud
@@ -83,7 +102,13 @@ impl Shell {
                 return;
             }
             match result {
-                Ok(Ok(t)) => {
+                Ok(Ok(Preview::Stream(url))) => {
+                    if s.position().2 {
+                        s.open_source(id, Source::Stream(url));
+                        s.update_transport();
+                    }
+                }
+                Ok(Ok(Preview::Copy(t))) => {
                     s.cloud.transfers.preview.replace(Some((id, t.file)));
                     if s.position().2 {
                         s.load_audio();

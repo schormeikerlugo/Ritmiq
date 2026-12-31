@@ -72,6 +72,13 @@ pub(super) struct Change {
 }
 
 impl Catalog {
+    pub fn remote_list(&self, index: usize) -> Option<Uuid> {
+        self.cloud
+            .lists
+            .get(&index)
+            .filter(|l| !l.is_favorites)
+            .map(|l| l.id)
+    }
     pub fn playlist_cover(&self, index: usize) -> Option<&str> {
         self.cloud.lists.get(&index)?.cover_url.as_deref()
     }

@@ -58,6 +58,8 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.14–18: La importación reutiliza la confirmación de los envíos recibidos. El perfil permite cambiar la foto. [[Desktop-Native-Catalogo]].
+
 - 2026-12-31 — Alpha.13: La presencia se publica con consentimiento del perfil y se renueva cada 30 s. La pausa, la salida o la revocación del permiso inician una retirada condicionada por started_at. ADR-067.
 
 - 2026-12-31 — Alpha.11: El avatar de la cuenta se prioriza en la cola de imágenes públicas. La prueba de compartición incluye los nuevos campos visuales de Identity. Véase [[Desktop-Native-Interfaz]].

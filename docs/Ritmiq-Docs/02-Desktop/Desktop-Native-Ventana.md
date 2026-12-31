@@ -62,6 +62,8 @@ Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.14–18: Nuevas vistas de búsqueda, edición y revisión de música. [[Desktop-Native-Catalogo]].
+
 - 2026-12-31 — Alpha.13: Shell incorpora reporting::Reporting para la actividad de la cuenta. Pruebas de tiempo, SQLite y HTTP local. ADR-067.
 
 - 2026-12-31 — Alpha.12: ventana opaca con Hyprland Lua y transición interrumpible. ADR-066.

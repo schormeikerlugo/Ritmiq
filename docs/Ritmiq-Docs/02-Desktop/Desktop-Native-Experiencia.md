@@ -64,6 +64,8 @@ En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.14–18: Se actualiza la actividad tras confirmar las escuchas; se incorporan recomendaciones a Inicio. [[Desktop-Native-Catalogo]].
+
 - 2026-12-31 — Alpha.13: reporting.rs: Meter controla el umbral de 30 s o 30 % y Reporting conserva el progreso. refresh_activity e invalidate_history renuevan las vistas tras confirmar el lote en Supabase. ADR-067.
 
 - 2026-12-31 — Alpha.11: La llama y los auriculares tienen halos naranja y morado. Las partículas se reactivan al recuperar el foco y descansan tras 5,6 s. Véase [[Desktop-Native-Interfaz]].

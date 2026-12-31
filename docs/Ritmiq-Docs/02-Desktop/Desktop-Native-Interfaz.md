@@ -100,6 +100,8 @@ En Arch se verificaron las tres propiedades de opacidad tras reabrir el ejecutab
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.14–18: Inicio incluye recomendaciones y artistas. Se amplían el buscador y los menús de publicación y portada. [[Desktop-Native-Catalogo]].
+
 - 2026-12-31 — Alpha.12: orientación EXIF de avatares y portadas, fondo opaco de Hyprland y fundido de 160 ms en la navegación.
 
 - 2026-12-31 — 2.0.0-alpha.11: aislamiento de estilos GTK, ajustes de navegación y reproducción, portadas con respaldo y efectos de actividad. ADR-065.

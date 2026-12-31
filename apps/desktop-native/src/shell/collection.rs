@@ -101,6 +101,15 @@ impl Shell {
             );
         }
         if index != FAVORITES {
+            if let Some(key) = self.catalog.borrow().remote_list(index) {
+                self.option(
+                    &choices,
+                    &pop,
+                    "Portada y privacidad",
+                    Icon::Pencil,
+                    move |s| s.playlist_privacy(index, key),
+                );
+            }
             self.option(
                 &choices,
                 &pop,
@@ -256,6 +265,15 @@ impl Shell {
                 s.navigate(View::Save(vec![id]))
             });
             if catalog.shared(id).is_some() {
+                if s.connected() {
+                    s.option(
+                        &list,
+                        &pop,
+                        "Editar información musical",
+                        Icon::Pencil,
+                        move |s| s.edit_metadata(id),
+                    );
+                }
                 s.option(
                     &list,
                     &pop,

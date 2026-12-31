@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.14–18: Engine::stream abre la URL de Cortex. Se ha probado el inicio progresivo con un servidor HTTP local. [[Desktop-Native-Catalogo]].
+
 - 2026-12-31 — Alpha.13: poll_audio informa del progreso al registro de escuchas. Pausar o cambiar de pista guarda la duración efectiva y los saltos reinician la referencia temporal. ADR-067.
 
 - 2026-12-31 — Alpha.11: La apertura de archivos con sesión iniciada se mueve al menú de la cuenta. Se conserva Ctrl+O y el acceso directo en el perfil local. Véase [[Desktop-Native-Interfaz]].

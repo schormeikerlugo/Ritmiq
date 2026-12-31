@@ -135,6 +135,15 @@ impl Shell {
         hero.add_overlay(&shade);
         page.append(&hero);
         page.append(&self.music_actions(tracks.clone(), artist, None));
+        if self
+            .catalog
+            .borrow()
+            .artist_tracks(artist)
+            .iter()
+            .any(|id| catalog.cloud.tracks.contains_key(id))
+        {
+            self.artist_info(page, artist);
+        }
         let top = column(12);
         top.append(&heading("Top canciones", 2));
         self.songs(&top, tracks.into_iter().take(6).collect());

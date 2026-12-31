@@ -286,6 +286,8 @@ impl Shell {
         self.cancel_transfers();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
         self.reporting.reset();
+        self.online.reset();
+        self.suggestions.reset();
         self.social.reset();
         self.cloud.access.reset();
         self.stats.reset();
@@ -296,6 +298,11 @@ impl Shell {
         }
         self.cloud.art.take();
         self.cloud.session.replace(session);
+        self.search.set_placeholder_text(Some(if self.connected() {
+            "Busca música o pega un enlace de YouTube o Spotify…"
+        } else {
+            "Busca canciones, artistas o álbumes…"
+        }));
         self.load_listening_options();
         self.account();
         self.catalog.replace(catalog);
@@ -321,6 +328,7 @@ impl Shell {
         gio::spawn_blocking(crate::audio::init);
         self.load_identity();
         self.flush_plays();
+        self.start_auto_sync();
         if !paths.is_empty() {
             self.open_files(paths);
         }
@@ -379,7 +387,36 @@ impl Shell {
             }
         });
     }
-    fn synchronize(self: &Rc<Self>, publish: Option<Vec<Change>>, discard: bool) {
+    fn start_auto_sync(self: &Rc<Self>) {
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        glib::timeout_add_seconds_local(300, move || {
+            let Some(s) = weak.upgrade().filter(|s| s.cloud.epoch.get() == epoch) else {
+                return glib::ControlFlow::Break;
+            };
+            if s.option_value("auto-refresh").as_deref() != Some("off")
+                && !s.social.busy.get()
+                && matches!(
+                    *s.view.borrow(),
+                    View::Home | View::Library | View::Downloads | View::Playlist(_) | View::Stats
+                )
+                && s.browser.borrow().selected.is_none()
+                && s.browser.borrow().query.is_empty()
+            {
+                s.sync_catalogue(None, false, true);
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+    pub(super) fn synchronize(self: &Rc<Self>, publish: Option<Vec<Change>>, discard: bool) {
+        self.sync_catalogue(publish, discard, false);
+    }
+    fn sync_catalogue(
+        self: &Rc<Self>,
+        publish: Option<Vec<Change>>,
+        discard: bool,
+        background: bool,
+    ) {
         let Some(session) = self.cloud.session.borrow().clone() else {
             return;
         };
@@ -392,7 +429,7 @@ impl Shell {
         self.cloud
             .status
             .replace("Sincronizando biblioteca…".into());
-        if matches!(*self.view.borrow(), View::Account | View::Home) {
+        if !background && matches!(*self.view.borrow(), View::Account | View::Home) {
             self.page(false);
         }
         let before = self.catalog.borrow().changes(session.owner);
@@ -450,6 +487,32 @@ impl Shell {
             }
             let msg = result.unwrap_or_else(|e| e);
             s.cloud.status.replace(msg.clone());
+            if background {
+                if msg.starts_with("Sincronización completada") {
+                    if matches!(
+                        *s.view.borrow(),
+                        View::Home
+                            | View::Library
+                            | View::Downloads
+                            | View::Playlist(_)
+                            | View::Stats
+                    ) && s.browser.borrow().selected.is_none()
+                        && s.browser.borrow().query.is_empty()
+                    {
+                        if matches!(*s.view.borrow(),View::Playlist(i) if !s.catalog.borrow().lists.contains_key(&i))
+                        {
+                            s.show_page();
+                        } else {
+                            s.navigation();
+                            s.page(false);
+                        }
+                    }
+                    s.refresh_activity();
+                } else if msg.contains("playlists cambiaron") {
+                    s.notify(&msg);
+                }
+                return;
+            }
             if !matches!(*s.view.borrow(), View::Home)
                 || !msg.starts_with("Sincronización completada")
             {
@@ -587,7 +650,9 @@ impl Shell {
             "Retoma donde lo dejaste",
             resume,
         );
+        let seed = top.first().copied();
         self.shelf(page, "Tus más escuchados", "Últimos 30 días", top);
+        self.home_mixes(page, seed);
         self.shelf(
             page,
             "Últimas canciones",

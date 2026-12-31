@@ -168,14 +168,28 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn open(path: &Path, on_event: impl Fn(Event) + 'static) -> Result<Self, String> {
+    fn sink() -> Result<gst::Element, String> {
         init()?;
-        let sink = gst::ElementFactory::make("pipewiresink")
+        gst::ElementFactory::make("pipewiresink")
             .property("client-name", "Ritmiq Native")
             .property("enable-last-sample", false)
             .build()
-            .map_err(|_| "Falta el complemento GStreamer de PipeWire")?;
-        Self::with_sink(path, &sink, on_event)
+            .map_err(|_| "Falta el complemento GStreamer de PipeWire".into())
+    }
+
+    pub fn open(path: &Path, on_event: impl Fn(Event) + 'static) -> Result<Self, String> {
+        Self::with_sink(path, &Self::sink()?, on_event)
+    }
+
+    pub(crate) fn supports_http() -> bool {
+        init().is_ok() && gst::ElementFactory::find("souphttpsrc").is_some()
+    }
+
+    pub(crate) fn stream(
+        url: &reqwest::Url,
+        on_event: impl Fn(Event) + 'static,
+    ) -> Result<Self, String> {
+        Self::play_uri(url.as_str(), &Self::sink()?, on_event)
     }
 
     fn with_sink(
@@ -187,12 +201,33 @@ impl Engine {
             return Err("Archivo local no disponible".into());
         }
         let uri = glib::filename_to_uri(path, None).map_err(|e| e.to_string())?;
+        Self::play_uri(&uri, sink, on_event)
+    }
+    fn play_uri(
+        uri: &str,
+        sink: &gst::Element,
+        on_event: impl Fn(Event) + 'static,
+    ) -> Result<Self, String> {
+        let remote = uri.starts_with("https://") || uri.starts_with("http://");
         let pipeline = gst::ElementFactory::make("playbin3")
             .property_from_str("flags", "audio+soft-volume")
             .property("audio-sink", sink)
-            .property("uri", uri.as_str())
+            .property("uri", uri)
             .build()
             .map_err(|_| "Falta playbin3 de GStreamer")?;
+        if remote {
+            pipeline.connect("source-setup", false, |args| {
+                let source = args[1].get::<gst::Element>().ok()?;
+                if source.has_property("automatic-redirect") {
+                    source.set_property("automatic-redirect", false);
+                }
+                if source.factory().is_some_and(|f| f.name() == "souphttpsrc") {
+                    source.set_property("timeout", 10u32);
+                    source.set_property("retries", 1i32);
+                }
+                None
+            });
+        }
         let equalizer = if let Ok(filter) = gst::ElementFactory::make("equalizer-nbands")
             .property("num-bands", 6u32)
             .build()
@@ -227,6 +262,9 @@ impl Engine {
                 use gst::MessageView;
                 match msg.view() {
                     MessageView::Eos(_) => on_event(Event::End),
+                    MessageView::Error(_) if remote => {
+                        on_event(Event::Failed("Se interrumpió el audio de Cortex.".into()))
+                    }
                     MessageView::Error(err) => {
                         on_event(Event::Failed(err.error().message().to_owned()))
                     }
@@ -304,6 +342,50 @@ mod tests {
         sync::{Arc, Mutex},
         time::Instant,
     };
+
+    #[test]
+    #[ignore = "Requires souphttpsrc and wavparse"]
+    fn progressive_http_starts_before_eof() {
+        use std::{
+            io::{Read, Write},
+            time::Duration,
+        };
+        assert!(Engine::supports_http());
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let uri = format!("http://{}/stream/test", server.local_addr().unwrap());
+        let (end, done) = std::sync::mpsc::channel();
+        let task = std::thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let mut request = [0; 4096];
+            let n = client.read(&mut request).unwrap();
+            assert!(request[..n].starts_with(b"GET /stream/test"));
+            let len = 960_000u32;
+            write!(client,"HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",len+44).unwrap();
+            client.write_all(b"RIFF").unwrap();
+            client.write_all(&(len + 36).to_le_bytes()).unwrap();
+            client.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x01\0").unwrap();
+            client.write_all(&48000u32.to_le_bytes()).unwrap();
+            client.write_all(&96000u32.to_le_bytes()).unwrap();
+            client.write_all(b"\x02\0\x10\0data").unwrap();
+            client.write_all(&len.to_le_bytes()).unwrap();
+            client.write_all(&vec![0; 240_000]).unwrap();
+            done.recv_timeout(Duration::from_secs(8)).unwrap();
+        });
+        let sink = gst::ElementFactory::make("fakesink")
+            .property("sync", true)
+            .build()
+            .unwrap();
+        let engine = Engine::play_uri(&uri, &sink, |_| {}).unwrap();
+        engine.set_playing(true).unwrap();
+        assert_eq!(
+            engine.pipeline.state(gst::ClockTime::from_seconds(4)).1,
+            gst::State::Playing
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(engine.position().unwrap_or_default() > 0);
+        end.send(()).unwrap();
+        task.join().unwrap();
+    }
 
     #[test]
     fn settings_round_trip() {

@@ -323,6 +323,9 @@ impl Shell {
                 .build();
             self.link(&artist, View::Artist(track.artist.clone()));
             list.append(&artist);
+            if catalog.cloud.tracks.contains_key(&id) {
+                self.artist_info(&list, &track.artist);
+            }
             if self.demo {
                 list.append(&label("249 K oyentes · Datos de muestra", "secondary"));
                 let bio = label(

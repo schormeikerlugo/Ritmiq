@@ -293,15 +293,20 @@ impl Shell {
             .filter(|p| p.is_file())
             .or_else(|| self.preview_path(id));
         let Some(path) = path else {
-            if self.preview(id) {
+            if self.preview(id, true) {
                 return;
             }
             self.failed("Falta la ruta local.");
             return;
         };
+        self.open_source(id, transfers::Source::File(path));
+    }
+
+    pub(super) fn open_source(self: &Rc<Self>, id: usize, source: transfers::Source) {
+        let remote = matches!(source, transfers::Source::Stream(_));
         let epoch = self.sound.epoch.get();
         let weak = Rc::downgrade(self);
-        let engine = Engine::open(&path, move |event| {
+        let callback = move |event| {
             // Drop/swap the old pipeline only after its bus callback returns.
             let weak = weak.clone();
             glib::idle_add_local_once(move || {
@@ -319,6 +324,13 @@ impl Shell {
                             s.change_player(|p| p.next(glib::random_int(), true))
                         }
                     }
+                    Event::Failed(_) if remote && s.position().1 == 0 && s.position().2 => {
+                        s.sound.unload();
+                        s.listening.stop();
+                        if !s.preview(id, false) {
+                            s.failed("Cortex no está disponible.");
+                        }
+                    }
                     Event::Failed(message) => s.failed(&message),
                     Event::Ready => {
                         s.poll_audio();
@@ -326,9 +338,14 @@ impl Shell {
                     }
                 }
             });
-        });
+        };
+        let engine = match source {
+            transfers::Source::File(path) => Engine::open(&path, callback),
+            transfers::Source::Stream(url) => Engine::stream(&url, callback),
+        };
         let engine = match engine {
             Ok(e) => e,
+            Err(_) if remote && self.preview(id, false) => return,
             Err(e) => {
                 self.failed(&e);
                 return;
@@ -344,6 +361,10 @@ impl Shell {
             self.volume.get() as f64 / 100.
         });
         if let Err(e) = engine.set_playing(!self.preparing()) {
+            if remote && self.preview(id, false) {
+                self.sound.unload();
+                return;
+            }
             self.failed(&e);
             return;
         }

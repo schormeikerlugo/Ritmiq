@@ -98,6 +98,9 @@ impl Shell {
             View::Playlist(index) => self.playlist(&content, index),
             View::Search(query) => {
                 content.append(&text(&format!("“{query}”"), "section-title"));
+                if self.connected() {
+                    self.remote_results(&content, &query);
+                }
                 let results = self.catalog.borrow().matches(&query);
                 content.append(&label(
                     &format!("Resultados en la biblioteca · {}", results.len()),
@@ -287,6 +290,29 @@ impl Shell {
         if !self.demo {
             self.audio_settings(content);
             self.listening_preferences(content);
+            if self.connected() {
+                content.append(&heading("Biblioteca", 2));
+                let review = setting_link(
+                    "Revisar información musical",
+                    "Compara títulos y artistas antes de aplicar cambios",
+                );
+                self.click(&review, |s| s.review_music());
+                content.append(&review);
+                let auto = setting_row(
+                    "Actualizar desde la nube",
+                    "Cada cinco minutos. Publicar tus cambios sigue requiriendo confirmación.",
+                );
+                let switch = ui::switch("Actualizar desde la nube");
+                switch.set_active(self.option_value("auto-refresh").as_deref() != Some("off"));
+                let weak = Rc::downgrade(self);
+                switch.connect_active_notify(move |b| {
+                    if let Some(s) = weak.upgrade() {
+                        s.save_option("auto-refresh", if b.is_active() { "on" } else { "off" });
+                    }
+                });
+                auto.append(&switch);
+                content.append(&auto);
+            }
             content.append(&heading("Almacenamiento", 2));
             let catalog = self.catalog.borrow();
             let bytes: u64 = catalog

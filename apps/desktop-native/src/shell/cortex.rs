@@ -210,8 +210,8 @@ struct Signed {
     url: String,
 }
 
-fn signed_download(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
-    let mut url = Url::parse(signed).map_err(|_| INVALID)?;
+fn signed_stream(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
+    let url = Url::parse(signed).map_err(|_| INVALID)?;
     if url.origin() != Url::parse(CORTEX).unwrap().origin()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -230,11 +230,32 @@ fn signed_download(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
     {
         return Err(INVALID.into());
     }
+    Ok(url)
+}
+
+fn signed_download(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
+    let mut url = signed_stream(signed, track, yt)?;
     url.set_path(&format!("/download/{track}"));
     Ok(url)
 }
 
 impl Session {
+    pub fn stream_url(&self, track: &Identity) -> Result<Url> {
+        let yt = track
+            .yt
+            .as_deref()
+            .filter(|v| valid_video(v))
+            .ok_or(INVALID)?;
+        if available(&self.api.http) {
+            return Url::parse(&format!("{HOME}/stream/{}?yt={yt}", track.id))
+                .map_err(|_| INVALID.into());
+        }
+        let signed: Signed = self.post(
+            "functions/v1/sign-stream",
+            json!({"trackId":track.id,"lanBaseUrl":CORTEX}),
+        )?;
+        signed_stream(&signed.url, track.id, yt)
+    }
     pub fn transfer(
         &self,
         track: &Identity,
