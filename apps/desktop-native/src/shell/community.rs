@@ -164,6 +164,9 @@ impl Shell {
         self.social_task(
             |api| api.profile(),
             |s, p| {
+                if p.show_activity != Some(true) {
+                    s.hide_presence();
+                }
                 s.social.profile.replace(Some(p));
                 s.account();
             },
@@ -792,6 +795,9 @@ impl Shell {
             s.social_task(
                 move |api| api.update_profile(fields.0, fields.1, fields.2, fields.3),
                 |s, p| {
+                    if p.show_activity != Some(true) {
+                        s.hide_presence();
+                    }
                     s.social.profile.replace(Some(p));
                     s.account();
                     s.notify("Perfil actualizado.");

@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.13: Store::queue_play escribe en pending_plays. Session::send_plays envía hasta 50 escuchas por lote. El acuse comprueba la versión completa del evento para conservar incrementos concurrentes. Se reintenta tras 60 s o al iniciar sesión. ADR-067.
+
 - 2026-12-31 — Alpha.11: Session::fetch incorpora cover_url y metadata_edited a Identity, con valores predeterminados para las bases anteriores. En empates de sort_key se usa created_at ascendente. cortex::available comprueba /health antes de usar la LAN. Véase [[Desktop-Native-Interfaz]].
 
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. Store::preference y set_preference guardan opciones de la instalación y avisos vistos por perfil. La lectura de datos de actividad no publica escuchas.

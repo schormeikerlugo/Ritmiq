@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-alpha.12
+# Ritmiq Native · 2.0.0-alpha.13
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,11 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.13
+
+- Con una sesión iniciada, las canciones de la cuenta registran una escucha al alcanzar 30 segundos o el 30 % de la pista, lo que ocurra primero. Adelantar, esperar la red o pausar no suma tiempo. El evento se guarda en SQLite antes del envío y se actualiza al pausar o cambiar de canción. Al cerrar, los cambios pendientes se conservan para la siguiente sesión. El servidor calcula rachas y trofeos.
+- **Compartir actividad** publica la canción de la cuenta que está sonando. La presencia se renueva cada 30 segundos y caduca a los dos minutos si se pierde la conexión. Los archivos exclusivamente locales y la demostración quedan excluidos.
 
 ### Novedades de alpha.12
 
@@ -81,7 +86,7 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 - Desde **Amigos → Jam** puedes crear una sala, copiar su enlace, invitar a amigos o entrar con un código de seis caracteres. El anfitrión controla la escucha sincronizada. Cada cliente prepara el audio desde su biblioteca y avisa cuando está listo. Si falta una canción, el invitado recibe un aviso. El menú **Proponer en la Jam** añade sugerencias. El anfitrión puede iniciar sin esperar, reproducir propuestas disponibles o quitarlas.
 - **Ajustes → Jam y TV → Buscar mis televisores** muestra las salas de altavoz de la cuenta activas en los últimos tres minutos. También puedes usar el código de la TV. El mando permite pausar, reanudar, cambiar de pista y enviar la canción actual. Para salir usa **Salir** o, si eres anfitrión, **Finalizar**. Tras una desconexión hay que volver a entrar.
 - **Mi perfil** permite actualizar nombre, usuario, biografía y visibilidad de la actividad. El tema, el movimiento reducido y el volumen se conservan en SQLite en el equipo. La sección de almacenamiento muestra el tamaño de las descargas disponibles.
-- **Inicio → Tu actividad** consulta el historial y la racha de Supabase con la zona horaria del perfil. Permite consultar el mes actual y los últimos 7, 30, 90 o 365 días. Esta versión lee la actividad de la cuenta; todavía no publica las escuchas ni la presencia propias del cliente nativo. Tampoco incluye cambio de avatar, moderación avanzada o traspaso de anfitrión.
+- **Inicio → Tu actividad** consulta el historial y la racha de Supabase con la zona horaria del perfil. Permite consultar el mes actual y los últimos 7, 30, 90 o 365 días. Tras confirmar las escuchas se actualiza la actividad.
 
 ### Audio local
 
@@ -283,7 +288,7 @@ La prueba gráfica recorrió el final de la cola, buscó y añadió la última c
 | Interfaz | Comprobar escalado fraccional y avisos en el servicio de escritorio de cada equipo. Las celebraciones y la guía están adaptadas a GTK; quedan diferencias en las animaciones y el contenido de algunas vistas. |
 | Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras de la cuenta, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
 | Catálogo | Faltan búsqueda externa, importación de Spotify y edición global con permisos, vista previa y aprobación. Verificar descargas y conflictos entre dos equipos autorizados. |
-| Actividad y social | Faltan publicación del historial y presencia propios, avatar, moderación y traspaso de Jam. Validar dos participantes y un televisor físico. |
+| Actividad y social | Validar el registro de escuchas entre cuentas de prueba, dos participantes en Jam y un televisor físico. |
 | Distribución | Faltan paquete nativo actualizable, verificación de firma, prueba de reversión y migración definitiva. El tamaño del ejecutable no mide el instalador con dependencias. |
 
 ## Recursos y licencias

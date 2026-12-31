@@ -62,6 +62,8 @@ Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.13: Shell incorpora reporting::Reporting para la actividad de la cuenta. Pruebas de tiempo, SQLite y HTTP local. ADR-067.
+
 - 2026-12-31 — Alpha.12: ventana opaca con Hyprland Lua y transición interrumpible. ADR-066.
 
 - 2026-12-31 — Alpha.11: El menú del avatar incluye Abrir archivos con sesión iniciada. El recorrido --interaction comprueba avatar y botones circulares. scripts/headless.py --host-theme copia los estilos de GTK4 al entorno de prueba. Véase [[Desktop-Native-Interfaz]].

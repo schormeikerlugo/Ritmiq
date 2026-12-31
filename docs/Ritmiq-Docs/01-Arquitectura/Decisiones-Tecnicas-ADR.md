@@ -517,4 +517,8 @@ La opacidad global de Hyprland se multiplica por la de la superficie GTK. En esc
 
 Para mantener la respuesta a clics y teclado, la navegación instala el destino inmediatamente. GTK conserva solo la imagen del área central anterior y la desvanece durante 160 ms. El efecto se interrumpe al activar movimiento reducido, reorganizar los paneles o abrir otra vista. Véanse [[Desktop-Native-Ventana]] y [[Desktop-Native-Interfaz]].
 
+## ADR-067 — Registro de escuchas en GTK (2026-12-31)
+
+El cliente solo publica eventos de pistas vinculadas a la cuenta. Usa el avance real del motor, excluye saltos y esperas y deduplica por vídeo durante un minuto. La cola SQLite conserva UUID, momento y duración por propietario. Supabase recibe el mismo UUID al reintentar o ampliar la duración y calcula la racha. La presencia requiere show_activity, vence en dos minutos y se elimina por usuario y marca de inicio para respetar otros dispositivos.
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

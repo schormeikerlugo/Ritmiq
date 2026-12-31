@@ -35,7 +35,7 @@ Fase 7 de [[Decisiones-Tecnicas-ADR#ADR-061 — Amigos, Jam y control de TV en G
 
 - `Session::community` reúne perfiles de friend_changes, solicitudes, invitaciones, los 50 últimos envíos y presencia vigente de amigos. `Session::find_people` usa search-users y oculta la cuenta propia y bloqueos. `Shell::social_task` ejecuta la llamada fuera de GTK y comprueba la generación de cuenta antes de aplicar el resultado.
 - `View::Friends` muestra Amigos, Solicitudes, Buscar y Bandeja. Mientras está visible, `watch_people` agrupa los avisos de Realtime y renueva la presencia. Evita reconstruir la pestaña Buscar durante la escritura. Hay actualización manual tras un corte.
-- `View::Profile` permite cambiar nombre, usuario, biografía y show_activity. El cliente consulta la presencia de amigos; la publicación de presencia propia y la gestión de avatar quedan pendientes.
+- `View::Profile` permite cambiar nombre, usuario, biografía y show_activity. El cliente consulta la presencia de amigos y publica la suya al reproducir con show_activity habilitado.
 - `Catalog::share_body` prepara metadatos de pistas con identificador de vídeo válido. Excluye las rutas y los archivos locales. El envío utiliza send-share. La bandeja reproduce las canciones ya disponibles. Guardar exige confirmación, inserta en tracks las referencias ausentes, actualiza el catálogo y guarda la lista local. La publicación de la playlist sigue el flujo de la fase 6. Estas operaciones usan varias peticiones.
 
 ## Jam y TV
@@ -57,6 +57,8 @@ Arch Linux y Fedora: 33 pruebas ordinarias por equipo. Se probaron por separado 
 Quedan por comprobar las operaciones con cuentas reales, la coordinación de audio entre dispositivos y el mando con una TV física. No se modificó el esquema de Supabase.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.13: La presencia se publica con consentimiento del perfil y se renueva cada 30 s. La pausa, la salida o la revocación del permiso inician una retirada condicionada por started_at. ADR-067.
 
 - 2026-12-31 — Alpha.11: El avatar de la cuenta se prioriza en la cola de imágenes públicas. La prueba de compartición incluye los nuevos campos visuales de Identity. Véase [[Desktop-Native-Interfaz]].
 

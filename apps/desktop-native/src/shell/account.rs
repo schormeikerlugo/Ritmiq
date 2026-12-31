@@ -285,6 +285,7 @@ impl Shell {
         self.shutdown();
         self.cancel_transfers();
         self.cloud.epoch.set(self.cloud.epoch.get() + 1);
+        self.reporting.reset();
         self.social.reset();
         self.cloud.access.reset();
         self.stats.reset();
@@ -319,6 +320,7 @@ impl Shell {
         }
         gio::spawn_blocking(crate::audio::init);
         self.load_identity();
+        self.flush_plays();
         if !paths.is_empty() {
             self.open_files(paths);
         }
@@ -437,6 +439,7 @@ impl Shell {
                 s.catalog.replace(c);
                 s.checkpoint(None)?;
                 s.retry_receipts();
+                s.flush_plays();
                 Ok(message)
             };
             let result = apply();

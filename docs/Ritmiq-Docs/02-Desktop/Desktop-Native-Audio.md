@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.13: poll_audio informa del progreso al registro de escuchas. Pausar o cambiar de pista guarda la duración efectiva y los saltos reinician la referencia temporal. ADR-067.
+
 - 2026-12-31 — Alpha.11: La apertura de archivos con sesión iniciada se mueve al menú de la cuenta. Se conserva Ctrl+O y el acceso directo en el perfil local. Véase [[Desktop-Native-Interfaz]].
 
 - 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. La sonda de Engine analiza PCM solo mientras está activo el visualizador. El recorrido de calibración incluye una letra LRC y el estado de pausa.

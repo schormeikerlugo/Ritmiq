@@ -47,7 +47,7 @@ La referencia actual de Onboarding.jsx contiene seis pasos. View::Welcome usa el
 - `Session::summary` combina la fecha local de la cuenta con user_streaks, play_history, streak_milestones y hour_milestones. Las consultas de trofeos pueden fallar sin impedir el resto del resumen. Se actualiza al consultar la actividad y se programa una nueva lectura a medianoche.
 - `StreakState::at` distingue inicio, racha cumplida, calma, riesgo, urgencia, última hora, pausa y ruptura. El aviso diario dura siete segundos. La celebración prioriza un hito de racha de hoy, luego uno de horas, y después el aviso diario. Se almacena una marca por UUID, sin marcar hitos en otros equipos. La galería de trofeos permite repetir las celebraciones.
 - La recuperación usa get_streak_repair_offer y la confirmación del usuario. Se vuelven a comprobar coste, días, saldo y plazo antes de llamar a repair_streak. El servidor decide la disponibilidad y el resultado. Véase [[Racha]].
-- `View::History` muestra hasta 500 eventos de la cuenta y combina los filtros de artista, texto y fecha. Las pistas eliminadas permanecen visibles como referencias históricas. El historial y la presencia propios del cliente nativo siguen sin publicarse.
+- `View::History` muestra hasta 500 eventos de la cuenta y combina los filtros de artista, texto y fecha. Las pistas eliminadas permanecen visibles como referencias históricas. Desde alpha.13, `apps/desktop-native/src/shell/reporting.rs` publica el historial y la presencia de las pistas de la cuenta según ADR-067.
 - Amigos → Actividad consulta las 50 notificaciones más recientes y recibe cambios de Realtime mientras está abierta la vista de Amigos. Marcar como leído filtra por destinatario e identificador. Los avisos de cambio de pista se activan por perfil en Ajustes. Se pide a Linux que use un aviso silencioso, transitorio y reemplazable, solo sin foco. No requiere permisos de notificación web.
 
 ## Audio y letras
@@ -63,6 +63,8 @@ Arch y Fedora: 43 pruebas normales y recorridos independientes de GTK, D-Bus y P
 En Arch pasaron las 40 escenas de ventana y 12 cambios de disposición. Frente a alpha.9 coincidieron 35 de 40 imágenes; cambiaron las cinco de Ajustes. Entre Arch y Fedora coincidieron exactamente 10 de 19 capturas de cuenta y audio. Las demás variaron en un pequeño tramo de la barra lateral, el progreso o el espectro en reproducción. Quedan por validar el servicio de notificaciones habitual, el audio físico y los resultados de cuenta en producción. Las muestras sintéticas y los comandos están en apps/desktop-native/README.md.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.13: reporting.rs: Meter controla el umbral de 30 s o 30 % y Reporting conserva el progreso. refresh_activity e invalidate_history renuevan las vistas tras confirmar el lote en Supabase. ADR-067.
 
 - 2026-12-31 — Alpha.11: La llama y los auriculares tienen halos naranja y morado. Las partículas se reactivan al recuperar el foco y descansan tras 5,6 s. Véase [[Desktop-Native-Interfaz]].
 

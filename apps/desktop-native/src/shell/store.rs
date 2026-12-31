@@ -91,6 +91,10 @@ impl Store {
             owner TEXT PRIMARY KEY, version INTEGER NOT NULL, snapshot TEXT NOT NULL CHECK(json_valid(snapshot))
           );
           CREATE TABLE IF NOT EXISTS preferences(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS pending_plays(
+            owner TEXT NOT NULL,id TEXT NOT NULL,event TEXT NOT NULL CHECK(json_valid(event)),
+            PRIMARY KEY(owner,id)
+          );
           CREATE TABLE IF NOT EXISTS deliveries(
             owner TEXT NOT NULL,track TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(owner,track)
           );").map_err(|_|DB_ERROR)?;
@@ -99,6 +103,44 @@ impl Store {
             dir,
             revision: 0,
         })
+    }
+
+    pub fn queue_play(&self, owner: Uuid, event: &serde_json::Value) -> Result<()> {
+        let id = event["id"].as_str().ok_or(DB_ERROR)?;
+        if event["user_id"] != owner.to_string() {
+            return Err(DB_ERROR.into());
+        }
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO pending_plays(owner,id,event) VALUES(?,?,?)",
+                params![owner.to_string(), id, event.to_string()],
+            )
+            .map_err(|_| DB_ERROR)?;
+        Ok(())
+    }
+
+    pub fn pending_plays(&self, owner: Uuid) -> Result<Vec<serde_json::Value>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT event FROM pending_plays WHERE owner=? ORDER BY rowid LIMIT 50")
+            .map_err(|_| DB_ERROR)?;
+        let rows = stmt
+            .query_map([owner.to_string()], |r| r.get::<_, String>(0))
+            .map_err(|_| DB_ERROR)?;
+        rows.map(|r| serde_json::from_str(&r.map_err(|_| DB_ERROR)?).map_err(|_| DB_ERROR.into()))
+            .collect()
+    }
+
+    pub fn acknowledge_plays(&mut self, owner: Uuid, rows: &[serde_json::Value]) -> Result<()> {
+        let tx = self.db.transaction().map_err(|_| DB_ERROR)?;
+        for row in rows {
+            tx.execute(
+                "DELETE FROM pending_plays WHERE owner=? AND id=? AND event=?",
+                params![owner.to_string(), row["id"].as_str(), row.to_string()],
+            )
+            .map_err(|_| DB_ERROR)?;
+        }
+        tx.commit().map_err(|_| DB_ERROR.into())
     }
 
     pub fn load(&mut self, owner: &str) -> Result<Catalog> {

@@ -20,6 +20,7 @@ mod mpris;
 mod panels;
 mod player;
 mod remote;
+mod reporting;
 mod social;
 mod stats;
 mod store;
@@ -78,6 +79,7 @@ pub struct Shell {
     reduced: Cell<bool>,
     updating: Cell<bool>,
     player: RefCell<Player>,
+    reporting: reporting::Reporting,
     transport: RefCell<Option<player::Transport>>,
     clock: RefCell<Option<glib::SourceId>>,
     volume: Cell<i32>,
@@ -287,6 +289,7 @@ impl Shell {
             reduced: Cell::default(),
             updating: Cell::default(),
             player: RefCell::default(),
+            reporting: Default::default(),
             clock: RefCell::default(),
             transport: RefCell::default(),
             volume: Cell::new(75),

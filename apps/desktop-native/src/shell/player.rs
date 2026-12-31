@@ -199,6 +199,7 @@ impl Shell {
     }
 
     pub fn stop_clock(&self) {
+        self.finish_listen(false);
         self.listening.stop();
         if let Some(id) = self.clock.take() {
             id.remove();
@@ -240,6 +241,7 @@ impl Shell {
         if !self.demo && !self.seek_audio(target) {
             return;
         }
+        self.report_seek();
         self.player.borrow_mut().queue.position_ms = target;
         self.update_time();
         self.seeked(target);

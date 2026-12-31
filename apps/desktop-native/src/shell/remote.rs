@@ -343,6 +343,68 @@ impl Session {
     pub fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
         decode(self.send(self.api.request(Method::POST, path).json(&body))?)
     }
+    pub(super) fn send_plays(&self, rows: &[Value]) -> Result<()> {
+        if rows.iter().any(|r| {
+            r["user_id"] != self.owner.to_string()
+                || r["id"]
+                    .as_str()
+                    .and_then(|v| Uuid::parse_str(v).ok())
+                    .is_none()
+        }) {
+            return Err("Cuenta de escucha no válida.".into());
+        }
+        let send = |events: &[Value]| {
+            self.send(
+                self.api
+                    .request(Method::POST, "rest/v1/play_history")
+                    .query(&[("on_conflict", "id")])
+                    .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                    .json(events),
+            )
+        };
+        match send(rows) {
+            Err(e) if e == CONFLICT => {
+                // A track may have been removed while the device was offline.
+                let mut snapshots = rows.to_vec();
+                for row in &mut snapshots {
+                    row["track_id"] = Value::Null;
+                }
+                send(&snapshots)?;
+            }
+            other => {
+                other?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn write_presence(&self, row: &Value) -> Result<()> {
+        if row["user_id"] != self.owner.to_string() {
+            return Err(LOGIN.into());
+        }
+        self.send(
+            self.api
+                .request(Method::POST, "rest/v1/presence")
+                .query(&[("on_conflict", "user_id")])
+                .header("Prefer", "resolution=merge-duplicates,return=minimal")
+                .timeout(Duration::from_secs(5))
+                .json(row),
+        )?;
+        Ok(())
+    }
+    pub(super) fn clear_presence(&self, started: &str) -> Result<()> {
+        self.send(
+            self.api
+                .request(Method::DELETE, "rest/v1/presence")
+                .query(&[
+                    ("user_id", format!("eq.{}", self.owner)),
+                    ("started_at", format!("eq.{started}")),
+                ])
+                .timeout(Duration::from_secs(5)),
+        )?;
+        Ok(())
+    }
+
     pub(super) fn insert_tracks(&self, rows: &[Value]) -> Result<()> {
         self.send(self.api.request(Method::POST, "rest/v1/tracks").json(rows))?;
         Ok(())

@@ -77,6 +77,7 @@ impl Shell {
         });
     }
     pub fn shutdown(&self) {
+        self.finish_listen(true);
         self.listening.invalidate_notice();
         self.listening.stop();
         self.stop_clock();
@@ -262,6 +263,8 @@ impl Shell {
     }
 
     pub(super) fn failed(self: &Rc<Self>, message: &str) {
+        self.finish_listen(true);
+        self.flush_plays();
         self.sound.unload();
         self.player.borrow_mut().playing = false;
         self.jam_failed();
@@ -271,6 +274,8 @@ impl Shell {
     }
 
     pub(super) fn load_audio(self: &Rc<Self>) {
+        self.finish_listen(true);
+        self.flush_plays();
         self.listening.invalidate_notice();
         self.listening.stop();
         self.sound.unload();
@@ -369,13 +374,15 @@ impl Shell {
         } else if !playing {
             self.sound.stop_fade();
             self.poll_audio();
+            self.finish_listen(false);
+            self.flush_plays();
         } else {
             self.sync_fade();
         }
         self.sync_visualizer();
     }
 
-    pub(super) fn poll_audio(&self) {
+    pub(super) fn poll_audio(self: &Rc<Self>) {
         let engine = self.sound.engine.borrow();
         let Some(engine) = engine.as_ref() else {
             return;
@@ -420,6 +427,9 @@ impl Shell {
                     self.track_notification(id);
                 }
             }
+        }
+        if let Some(ms) = position {
+            self.report_progress(ms);
         }
         if changed {
             self.changed(&["Metadata", "CanSeek"]);

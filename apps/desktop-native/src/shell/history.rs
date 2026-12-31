@@ -11,12 +11,14 @@ pub(super) struct Recent {
     rows: RefCell<Option<Rc<Vec<Record>>>>,
     busy: Cell<bool>,
     failed: Cell<bool>,
+    dirty: Cell<bool>,
 }
 impl Recent {
     pub fn reset(&self) {
         self.rows.take();
         self.busy.set(false);
         self.failed.set(false);
+        self.dirty.set(false);
     }
     #[cfg(test)]
     pub fn fixture(&self) {
@@ -62,6 +64,17 @@ impl Record {
     }
 }
 impl Shell {
+    pub(super) fn invalidate_history(self: &Rc<Self>) {
+        let recent = &self.stats.recent;
+        if recent.busy.get() {
+            recent.dirty.set(true);
+        } else if *self.view.borrow() == View::History {
+            self.fetch_recent();
+        } else {
+            recent.rows.take();
+            recent.failed.set(false);
+        }
+    }
     fn fetch_recent(self: &Rc<Self>) {
         let Some(api) = self.cloud.session.borrow().clone() else {
             return;
@@ -90,6 +103,10 @@ impl Shell {
                 return;
             }
             s.stats.recent.busy.set(false);
+            if s.stats.recent.dirty.replace(false) {
+                s.invalidate_history();
+                return;
+            }
             match result {
                 Ok(Ok(rows)) => {
                     s.stats.recent.rows.replace(Some(Rc::new(rows)));

@@ -14,6 +14,7 @@ pub(super) struct Stats {
     data: RefCell<Option<Summary>>,
     period: Cell<usize>,
     busy: Cell<bool>,
+    dirty: Cell<bool>,
     error: RefCell<String>,
 }
 impl Stats {
@@ -26,6 +27,7 @@ impl Stats {
         self.error.take();
         self.period.set(0);
         self.busy.set(false);
+        self.dirty.set(false);
     }
 }
 #[derive(Default, Deserialize)]
@@ -306,6 +308,15 @@ impl Shell {
                 .collect(),
         )
     }
+    pub(super) fn refresh_activity(self: &Rc<Self>) {
+        self.invalidate_history();
+        if self.stats.busy.get() {
+            self.stats.dirty.set(true);
+        } else {
+            self.load_stats(self.stats.period.get());
+        }
+    }
+
     pub(super) fn load_stats(self: &Rc<Self>, range: usize) {
         let Some(api) = self.cloud.session.borrow().clone() else {
             return;
@@ -323,6 +334,10 @@ impl Shell {
                 return;
             }
             s.stats.busy.set(false);
+            if s.stats.dirty.replace(false) {
+                s.load_stats(range);
+                return;
+            }
             match result {
                 Ok(Ok(data)) => {
                     s.schedule_rollover(&data.zone);
