@@ -1,6 +1,9 @@
 //! GTK shell. A window owns its controller and all callbacks hold weak references.
+mod account;
+mod art;
 mod catalog;
 mod collection;
+mod cortex;
 mod discovery;
 mod library;
 mod local;
@@ -8,6 +11,10 @@ pub mod model;
 mod mpris;
 mod panels;
 mod player;
+mod remote;
+mod store;
+mod sync;
+mod transfers;
 mod views;
 
 use super::{
@@ -27,6 +34,7 @@ use std::{
 
 pub struct Shell {
     demo: bool,
+    cloud: account::Cloud,
     sound: local::Sound,
     mpris: RefCell<Option<mpris::Server>>,
     pub root: gtk::Overlay,
@@ -56,6 +64,7 @@ pub struct Shell {
     unmuted: Cell<i32>,
     covers: Vec<gtk::Svg>,
     song_rows: RefCell<Vec<(usize, gtk::Box)>>,
+    song_ids: RefCell<Vec<usize>>,
     lyrics: RefCell<Vec<gtk::Button>>,
 }
 
@@ -160,6 +169,7 @@ impl Shell {
         let sound = local::Sound::new(&root);
         let shell = Rc::new(Self {
             demo,
+            cloud: account::Cloud::default(),
             sound,
             mpris: RefCell::default(),
             root,
@@ -192,6 +202,7 @@ impl Shell {
             volume: Cell::new(75),
             unmuted: Cell::new(75),
             song_rows: RefCell::default(),
+            song_ids: RefCell::default(),
             lyrics: RefCell::default(),
             covers: (0..32)
                 .map(|id| {
@@ -244,6 +255,12 @@ impl Shell {
             .and_then(|list| list.art)
         {
             return self.cover(art, size).upcast();
+        }
+        if index != FAVORITES
+            && self.connected()
+            && let Some(&id) = self.catalog.borrow().tracks(index).first()
+        {
+            return self.cloud_cover(id, size).upcast();
         }
         let icon = if index == 0 {
             Icon::Heart.filled(size / 2)
@@ -325,6 +342,7 @@ impl Shell {
                     s.back();
                 }
             } else if searching {
+                s.browser.borrow_mut().page = 0;
                 s.view.replace(View::Search(query));
                 s.page(true);
             } else {
@@ -495,7 +513,7 @@ impl Shell {
         let prev = self.layout.replace(next);
         self.sidebar.set_width_request(next.sidebar);
         self.search
-            .set_width_request((next.center - if self.demo { 84 } else { 112 }).min(560));
+            .set_width_request((next.center - if self.demo { 84 } else { 144 }).min(560));
         if first || prev.sidebar != next.sidebar {
             self.navigation();
         }
@@ -512,7 +530,10 @@ impl Shell {
                 l.center >= 1380,
             )
         };
-        let editing = matches!(*self.view.borrow(), View::EditList(..) | View::AddSongs(_));
+        let editing = matches!(
+            *self.view.borrow(),
+            View::EditList(..) | View::AddSongs(_) | View::Account
+        );
         if first || (!editing && breaks(prev, old_w) != breaks(next, width)) {
             self.page(false);
         }
@@ -574,7 +595,9 @@ impl Shell {
             ("Amigos", View::Friends, Icon::Users),
             ("Ajustes", View::Settings, Icon::Settings),
         ] {
-            if !self.demo && matches!(view, View::Downloads | View::Friends) {
+            if !self.demo
+                && (view == View::Friends || (view == View::Downloads && !self.connected()))
+            {
                 continue;
             }
             add(title, view, icon.image(20).upcast(), false);

@@ -20,6 +20,7 @@ pub fn artwork(id: usize) -> &'static str {
 pub enum View {
     #[default]
     Home,
+    Account,
     Library,
     Downloads,
     Friends,

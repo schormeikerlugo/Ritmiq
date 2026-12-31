@@ -75,6 +75,7 @@ impl Shell {
                 let id = s.catalog.borrow_mut().save_album(key.clone());
                 first.get_or_insert(id);
             }
+            s.persist();
             if keys.len() == 1 {
                 if let Some(id) = first {
                     s.navigate(View::Playlist(id));
@@ -200,7 +201,11 @@ impl Shell {
         for key in keys {
             let tracks = catalog.album_tracks(&key);
             let card = column(6);
-            let image = self.cover(catalog.media[tracks[0]].art.unwrap_or(0), 156);
+            let image = if catalog.cloud.tracks.contains_key(&tracks[0]) {
+                self.cloud_cover(tracks[0], 156)
+            } else {
+                self.cover(catalog.media[tracks[0]].art.unwrap_or(0), 156)
+            };
             card.append(&image);
             card.append(&text(&key.1, "entry-title"));
             card.append(&text(
@@ -231,10 +236,12 @@ impl Shell {
         };
         let narrow = self.layout.get().center < 648;
         let hero = row(16);
-        let cover = self.cover(
-            catalog.media[first].art.unwrap_or(0),
-            if narrow { 130 } else { 220 },
-        );
+        let size = if narrow { 130 } else { 220 };
+        let cover = if catalog.cloud.tracks.contains_key(&first) {
+            self.cloud_cover(first, size)
+        } else {
+            self.cover(catalog.media[first].art.unwrap_or(0), size)
+        };
         cover.add_css_class("album-cover");
         hero.append(&cover);
         let info = column(8);

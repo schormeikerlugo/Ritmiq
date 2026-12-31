@@ -62,7 +62,7 @@ impl Sound {
 }
 
 impl Shell {
-    fn notify(self: &Rc<Self>, message: &str) {
+    pub(super) fn notify(self: &Rc<Self>, message: &str) {
         let id = self.sound.notice_id.get().wrapping_add(1);
         self.sound.notice_id.set(id);
         self.sound.notice.set_label(message);
@@ -96,6 +96,9 @@ impl Shell {
         let open = ui::icon_button(Icon::FolderPlus, "Abrir archivos de audio · Ctrl+O");
         self.click(&open, |s| s.choose_files());
         self.bar.append(&open);
+        let account = ui::icon_button(Icon::User, "Cuenta y sincronización");
+        self.link(&account, View::Account);
+        self.bar.append(&account);
         let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
         let weak = Rc::downgrade(self);
         drop.connect_drop(move |_, v, _, _| {
@@ -189,6 +192,7 @@ impl Shell {
                     }
                 }
             }
+            s.persist();
             if *s.view.borrow() != View::Home {
                 s.navigate(View::Home);
             } else {
@@ -200,6 +204,10 @@ impl Shell {
 
     pub(super) fn local_home(self: &Rc<Self>, content: &gtk::Box) {
         let tracks = self.catalog.borrow().songs(&Browser::default());
+        if self.connected() {
+            self.cloud_home(content, tracks);
+            return;
+        }
         if tracks.is_empty() {
             let empty = column(18);
             empty.add_css_class("local-welcome");
@@ -247,7 +255,7 @@ impl Shell {
             self.click(&open, |s| s.choose_files());
             tools.append(&open);
             tools.append(&text(
-                &format!("{} archivos en esta sesión", tracks.len()),
+                &format!("{} archivos locales", tracks.len()),
                 "secondary",
             ));
             content.append(&tools);
@@ -255,7 +263,7 @@ impl Shell {
         }
     }
 
-    fn failed(self: &Rc<Self>, message: &str) {
+    pub(super) fn failed(self: &Rc<Self>, message: &str) {
         self.sound.unload();
         self.player.borrow_mut().playing = false;
         self.stop_clock();
@@ -275,7 +283,13 @@ impl Shell {
             self.player.borrow_mut().duration_ms = Some(t.seconds * 1000);
             t.path.clone()
         };
+        let path = path
+            .filter(|p| p.is_file())
+            .or_else(|| self.preview_path(id));
         let Some(path) = path else {
+            if self.preview(id) {
+                return;
+            }
             self.failed("Falta la ruta local.");
             return;
         };

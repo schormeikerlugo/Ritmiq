@@ -26,7 +26,7 @@ tags: [desktop, linux, rust, gtk4, navegacion, cola]
 ---
 # Ritmiq Native — ventana principal
 
-Fase 3 de [[Decisiones-Tecnicas-ADR#ADR-057 — Ventana y paneles adaptables en GTK4 (2026-12-30)|Desktop 2.0]]. Proyecto en `apps/desktop-native/`. En producción sigue [[Desktop-Linux]]. La vista de muestra se abre con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml -- --demo`. El arranque normal abre [[Desktop-Native-Audio]]. El argumento `--gallery` conserva la [[Desktop-Native-Diseno|galería de componentes]]. El ejecutable identifica el modo normal con `org.ritmiq.Native`.
+Fase 3 de [[Decisiones-Tecnicas-ADR#ADR-057 — Ventana y paneles adaptables en GTK4 (2026-12-30)|Desktop 2.0]]. Proyecto en `apps/desktop-native/`. En producción sigue [[Desktop-Linux]]. La vista de muestra se abre con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml -- --demo`. El arranque normal abre [[Desktop-Native-Sincronizacion]] con [[Desktop-Native-Audio]]. El argumento `--gallery` conserva la [[Desktop-Native-Diseno|galería de componentes]]. El ejecutable identifica el modo normal con `org.ritmiq.Native`.
 
 ## Alcance del modo de muestra
 
@@ -55,6 +55,8 @@ La prueba adicional de tamaños intermedios comprueba la reserva de espacio del 
 En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio disponibles de Electron. Entre los dos sistemas GTK coincidieron todas las cajas de los 40 pares de capturas nativas. De los 40 pares, 38 fueron idénticos píxel por píxel. En los dos restantes (letras a 1920×1080 y 2560×1440) variaron 350 píxeles por imagen en el texto japonés de la línea 35. Para estas capturas se desactiva el parpadeo del cursor en el proceso de prueba. `scripts/headless.py` reserva hasta 180 segundos para las 40 escenas y 12 comprobaciones intermedias por la limitación de frecuencia de Broadway.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `View::Account` permite entrar, actualizar, publicar y salir. El cambio de cuenta vacía el historial, los paneles y la cola.
 
 - 2026-12-31 — Fase 5: `Shell::local()` usa la posición de GStreamer, controla PipeWire y publica MPRIS. `Shell::build()` mantiene las pruebas visuales simuladas. El argumento `--demo` separa los dos modos.
 

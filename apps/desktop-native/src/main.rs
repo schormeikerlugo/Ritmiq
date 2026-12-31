@@ -48,10 +48,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !demo && let Err(e) = shell.enable_mpris() {
                 eprintln!("MPRIS no disponible: {e}");
             }
-            if !demo && !paths.is_empty() {
-                shell.open_files(paths.clone());
+            if !demo {
+                shell.start_profile(paths.clone());
             }
-            window.connect_destroy(move |_| shell.shutdown());
+            window.connect_destroy(move |_| shell.close_profile());
         }
         window.connect_realize(|win| {
             if let Some(surface) = win.surface().and_downcast::<gtk::gdk::Toplevel>() {

@@ -64,6 +64,7 @@ impl Shell {
             move |entry| {
                 if let Some(s) = weak.upgrade() {
                     s.browser.borrow_mut().query = entry.text().to_string();
+                    s.browser.borrow_mut().page = 0;
                     s.library_results(&results);
                 }
             }
@@ -81,7 +82,7 @@ impl Shell {
                 (Tab::Downloaded, "Descargados"),
                 (Tab::Songs, "Canciones"),
             ] {
-                if filter == Tab::Downloaded && !self.demo {
+                if filter == Tab::Downloaded && !self.demo && !self.connected() {
                     continue;
                 }
                 let button = gtk::Button::builder()
@@ -102,6 +103,7 @@ impl Shell {
                 self.click(&button, move |s| {
                     let mut b = s.browser.borrow_mut();
                     b.tab = filter;
+                    b.page = 0;
                     b.selected = None;
                     drop(b);
                     s.page(true);
@@ -131,6 +133,7 @@ impl Shell {
                     && let Some(&mode) = modes.get(menu.selected() as usize)
                 {
                     s.browser.borrow_mut().sort = mode;
+                    s.browser.borrow_mut().page = 0;
                     s.library_results(&results);
                 }
             }
@@ -158,6 +161,7 @@ impl Shell {
     fn library_results(self: &Rc<Self>, results: &gtk::Box) {
         clear(results);
         self.song_rows.borrow_mut().clear();
+        self.song_ids.borrow_mut().clear();
         self.selection_bar.take();
         let b = self.browser.borrow().clone();
         let c = self.catalog.borrow();
@@ -179,7 +183,11 @@ impl Shell {
             Tab::Artists => {
                 for (id, plays) in c.artists(&b) {
                     let artist = &c.media[id].artist;
-                    let art = self.cover(c.media[id].art.unwrap_or(id), 56);
+                    let art = if c.cloud.tracks.contains_key(&id) {
+                        self.cloud_cover(id, 56)
+                    } else {
+                        self.cover(c.media[id].art.unwrap_or(id), 56)
+                    };
                     art.add_css_class("avatar");
                     self.library_line(
                         &list,
@@ -196,17 +204,25 @@ impl Shell {
                     stats.add_css_class("download-stats");
                     stats.set_homogeneous(true);
                     let count = c.downloaded.len();
+                    let size = if self.demo {
+                        format!("{} MB", count * 4)
+                    } else {
+                        let bytes: u64 = c
+                            .downloaded
+                            .iter()
+                            .filter_map(|&id| {
+                                c.media[id].path.as_ref()?.metadata().ok().map(|m| m.len())
+                            })
+                            .sum();
+                        format!("{:.1} MB", bytes as f64 / 1048576.)
+                    };
                     for (icon, value, unit) in [
                         (
                             Icon::ArrowDownToLine,
                             count.to_string(),
                             "canciones descargadas",
                         ),
-                        (
-                            Icon::Disc3,
-                            format!("{} MB", count * 4),
-                            "ocupados en disco",
-                        ),
+                        (Icon::Disc3, size, "ocupados en disco"),
                     ] {
                         let stat = row(12);
                         stat.set_valign(Align::Center);
@@ -262,6 +278,7 @@ impl Shell {
     }
 
     pub(super) fn songs(self: &Rc<Self>, page: &gtk::Box, ids: Vec<usize>) {
+        const PAGE: usize = 80;
         self.song_rows.borrow_mut().clear();
         self.selection_bar.take();
         let selecting = self.browser.borrow().selected.is_some();
@@ -302,8 +319,46 @@ impl Shell {
             };
             list.append(&label(message, "secondary"));
         }
+        // Keep the entire filtered order for playback, without constructing
+        // thousands of GTK menus, labels and drag controllers at startup.
+        let pages = ids.len().div_ceil(PAGE);
+        let current = self.browser.borrow().page.min(pages.saturating_sub(1));
+        self.browser.borrow_mut().page = current;
+        if pages > 1 {
+            let pager = row(8);
+            pager.append(&text(
+                &format!(
+                    "Página {} de {} · {} canciones",
+                    current + 1,
+                    pages,
+                    ids.len()
+                ),
+                "secondary",
+            ));
+            for (prev, icon, title) in [
+                (true, Icon::ChevronLeft, "Página anterior"),
+                (false, Icon::ChevronRight, "Página siguiente"),
+            ] {
+                let button = ui::icon_button(icon, title);
+                button.set_sensitive(if prev {
+                    current > 0
+                } else {
+                    current + 1 < pages
+                });
+                self.click(&button, move |s| {
+                    s.browser.borrow_mut().page = if prev {
+                        current.saturating_sub(1)
+                    } else {
+                        current + 1
+                    };
+                    s.page(true);
+                });
+                pager.append(&button);
+            }
+            page.append(&pager);
+        }
         let catalog = self.catalog.borrow();
-        for (i, &id) in ids.iter().enumerate() {
+        for (i, &id) in ids.iter().enumerate().skip(current * PAGE).take(PAGE) {
             let t = &catalog.media[id];
             let line = row(8);
             line.add_css_class("song");
@@ -331,6 +386,8 @@ impl Shell {
                         image.add_css_class("library-cover");
                     }
                     content.append(&image);
+                } else if catalog.cloud.tracks.contains_key(&id) {
+                    content.append(&self.cloud_cover(id, size));
                 } else {
                     let blank = Icon::Music.image(20);
                     blank.set_size_request(size, size);
@@ -350,11 +407,12 @@ impl Shell {
                 },
             ));
             if !album && !artist {
-                let subtitle = if library && self.browser.borrow().tab == Tab::Downloaded {
-                    format!("{} · 4.00 MB", t.artist)
-                } else {
-                    t.artist.to_owned()
-                };
+                let subtitle =
+                    if self.demo && library && self.browser.borrow().tab == Tab::Downloaded {
+                        format!("{} · 4.00 MB", t.artist)
+                    } else {
+                        t.artist.to_owned()
+                    };
                 meta.append(&text(
                     &subtitle,
                     if library {
@@ -430,12 +488,13 @@ impl Shell {
             list.append(&line);
         }
         page.append(&list);
+        self.song_ids.replace(ids);
         self.sync_selection();
         self.highlight();
     }
 
     pub(super) fn visible_songs(&self) -> Vec<usize> {
-        self.song_rows.borrow().iter().map(|(id, _)| *id).collect()
+        self.song_ids.borrow().clone()
     }
 
     pub(super) fn selection_mode(self: &Rc<Self>, enabled: bool) {
@@ -522,7 +581,13 @@ impl Shell {
             (Icon::Plus, "Añadir a otra playlist"),
             (
                 Icon::Download,
-                if downloaded {
+                if !self.demo {
+                    if downloaded {
+                        "Gestionar descargas"
+                    } else {
+                        "Descargar selección"
+                    }
+                } else if downloaded {
                     "Quitar descargas de muestra"
                 } else {
                     "Descargar selección de muestra"
@@ -538,7 +603,7 @@ impl Shell {
             ),
             (Icon::X, "Cancelar selección"),
         ] {
-            if !self.demo && icon == Icon::Download {
+            if !self.demo && !self.connected() && icon == Icon::Download {
                 continue;
             }
             let b = ui::icon_button(icon, title);
@@ -559,6 +624,7 @@ impl Shell {
                 Icon::Plus => s.navigate(View::Save(ids.clone())),
                 Icon::Heart => {
                     s.catalog.borrow_mut().toggle(FAVORITES, &ids);
+                    s.persist();
                     s.selection_mode(false);
                     s.update_transport();
                 }

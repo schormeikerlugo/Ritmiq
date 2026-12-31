@@ -475,4 +475,10 @@ El modo predeterminado del cliente de prueba abre archivos locales elegidos por 
 
 La lectura de etiquetas se realiza fuera de GTK. La biblioteca y las rutas son temporales. Las preferencias de audio se guardan en la configuración propia de Ritmiq Native. MPRIS permite controlar la cola desde el bus de sesión sin exponer rutas ni aceptar URL. Se valida en una instancia privada de PipeWire con salida nula. Véase [[Desktop-Native-Audio]].
 
+## ADR-060 — Perfiles, descargas y sincronización en Ritmiq Native (2026-12-31)
+
+El cliente GTK4 usa una base SQLite propia, con una revisión por perfil y un catálogo local separado. El inicio de sesión en Supabase es independiente. Recordarme delega el token de renovación a Secret Service. El acceso a Electron se limita a consultar en modo de solo lectura las descargas del mismo UUID. Se mantienen los archivos en su ubicación original.
+
+La lectura al iniciar sesión y la actualización manual combinan las playlists con la última versión conocida. La publicación exige confirmación y comprueba el estado antes y después de escribir. Las peticiones remotas no son atómicas entre sí. El cliente distingue la copia temporal de reproducción de una descarga explícita: solo esta última solicita comprobante de entrega y registra el reintento en SQLite. Detalles y límites en [[Desktop-Native-Sincronizacion]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

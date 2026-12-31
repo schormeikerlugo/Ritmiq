@@ -120,3 +120,12 @@
 .shell .fade-seconds { background:var(--color-bg-2); color:var(--color-text-1); border:1px solid var(--color-border); border-radius:8px; }
 .shell .fade-seconds button { padding:8px; color:var(--color-text-2); }
 .shell .fade-seconds button:hover { color:var(--color-accent); }
+.shell .account-form { background:var(--color-bg-1); border-radius:20px; border:1px solid var(--color-border); padding:22px; }
+.shell .account-form entry, .shell .account-form passwordentry {
+  min-height:44px; padding:0 12px; color:var(--color-text-1); background:var(--color-bg-2);
+  border:1px solid var(--color-border); border-radius:8px; outline:none; box-shadow:none;
+}
+.shell .account-form entry:focus-within,.shell .account-form passwordentry:focus-within { border-color:var(--color-accent); }
+.shell .account-form checkbutton { color:var(--color-text-2); font-size:14px; }
+.shell .account-form check:checked { background:var(--color-accent);color:white; }
+.shell button.transfer { background:var(--color-accent);color:white;padding:10px 20px; border-radius:24px; }

@@ -24,6 +24,32 @@ fn declarations(css: &str) -> BTreeMap<&str, String> {
 }
 
 fn main() {
+    // Load only the two public client settings. Never embed a server .env.
+    let public = "../desktop/build/desktop-public.env";
+    println!("cargo:rerun-if-changed={public}");
+    let config = fs::read_to_string(public).unwrap_or_default();
+    for key in ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"] {
+        println!("cargo:rerun-if-env-changed={key}");
+        let value = env::var(key)
+            .ok()
+            .or_else(|| {
+                config
+                    .lines()
+                    .find_map(|line| line.strip_prefix(&format!("{key}=")).map(str::to_owned))
+            })
+            .unwrap_or_default();
+        assert!(
+            !value.contains(['\r', '\n']),
+            "Configuración de cliente inválida"
+        );
+        if key.ends_with("KEY") && !value.is_empty() {
+            assert!(
+                value.starts_with("sb_publishable_"),
+                "Se requiere una clave publicable"
+            );
+        }
+        println!("cargo:rustc-env={key}={value}");
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let source = "../../packages/ui/src/styles/tokens.css";
     println!("cargo:rerun-if-changed={source}");

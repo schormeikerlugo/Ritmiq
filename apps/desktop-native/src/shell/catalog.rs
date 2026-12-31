@@ -2,12 +2,14 @@
 //! are never recycled, including after deletion or a trip through history.
 use super::model::{LISTS, PLAYS, TRACKS, fold};
 use crate::audio::FileTrack;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 pub const FAVORITES: usize = 0;
 pub type Album = (String, String);
 
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Media {
     pub title: String,
     pub artist: String,
@@ -37,6 +39,7 @@ pub enum Sort {
 
 #[derive(Clone, Default)]
 pub struct Browser {
+    pub page: usize,
     pub tab: Tab,
     pub sort: Sort,
     pub search_open: bool,
@@ -62,21 +65,25 @@ impl Browser {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Playlist {
+    pub key: uuid::Uuid,
     pub title: String,
     pub tracks: Vec<usize>,
     pub art: Option<usize>,
-    album: Option<Album>,
+    pub(super) album: Option<Album>,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Catalog {
     pub media: Vec<Media>,
     pub lists: BTreeMap<usize, Playlist>,
-    order: Vec<usize>,
+    pub(super) order: Vec<usize>,
     pub downloaded: HashSet<usize>,
     pub library: HashSet<usize>,
-    next_id: usize,
+    pub(super) next_id: usize,
+    #[serde(default)]
+    pub(super) cloud: super::sync::Baseline,
 }
 
 impl Default for Catalog {
@@ -88,6 +95,7 @@ impl Default for Catalog {
                 (
                     i,
                     Playlist {
+                        key: uuid::Uuid::new_v4(),
                         title: title.into(),
                         tracks: ids.to_vec(),
                         art: (1..=7).contains(&i).then_some(i + 9),
@@ -97,6 +105,7 @@ impl Default for Catalog {
             })
             .collect();
         Self {
+            cloud: Default::default(),
             media: TRACKS
                 .iter()
                 .enumerate()
@@ -122,12 +131,14 @@ impl Default for Catalog {
 impl Catalog {
     pub fn local() -> Self {
         let favorites = Playlist {
+            key: uuid::Uuid::new_v4(),
             title: "Favoritas".into(),
             tracks: vec![],
             art: None,
             album: None,
         };
         Self {
+            cloud: Default::default(),
             media: vec![],
             lists: BTreeMap::from([(FAVORITES, favorites)]),
             order: vec![FAVORITES],
@@ -164,7 +175,8 @@ impl Catalog {
             .iter()
             .enumerate()
             .filter(|(i, t)| {
-                (t.path.is_none() || self.library.contains(i))
+                ((t.path.is_none() && !self.cloud.tracks.contains_key(i))
+                    || self.library.contains(i))
                     && (query.is_empty()
                         || [&t.title, &t.artist, &t.album]
                             .iter()
@@ -224,6 +236,7 @@ impl Catalog {
             self.lists.insert(
                 id,
                 Playlist {
+                    key: uuid::Uuid::new_v4(),
                     title: title.into(),
                     art,
                     tracks: Vec::new(),
@@ -380,7 +393,8 @@ impl Catalog {
         (0..self.media.len())
             .filter(|id| {
                 self.media[*id].artist == artist
-                    && (self.library.contains(id) || self.media[*id].path.is_none())
+                    && (self.library.contains(id)
+                        || (self.media[*id].path.is_none() && !self.cloud.tracks.contains_key(id)))
             })
             .collect()
     }

@@ -31,7 +31,13 @@ impl Shell {
             } else {
                 Icon::ArrowDownToLine
             },
-            if downloaded {
+            if !self.demo {
+                if downloaded {
+                    "Gestionar descargas"
+                } else {
+                    "Descargar playlist"
+                }
+            } else if downloaded {
                 "Quitar descargas de muestra"
             } else {
                 "Descargar playlist de muestra"
@@ -39,7 +45,7 @@ impl Shell {
         );
         download.set_sensitive(!tracks.is_empty());
         self.click(&download, move |s| s.change_downloads(&tracks));
-        if self.demo {
+        if self.demo || self.connected() {
             actions.append(&download);
         }
         let shuffle = ui::icon_button(Icon::Shuffle, "Reproducir aleatorio");
@@ -119,6 +125,7 @@ impl Shell {
         filter.connect_changed(move |entry| {
             if let Some(s) = weak.upgrade() {
                 s.browser.borrow_mut().query = entry.text().to_string();
+                s.browser.borrow_mut().page = 0;
                 s.playlist_results(index, &results);
                 sync(!s.song_rows.borrow().is_empty());
             }
@@ -229,11 +236,23 @@ impl Shell {
             s.option(&list, &pop, "Ver álbum", Icon::Disc3, move |s| {
                 s.navigate(album.clone())
             });
-            if s.demo {
+            if s.demo
+                || catalog
+                    .cloud
+                    .tracks
+                    .get(&id)
+                    .is_some_and(|t| t.yt.is_some())
+            {
                 s.option(
                     &list,
                     &pop,
-                    if s.catalog.borrow().downloaded.contains(&id) {
+                    if !s.demo {
+                        if catalog.downloaded.contains(&id) {
+                            "Gestionar descarga"
+                        } else {
+                            "Descargar"
+                        }
+                    } else if s.catalog.borrow().downloaded.contains(&id) {
                         "Quitar descarga de muestra"
                     } else {
                         "Descargar en la muestra"
@@ -305,6 +324,10 @@ impl Shell {
     }
 
     pub(super) fn change_downloads(self: &Rc<Self>, ids: &[usize]) {
+        if !self.demo {
+            self.transfer_selection(ids);
+            return;
+        }
         self.catalog.borrow_mut().toggle_downloads(ids);
         self.selection_mode(false);
     }
@@ -318,7 +341,7 @@ impl Shell {
         } else if !self.demo {
             (
                 "Quitar de la biblioteca",
-                "Solo se quitarán de esta sesión y sus playlists. Los archivos del equipo y la cola se conservan.",
+                "Se quitarán de la biblioteca nativa y sus playlists. Se conservan los archivos y la cola.",
             )
         } else {
             (
@@ -339,6 +362,7 @@ impl Shell {
                     } else {
                         s.catalog.borrow_mut().remove_library(&ids);
                     }
+                    s.persist();
                     s.selection_mode(false);
                     s.update_transport();
                 }
@@ -361,6 +385,7 @@ impl Shell {
                     s.history.borrow_mut().retain(|(v,_)|!matches!(v,View::Playlist(i)|View::EditList(Some(i),_)|View::AddSongs(i) if *i==id));
                     s.view.replace(View::Library);
                     s.browser.take();
+                    s.persist();
                     s.show_page();
                 }
             },
@@ -369,6 +394,7 @@ impl Shell {
 
     fn move_track(self: &Rc<Self>, index: usize, id: usize, target: usize) {
         self.catalog.borrow_mut().reorder(index, id, target);
+        self.persist();
         self.page(false);
     }
 
@@ -398,6 +424,7 @@ impl Shell {
                 return false;
             };
             s.catalog.borrow_mut().move_list(from, index);
+            s.persist();
             s.navigation();
             if matches!(*s.view.borrow(), View::Library | View::Home | View::Profile) {
                 s.page(false);
@@ -476,6 +503,7 @@ impl Shell {
             let tracks = ids.clone();
             self.click(&b, move |s| {
                 s.catalog.borrow_mut().toggle(index, &tracks);
+                s.persist();
                 s.back();
                 s.update_transport();
             });
@@ -562,6 +590,7 @@ impl Shell {
                     error.set_visible(true);
                 }
                 Ok(index) => {
+                    s.persist();
                     if id.is_some() {
                         s.back();
                     } else {
@@ -607,6 +636,7 @@ impl Shell {
                     button,
                     move |s| {
                         s.catalog.borrow_mut().add(id, &[i]);
+                        s.persist();
                         button.set_sensitive(false);
                         button.set_child(Some(&label("Añadida", "secondary")));
                         s.update_transport();

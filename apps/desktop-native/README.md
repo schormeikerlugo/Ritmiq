@@ -1,6 +1,8 @@
-# Ritmiq Native · Fase 5
+# Ritmiq Native · Fase 6
 
-Reproductor de audio local para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Usa GStreamer y la salida PipeWire de la sesión. Abre únicamente los archivos elegidos por el usuario. No modifica la música original ni abre SQLite, cuentas o descargas de Electron.
+Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
+
+[Acceso](samples/login.png) · [Tema claro](samples/login-light.png)
 
 [Abrir audio](samples/audio-local.png) · [Archivos locales](samples/audio-files.png) · [Ecualizador](samples/audio-eq.png)
 
@@ -22,12 +24,25 @@ target/release/ritmiq-native "/ruta/una pista.flac" "/ruta/otra pista.m4a"
 
 El ejecutable `target/release/ritmiq-native` incorpora fuentes, iconos, marcas y CSS. Necesita las bibliotecas nativas de la distribución. El CSS de origen y los PNG de `packages/ui/src` solo se leen al compilar. `crates/ritmiq-playback` aporta las transiciones de cola compartidas con iOS.
 
+### Cuenta y sincronización
+
+Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (clave publicable `sb_publishable_…`) o genera el archivo público con `(cd ../desktop && node scripts/public-env.js)` antes de compilar. El script de Cargo solo incorpora esos dos valores de `apps/desktop/build/desktop-public.env`. Sin configuración se pueden usar archivos locales.
+
+- En el primer inicio, **Iniciar sesión** usa correo y contraseña. **Usar archivos locales** abre el perfil independiente del equipo. El botón de usuario y **Ajustes → Cuenta y sincronización** permiten volver a la cuenta.
+- **Recordarme** usa `secret-tool` y Secret Service de Linux para el token de renovación. Si el llavero no está disponible, la sesión termina al cerrar. El cliente no copia contraseñas ni tokens del navegador o Electron.
+- El catálogo se conserva en `$XDG_DATA_HOME/ritmiq-native/library.sqlite3` (por defecto `~/.local/share/ritmiq-native/`). Cada cuenta y el perfil local tienen su propio estado. El directorio debe permanecer privado. Los metadatos y rutas en SQLite no están cifrados.
+- Al entrar se recuperan las canciones y playlists de Supabase. Se vinculan por identidad las descargas del mismo usuario presentes en `~/.config/@ritmiq/desktop/audio/`. La base de Electron se abre en modo de solo lectura y los archivos se reproducen en su ubicación original. No se modifica la caché compartida ni se importan sesiones ajenas.
+- **Actualizar desde la nube** combina el estado remoto y las ediciones pendientes. **Publicar cambios** exige confirmación y comprueba la última versión de las playlists antes de enviar nombres, orden, miembros y eliminaciones. Solo se publican referencias a pistas de la cuenta. Las pistas locales, las portadas de muestra y los archivos no se suben. Los cambios se envían en varias peticiones, sin transacción global: si se interrumpe una publicación, actualiza y revisa los conflictos. **Recuperar playlists de la nube** descarta los cambios locales de listas vinculadas previa confirmación.
+- En la biblioteca se muestran hasta 80 canciones por página. Reproducción y selección se aplican al conjunto filtrado. El menú **… → Descargar**, la acción por lotes y el botón de playlist guardan archivos en `audio/<cuenta>/` dentro del directorio nativo. Puedes cancelar desde el indicador de progreso. Solo se permite quitar los archivos descargados por el cliente nativo.
+- Si una canción no está en disco, se prepara una copia temporal completa desde Cortex. El arranque depende del tiempo de transferencia. La vista previa nunca solicita derechos de edición. La descarga explícita valida el M4A, lo guarda y registra el comprobante en SQLite antes de confirmar la entrega en Supabase. Se intenta el servidor doméstico sin enviar credenciales por HTTP y luego HTTPS con una URL temporal de `sign-stream`.
+- **Cerrar sesión** vuelve al perfil local y conserva la caché de la cuenta para el próximo inicio. La sincronización se hace al iniciar sesión y a petición del usuario. Aún no hay suscripción en tiempo real.
+
 ### Audio local
 
 - Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca de la sesión. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones solo cambia el catálogo en memoria.
 - Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Las portadas incrustadas y las letras locales no se importan en esta versión.
 - En **Ajustes → Reproducción** puedes activar el ecualizador de seis bandas (60, 170, 400, 1000, 3500 y 10000 Hz), usar siete perfiles o ajustar ganancias de −12 a +12 dB. La entrada gradual de 0 a 8 segundos aumenta el volumen al comenzar una pista. El cambio automático al finalizar abre una nueva pista; puede haber una pausa corta entre archivos. No se mezclan dos pistas.
-- Solo el ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Las rutas, playlists y reproducciones permanecen en memoria.
+- El ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Los archivos se referencian por ruta; si los mueves, tendrás que volver a abrirlos.
 - En el bus D-Bus de la sesión se anuncia `org.mpris.MediaPlayer2.ritmiq_native`. Prueba `playerctl -p ritmiq_native play-pause`, `next`, `previous`, `position 30`, `volume 0.6`, `shuffle On`, `loop Playlist` o `stop`. Se publican etiquetas, posición y duración. La interfaz no admite abrir archivos ni URL por D-Bus.
 
 Requiere `playbin3`, `pipewiresink`, el decodificador adecuado y, para ecualizar, `equalizer-nbands`. Arch: `gstreamer`, `gst-plugins-base`, `gst-plugins-good`, `gst-plugin-pipewire`, `gst-libav`. Fedora: `gstreamer1-devel` al compilar, `gstreamer1-plugins-base`, `gstreamer1-plugins-good`, `pipewire-gstreamer` y los decodificadores disponibles según la distribución. El soporte AAC requiere un decodificador como `avdec_aac`. Comprueba los elementos con `gst-inspect-1.0`.
@@ -38,7 +53,7 @@ Si hay complementos privados de la distribución en `$XDG_DATA_HOME/ritmiq-nativ
 
 `cargo run --release --locked -- --demo` conserva el perfil ficticio de la auditoría: Alex Ríos, 48 canciones y nueve playlists. Este modo mantiene el reloj simulado, sin salida de audio ni publicación MPRIS.
 
-### Biblioteca, playlists y descubrimiento
+### Biblioteca, playlists y descubrimiento en la muestra
 
 - En **Biblioteca**, elige **Playlists**, **Artistas**, **Descargados** o **Canciones**. La lupa filtra la sección actual. El selector de orden ofrece recientes, A–Z y más reproducidos. Los recuentos proceden de los 96 eventos del perfil ficticio.
 - El botón de carpeta crea una playlist. Puedes elegir una de las 32 portadas o dejarla vacía. En una playlist, pulsa la portada o abre **…** para editar el nombre y la imagen. El menú también permite añadir canciones y eliminar la lista con confirmación. **Favoritas** permanece fija y protegida.
@@ -70,6 +85,17 @@ Usa `cargo run --release --locked -- --gallery` para abrirla por separado.
 - En **Tipografía y color**, verifica el tamaño de Inter, los números en JetBrains Mono y los cambios de paleta. La galería no persiste preferencias entre sesiones.
 
 ## Verificar
+
+Las pruebas normales de fase 6 usan SQLite temporal, cuentas ficticias y respuestas HTTP de bucle local. La prueba gráfica requiere un perfil vacío:
+
+```sh
+cargo test --locked
+cargo build --locked --example sync
+G_DEBUG=fatal-warnings python3 -B scripts/headless.py target/debug/examples/sync captures/sync
+cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+```
+
+`cargo test --locked --lib public_health -- --ignored` comprueba la salud de Supabase y Cortex sin iniciar sesión. `cargo test --locked --lib audit_electron -- --ignored --nocapture` cuenta archivos accesibles en la base de Electron del equipo, sin imprimir identidades ni títulos. La prueba `isolated_keyring` requiere un llavero temporal vacío y D-Bus privado, y no forma parte del recorrido habitual.
 
 Prueba de audio con un servidor PipeWire privado, una salida nula, WirePlumber en el perfil `policy`, una sesión D-Bus aislada y GTK Broadway. Se necesitan `ffmpeg`, `playerctl`, `pw-dump`, `dbus-run-session`, `pipewire`, `wireplumber` y `gtk4-broadwayd`. El programa genera tonos de calibración temporales. No usa dispositivos físicos ni canciones del usuario.
 

@@ -34,7 +34,7 @@ Fase 5 de [[Decisiones-Tecnicas-ADR#ADR-059 — Audio local nativo con GStreamer
 
 ## Flujo y controles
 
-1. `main.rs` elige el modo. Sin opciones inicia audio local; recibe rutas por argumento, Ctrl+O o arrastre GTK. `--demo` conserva la biblioteca simulada y `--gallery` abre [[Desktop-Native-Diseno]].
+1. `main.rs` elige el modo. Sin opciones abre el perfil de [[Desktop-Native-Sincronizacion]]; recibe rutas por argumento, Ctrl+O o arrastre GTK. `--demo` conserva la biblioteca simulada y `--gallery` abre [[Desktop-Native-Diseno]].
 2. `shell/local.rs` lee etiquetas fuera del hilo de GTK con `gio::spawn_blocking` y `audio::FileTrack::read`. Valida rutas locales y extensiones, descarta respuestas de solicitudes antiguas y añade canciones al catálogo de la sesión. La última selección sustituye la cola. Las etiquetas pueden faltar; se usa el nombre del archivo. Las portadas incrustadas quedan pendientes.
 3. `shell/catalog.rs` conserva el índice al reabrir una ruta canónica. El catálogo local parte vacío, con Favoritas. `shell/views.rs`, `library.rs`, `discovery.rs`, `collection.rs` y `panels.rs` usan metadatos de la sesión y ocultan las acciones de descarga de prueba. Quitar de la biblioteca no borra el archivo.
 4. `audio::Engine::open` abre playbin3 con audio y volumen por software, filtro equalizer-nbands si existe y pipewiresink. El bus GLib entrega cambios de duración, fin y errores. Cada sustitución invalida los eventos anteriores y libera la canalización en estado NULL. El avance automático se decide por EOS y `ritmiq-playback`; no depende de la duración estimada por etiquetas.
@@ -69,5 +69,7 @@ Resultados de 20 segundos por condición, con señal FLAC mono de 48 kHz:
 Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75 % en Arch y 36,10 % en Fedora. Las cifras originales y finales están en `apps/desktop-native/samples/audio-benchmark.json`. La carga física de auriculares, altavoces, Bluetooth y dispositivos reales sigue pendiente de comprobación.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Fase 6: [[Desktop-Native-Sincronizacion]]. `load_audio` prioriza la ruta en disco y prepara una copia temporal de Cortex cuando falta. El cambio de cuenta invalida las solicitudes de audio.
 
 - 2026-12-31 — 2.0.0-alpha.5. Arranque local, transporte GStreamer, ecualización, integración PipeWire/MPRIS y pruebas aisladas.

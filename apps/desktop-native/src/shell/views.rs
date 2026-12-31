@@ -7,8 +7,10 @@ impl Shell {
         content.add_css_class("page");
         let view = self.view.borrow().clone();
         self.song_rows.borrow_mut().clear();
+        self.song_ids.borrow_mut().clear();
         self.selection_bar.take();
         match view {
+            View::Account => self.account_page(&content),
             View::Home if !self.demo => self.local_home(&content),
             View::Home => self.home(&content),
             View::Library => self.library(&content, false),
@@ -99,6 +101,15 @@ impl Shell {
                 "secondary",
             ));
         } else {
+            let account = ui::button(
+                "Cuenta y sincronización",
+                Some(Icon::User),
+                Variant::Subtle,
+                Size::Medium,
+            );
+            account.set_halign(Align::Start);
+            self.link(&account, View::Account);
+            content.append(&account);
             self.audio_settings(content);
         }
         content.append(&heading("Apariencia", 2));
@@ -145,7 +156,7 @@ impl Shell {
         content.append(&label(env!("CARGO_PKG_VERSION"), "mono"));
     }
 
-    fn tiles(self: &Rc<Self>, content: &gtk::Box, home: bool) {
+    pub(super) fn tiles(self: &Rc<Self>, content: &gtk::Box, home: bool) {
         let columns = ((self.layout.get().center - 2 * INSET + 8) / 188).max(1);
         let grid = column(8);
         let mut line_of_tiles = row(8);
@@ -382,7 +393,7 @@ impl Shell {
             .count();
         let badge = label(&format!("↓  {saved}/{count} descargadas"), "offline-badge");
         badge.set_halign(Align::Start);
-        if self.demo {
+        if self.demo || self.connected() {
             details.append(&badge);
         }
         hero.append(&details);
@@ -393,6 +404,7 @@ impl Shell {
 
     pub(super) fn toggle_member(self: &Rc<Self>, index: usize, id: usize) {
         self.catalog.borrow_mut().toggle(index, &[id]);
+        self.persist();
         if *self.view.borrow() == View::Playlist(index) {
             self.page(false);
         }
@@ -405,6 +417,8 @@ impl Shell {
         let item = row(12);
         if let Some(art) = track.art {
             item.append(&self.cover(art, size));
+        } else if catalog.cloud.tracks.contains_key(&id) {
+            item.append(&self.cloud_cover(id, size));
         } else {
             let fallback = Icon::Music.image(size / 2);
             fallback.set_size_request(size, size);
