@@ -3,7 +3,7 @@ tipo: modulo
 capa: db
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: packages/db/src/sqlite-adapter.js
 tags: [db, sqlite, adapter, cache]
 ---
@@ -172,4 +172,5 @@ export function upsertTrack(db, t) {
 | `findSharedAudio` sin vacuum | Archivos borrados quedan en tabla → falsas promesas de cache hit → copy falla en [[ipc#library:download]]. |
 
 ## Notas / Changelog
+- 2026-12-30: `applySchema` añade `tracks.metadata_edited` de forma idempotente. `upsertTrack` y `rowToTrack` conservan la marca de edición personal en el espejo de escritorio.
 - 2026-05-22: nivel pleno.

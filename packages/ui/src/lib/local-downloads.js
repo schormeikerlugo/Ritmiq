@@ -297,7 +297,7 @@ export async function downloadTrackToLocal(trackId, onProgress, opts = {}) {
   return { size: blob.size, mime };
 }
 
-async function confirmDelivery(track, token) {
+export async function confirmDelivery(track, token) {
   // The host can still be reporting the completed transfer to Supabase.
   for (const delay of [0, 600, 1800, 5000, 15000]) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));

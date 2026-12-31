@@ -26,7 +26,7 @@ import { isEphemeralTrack } from './track-helpers.js';
 import { supabase } from './supabase.js';
 import {
   getLanBaseUrlSync, pingLan, getTunnelUrlSync, withTokenInUrl,
-  getSignedStreamUrl, getServerUrlSync, getServerTokenSync, getAccessTokenSync,
+  getSignedStreamUrl, getServerUrlSync, tokenFor,
   prewarmStream,
 } from './lan-client.js';
 import { getLocalBlobUrl, getJamBlobUrl, cacheJamTrack } from './local-downloads.js';
@@ -432,11 +432,7 @@ function buildResolveDeps(track) {
         // access-token (getServerTokenSync); el lan-server LOCAL usa el token
         // local (getAccessTokenSync). Sin esto, apuntar al servidor con el
         // token local daría 401.
-        const useServer = lastActiveEndpoint.kind === 'server' ||
-          (getServerUrlSync() && base === getServerUrlSync());
-        const token = useServer
-          ? (getServerTokenSync() || getAccessTokenSync())
-          : getAccessTokenSync();
+        const token = tokenFor(base);
         const streamUrl = `${base}/stream/${encodeURIComponent(trackId)}${ytQs}`;
         if (!token) return streamUrl;
         const sep = streamUrl.includes('?') ? '&' : '?';

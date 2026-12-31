@@ -8,6 +8,7 @@
     ".": "./src/index.js",
     "./host": "./src/host.js",
     "./lan-server": "./src/lan-server.js",
+    "./dash-duration": "./src/dash-duration.js",
     "./cloudflared": "./src/cloudflared.js",
     "./youtube-login": "./src/youtube-login.js",
     "./devices": "./src/devices.js",

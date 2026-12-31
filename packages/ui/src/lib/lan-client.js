@@ -227,8 +227,22 @@ export function setAccessToken(token) {
  * Construye headers `Authorization: Bearer <token>` si hay token guardado.
  * Útil para llamadas vía `fetch()` (no para `<audio>` que no soporta headers).
  */
-export function authHeaders() {
-  const t = getAccessTokenSync();
+export function tokenFor(base) {
+  if (!globalThis.window?.ritmiq) return getAccessTokenSync();
+  try {
+    const origin = new URL(base).origin;
+    if (origin === getLanBaseUrlSync() && /^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) {
+      return localStorage.getItem(TOKEN_KEY);
+    }
+    if (origin === getServerUrlSync() && origin.startsWith('https://')) {
+      return localStorage.getItem('ritmiq:device:token') || getServerTokenSync();
+    }
+  } catch { /* No credentials for an unknown destination. */ }
+  return null;
+}
+
+export function authHeaders(base = preferredBase()) {
+  const t = tokenFor(base);
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
@@ -238,7 +252,7 @@ export function authHeaders() {
  * @param {string} url
  */
 export function withTokenInUrl(url) {
-  const t = getAccessTokenSync();
+  const t = tokenFor(url);
   if (!t || !url) return url;
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}token=${encodeURIComponent(t)}`;
@@ -534,7 +548,6 @@ export function startTunnelKeepalive() {
     if (tunnel && !onLan) targets.push(tunnel);
     await Promise.all(targets.map((base) =>
       fetch(`${base.replace(/\/$/, '')}/health`, {
-        headers: authHeaders(),
         cache: 'no-store',
       }).catch(() => {})
     ));

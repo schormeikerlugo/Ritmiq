@@ -129,7 +129,8 @@ describe('approveDevice', () => {
     const devices = listDevices(db);
     assert.equal(devices.length, 1);
     assert.equal(devices[0].device_id, 'dev-1');
-    assert.equal(devices[0].device_token, token);
+    assert.equal(Object.hasOwn(devices[0], 'device_token'), false);
+    assert.equal(findDeviceByToken(db, token)?.device_id, 'dev-1');
     assert.equal(devices[0].status, 'approved');
     // pair_request debe haberse borrado
     const pending = listPairRequests(db);
@@ -167,7 +168,7 @@ describe('findDeviceByToken', () => {
   });
 
   dbTest('devuelve null si token no existe', () => {
-    assert.equal(findDeviceByToken(db, 'token-falso'), undefined);
+    assert.equal(findDeviceByToken(db, 'token-falso'), null);
   });
 
   dbTest('devuelve null si device fue revocado', () => {
@@ -175,7 +176,7 @@ describe('findDeviceByToken', () => {
     const token = approveDevice(db, { deviceId: 'dev-1', displayName: 'iPhone' });
     revokeDevice(db, 'dev-1');
     const found = findDeviceByToken(db, token);
-    assert.equal(found, undefined);
+    assert.equal(found, null);
   });
 
   dbTest('actualiza last_seen_at', () => {

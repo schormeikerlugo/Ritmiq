@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-08-11
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/stores/downloads.js
 tags: [store, descargas, cola, concurrencia, toast]
 ---
@@ -143,4 +143,5 @@ Ver [[toast]] (max 3 FIFO, sin dedup nativo — por eso el agrupado se hace aqu�
 | Quitar `fallback` en desktop | Tracks importados de Spotify no se pueden descargar hasta que Realtime los replique a SQLite. |
 
 ## Notas / Changelog
+- 2026-12-30: en Electron, `runOne` actualiza la ruta y el estado de la canción guardada sin descargar de nuevo toda la biblioteca tras cada pista.
 - 2026-05-22: nivel medio.

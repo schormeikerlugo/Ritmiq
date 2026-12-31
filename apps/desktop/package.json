@@ -1,6 +1,6 @@
 {
   "name": "@ritmiq/desktop",
-  "version": "0.1.0",
+  "version": "1.13.0",
   "private": true,
   "type": "module",
   "main": "main/index.js",
@@ -10,9 +10,9 @@
     "postinstall": "node scripts/postinstall.js",
     "fetch:ytdlp": "node scripts/fetch-ytdlp.js",
     "rebuild:native": "electron-rebuild -f -w better-sqlite3",
-    "build": "vite build && electron-builder --linux",
-    "build:linux": "vite build && electron-builder --linux",
-    "build:dir": "vite build && electron-builder --linux --dir"
+    "build": "pnpm run build:linux",
+    "build:linux": "node scripts/public-env.js && vite build && electron-builder --linux",
+    "build:dir": "node scripts/public-env.js && vite build && electron-builder --linux --dir"
   },
   "dependencies": {
     "@ritmiq/api": "workspace:*",
@@ -61,7 +61,7 @@
         "to": "build-resources/icon.png"
       },
       {
-        "from": "../../.env.production",
+        "from": "build/desktop-public.env",
         "to": ".env.production"
       }
     ],

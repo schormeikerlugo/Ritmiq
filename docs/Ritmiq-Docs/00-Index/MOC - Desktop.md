@@ -3,7 +3,7 @@ tipo: moc
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 tags: [moc, desktop]
 ---
 
@@ -16,6 +16,7 @@ Ruta en repo: `apps/desktop/`
 - **Main**: `apps/desktop/main/` (Node + Electron)
 - **Preload**: `apps/desktop/preload/index.cjs` (puente seguro)
 - **Renderer**: `apps/desktop/renderer/` (React + Vite, monta `@ritmiq/ui`)
+- [[Desktop-Linux]] — descargas con Cortex, firma, instalación y actualizaciones privadas.
 
 ## Notas (auto-generado)
 

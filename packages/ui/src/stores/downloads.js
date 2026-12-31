@@ -123,14 +123,21 @@ async function runOne(trackId, set, get) {
       const e = get().entries.find((x) => x.trackId === trackId);
       if (e) entryTitle = e.title;
     }
-    await api.libraryDownload(payload);
+    const filePath = await api.libraryDownload(payload);
     set((s) => ({
       entries: s.entries.map((e) =>
         e.trackId === trackId ? { ...e, status: 'done', progress: 100, title: entryTitle } : e
       ),
     }));
-    // Refrescar la biblioteca para que aparezca como descargada
-    try { await useLibraryStore.getState().load(); } catch {}
+    // On desktop the IPC only returns after committing the path in SQLite.
+    // Avoid reloading every page of the user's library for each song.
+    if (isDesktop && typeof filePath === 'string') {
+      useLibraryStore.setState(s => ({
+        tracks: s.tracks.map(t => t.id === trackId ? { ...t, isDownloaded: true, filePath } : t),
+      }));
+    } else {
+      try { await useLibraryStore.getState().load(); } catch {}
+    }
   } catch (err) {
     set((s) => ({
       entries: s.entries.map((e) =>

@@ -81,6 +81,8 @@ export const useLibraryStore = create((set, get) => ({
         }
       }
 
+      const local = isDesktop ? await api.libraryList(userId) : [];
+      if (isDesktop && local.length) set({ tracks: local });
       let remote;
       try {
         remote = await pullTracks();
@@ -93,7 +95,6 @@ export const useLibraryStore = create((set, get) => ({
 
       let merged = remote;
       if (isDesktop) {
-        const local = await api.libraryList(userId);
         const localById = new Map(local.map((t) => [t.id, t]));
         const byId = new Map(remote.map((t) => [t.id, t]));
 
@@ -101,7 +102,8 @@ export const useLibraryStore = create((set, get) => ({
         // (típicamente añadido desde otro dispositivo). Esto garantiza que
         // el LAN server pueda servirlo y que la descarga IPC funcione.
         for (const r of remote) {
-          if (!localById.has(r.id)) {
+          const existing = localById.get(r.id);
+          if (!existing || ['title','artist','album','coverUrl','metadataEdited','durationSeconds'].some(k => existing[k] !== r[k])) {
             try { await api.librarySyncRemote(r); } catch {}
           }
         }
@@ -404,7 +406,7 @@ export const useLibraryStore = create((set, get) => ({
 
     // 4. Replicar a SQLite local en desktop via IPC dedicado.
     if (isDesktop && typeof api.libraryUpdate === 'function') {
-      try { await api.libraryUpdate(trackId, cleanPatch); } catch (err) {
+      try { await api.libraryUpdate(trackId, { ...cleanPatch, metadataEdited: next.metadataEdited }); } catch (err) {
         console.warn('[library.updateMeta] SQLite update failed (no fatal):', err?.message);
       }
     }

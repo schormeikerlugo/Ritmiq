@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-11-04
+ultima-revision: 2026-12-30
 archivo: packages/ui/src/lib/lan-client.js
 tags: [ helper, lan, red, streaming, firma, hmac ]
 ---
@@ -171,5 +171,6 @@ export function startTunnelKeepalive() {
 | `startTunnelKeepalive` con 10 min en lugar de 3 min | El Quick Tunnel se cierra por inactividad → PWA pierde conexión. |
 
 ## Notas / Changelog
+- 2026-12-30: `tokenFor(base)` selecciona la credencial de bucle local o la del servidor HTTPS en Electron. Los mensajes de mantenimiento de `/health` no llevan credenciales.
 - 2026-11-04: `VITE_SERVER_LAN_URL` + `probeServerLan()`: si el build lo define (app de Google TV) y `/health` responde por LAN, `getServerUrlSync()` devuelve la URL local en vez del túnel. Ver [[Google-TV]].
 - 2026-05-22: nivel pleno.

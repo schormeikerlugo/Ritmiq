@@ -26,9 +26,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  */
 function findEnvFile() {
   const filename = app.isPackaged ? '.env.production' : '.env.development';
+  if (app.isPackaged) return join(process.resourcesPath, filename);
   const candidates = [
     join(process.cwd(), filename),
-    app.isPackaged ? join(process.resourcesPath, filename) : null,
     join(__dirname, '..', '..', '..', filename),
     join(__dirname, '..', '..', '..', '..', filename),
   ].filter(Boolean);

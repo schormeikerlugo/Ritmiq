@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: apps/desktop/main/env.js
 tags: [desktop, env, configuracion]
 ---
@@ -32,12 +32,13 @@ Lee el archivo `.env` apropiado y popula `process.env` **sin sobreescribir** var
 | `app.isPackaged === true` | `.env.production` |
 | `app.isPackaged === false` | `.env.development` |
 
-Búsqueda en este orden (primera coincidencia gana):
+En producción solo se lee `process.resourcesPath/.env.production`. `scripts/public-env.js` incluye `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` y `VITE_SERVER_URL`.
+
+En desarrollo, búsqueda en este orden:
 
 1. `process.cwd() / <filename>` (monorepo root cuando se lanza con `pnpm dev:desktop`).
-2. `process.resourcesPath / <filename>` (AppImage / dmg / exe).
-3. `__dirname/../../../<filename>` (relativo al main file).
-4. `__dirname/../../../../<filename>` (fallback más profundo).
+2. `__dirname/../../../<filename>` (relativo al main file).
+3. `__dirname/../../../../<filename>` (fallback más profundo).
 
 ## Variables esperadas (no exhaustivo)
 
@@ -114,4 +115,5 @@ export function loadEnv() {
 | Cambiar el parser a `dotenv` real | Habría que añadir dependencia + verificar comportamiento con comillas escapadas. |
 
 ## Notas / Changelog
+- 2026-12-30: empaquetado con lista cerrada de parámetros públicos. Los secretos del servidor no se distribuyen en [[Desktop-Linux]].
 - 2026-05-22: nivel simple.

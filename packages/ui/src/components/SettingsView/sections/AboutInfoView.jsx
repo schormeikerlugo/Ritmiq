@@ -4,7 +4,8 @@
  *
  * @module @ritmiq/ui/components/SettingsView/sections/AboutInfoView
  */
-import { isDesktop } from '../../../lib/api.js';
+import { useEffect, useState } from 'react';
+import { api, isDesktop } from '../../../lib/api.js';
 import { useViewStore } from '../../../stores/view.js';
 import { usePwaUpdateStore } from '../../../stores/pwa-update.js';
 import { useToastStore } from '../../../stores/toast.js';
@@ -29,9 +30,13 @@ export function AboutInfoView({ onBack }) {
   const checkForUpdate = usePwaUpdateStore((s) => s.checkForUpdate);
   const applyUpdate = usePwaUpdateStore((s) => s.applyUpdate);
   const showToast = useToastStore((s) => s.show);
+  const [desktopVersion, setDesktopVersion] = useState(null);
+  useEffect(() => {
+    if (isDesktop) api.appInfo().then(info => setDesktopVersion(info.version)).catch(() => {});
+  }, []);
 
   // La versión mostrada: la del build inyectada (PWA) o un fallback estable.
-  const versionLabel = version
+  const versionLabel = isDesktop ? (desktopVersion || '—') : version
     ? `${version}${buildDate ? ` (${buildDate})` : ''}`
     : '0.1.0';
 

@@ -280,6 +280,7 @@ sequenceDiagram
 | Precarga en shuffle | Se precarga un track que no es el próximo → precarga desperdiciada, sin mejora de latencia. |
 
 ## Notas / Changelog
+- 2026-12-30: la reproducción de Electron usa `tokenFor(base)` para separar el token de su servidor local de las credenciales de Cortex.
 - 2026-12-30: `publishTrackMeta` omite las ediciones personales identificadas con `metadataEdited`.
 - 2026-10-12 (b): `isLoading`/`loadingStartedAt` en el store durante `loadAndPlayCurrent` (barra de carga, [[use-loading-bar]]). **`play()` en paralelo con `load()`**: Safari iOS ignora `preload='auto'` y no bufferiza sin un `play()` pendiente; esperar `loadeddata` antes de `play()` daba 13-30 s en iPhone (medido en `playback_metrics`) aunque el servidor ya hubiera servido el audio en ~3 s.
 - 2026-10-12: `loadAndPlayCurrent` mide el tiempo hasta que suena (o hasta el error tras el reintento) y lo envía con `recordPlaybackMetric` ([[playback_metrics]]).

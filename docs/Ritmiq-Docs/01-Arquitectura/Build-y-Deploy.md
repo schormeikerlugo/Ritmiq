@@ -3,7 +3,7 @@ tipo: arquitectura
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: turbo.json
 tags: [arquitectura, build, deploy]
 ---
@@ -13,10 +13,14 @@ tags: [arquitectura, build, deploy]
 ## Desktop
 
 - Vite empaqueta `apps/desktop/renderer`.
-- `apps/desktop/main` y `apps/desktop/preload` se compilan con esbuild.
+- `apps/desktop/main` y `apps/desktop/preload` se incluyen en el ASAR.
 - Empaquetado final con `electron-builder` (ver `apps/desktop/build-resources/`).
 - Salida en `apps/desktop/release/`.
+- Publicación e instalación: [[Desktop-Linux]]. La firma de cada paquete nuevo requiere la clave local de la PC.
 - Recompilación de nativos: `pnpm rebuild better-sqlite3` y luego `pnpm --filter @ritmiq/desktop run rebuild:native`.
+
+## Notas / Changelog
+- 2026-12-30: Desktop 1.13.0, configuración pública mínima y distribución privada verificada con Cortex.
 
 ## PWA
 

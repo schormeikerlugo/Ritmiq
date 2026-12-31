@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { loadEnv } from './env.js';
@@ -35,7 +35,7 @@ async function createWindow() {
     icon: iconPath,
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
-      sandbox: false,
+      sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
       zoomFactor: 1,
@@ -61,6 +61,19 @@ async function createWindow() {
       // es un reproductor de musica \u2014 ese ES su trabajo en background.
       backgroundThrottling: false,
     },
+  });
+
+  // Keep the preload bridge confined to the app. Biography/source links
+  // should only open in the system browser, without privileged IPC.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url.split('#')[0] !== mainWindow.webContents.getURL().split('#')[0]) {
+      event.preventDefault();
+      if (url.startsWith('https://')) void shell.openExternal(url);
+    }
   });
 
   // Bloquear zoom en desktop (atajos teclado y rueda Ctrl).

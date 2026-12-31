@@ -441,4 +441,8 @@ En [[iPhone-nativo]], el servidor 24/7 tiene una ruta privada y una pública. El
 
 La cuenta controla su copia de [[tracks]]. Una corrección global requiere autorización del administrador o de la primera cuenta con descarga confirmada por Cortex y por el cliente. La identidad de edición permanece privada. Las pistas históricas sin comprobante quedan reservadas para el administrador. Una publicación se aplica a nuevas incorporaciones y se propone en la revisión de las ya guardadas. El usuario decide antes de modificar su biblioteca; las ediciones posteriores conservan el primer original para restaurarlo. Identificadores, archivos de audio, playlists y escuchas se mantienen. Véase [[20261230-music-catalog]].
 
+## ADR-054 — Actualizaciones privadas de Desktop para Linux (2026-12-30)
+
+La PC firma el manifiesto de cada AppImage. Cada equipo consulta Cortex por SSH con verificación de host y valida el manifiesto mediante una clave pública ya instalada. El cambio de versión es atómico y entra en vigor al volver a abrir el reproductor. Este método conserva los datos del usuario y permite distinguir la publicación de Desktop del despliegue web. Véase [[Desktop-Linux]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

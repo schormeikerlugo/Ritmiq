@@ -19,6 +19,8 @@ import {
 } from '@ritmiq/db/sqlite';
 import { copyFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
+import { createCortex } from './cortex.js';
+import { normalizeDashFile } from '@ritmiq/server-core/dash-duration';
 import { cloudflared, getStoredToken, setStoredToken, getCustomUrl, setCustomUrl } from './cloudflared.js';
 import {
   getYtDlpPath, getYtDlpUserDataPath,
@@ -131,6 +133,7 @@ function syncRemoteTrack(db, track) {
  * @param {string} ctx.accessToken  Token Bearer para clientes externos.
  */
 export function registerIpc({ db, lan, accessToken }) {
+  const cortex = createCortex();
   const binary = getYtDlpPath();
   // Cookies + JS runtime + cache para yt-dlp.
   // Ver `cookies-detect.js` y `ytdlp-wrapper.js` para el "por qué".
@@ -158,6 +161,7 @@ export function registerIpc({ db, lan, accessToken }) {
   else console.log('[ipc] yt-dlp SIN runtime JS — instala Deno o Node para reproducción fiable');
 
   ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
     lanPort: lan.port,
     audioDir: getAudioDir(),
     ytdlpPath: binary,
@@ -369,6 +373,16 @@ export function registerIpc({ db, lan, accessToken }) {
       fields.push('album = ?');
       values.push(patch.album);
     }
+    if (patch.coverUrl !== undefined) {
+      if (patch.coverUrl !== null && (typeof patch.coverUrl !== 'string' ||
+          !/^https?:\/\//i.test(patch.coverUrl))) throw new Error('Portada inválida.');
+      fields.push('cover_url = ?');
+      values.push(patch.coverUrl);
+    }
+    if (typeof patch.metadataEdited === 'boolean') {
+      fields.push('metadata_edited = ?');
+      values.push(Number(patch.metadataEdited));
+    }
     if (fields.length === 0) return false;
     fields.push('updated_at = ?');
     values.push(new Date().toISOString());
@@ -385,7 +399,7 @@ export function registerIpc({ db, lan, accessToken }) {
     // vive en Supabase pero quizás no se replicó a SQLite).
     const trackId = typeof payload === 'string' ? payload : payload?.trackId;
     const fallback = typeof payload === 'object' ? payload?.fallback : null;
-    if (!trackId) throw new Error('trackId required');
+    if (typeof trackId !== 'string' || !/^[\w-]{1,100}$/.test(trackId)) throw new Error('trackId inválido');
 
     let row = db.prepare('SELECT * FROM tracks WHERE id = ?').get(trackId);
 
@@ -404,8 +418,14 @@ export function registerIpc({ db, lan, accessToken }) {
     if (!row || row.source !== 'youtube' || !row.yt_id) {
       throw new Error('Esta canción no se puede descargar (no tiene origen YouTube válido).');
     }
+    if (fallback && (fallback.userId !== row.user_id || fallback.ytId !== row.yt_id)) {
+      throw new Error('La canción pertenece a otra biblioteca.');
+    }
     const dir = getAudioDir();
     const out = join(dir, `${row.id}`);
+    const progress = pct => {
+      try { e.sender.send('library:download:progress', { trackId, pct }); } catch {}
+    };
 
     // ── CACHE COMPARTIDO FIRST ──────────────────────────────────────────
     // Antes saltabamos directo a yt-dlp aunque otro user (o sesion vieja)
@@ -421,7 +441,14 @@ export function registerIpc({ db, lan, accessToken }) {
         const ext = cached.filePath.match(/\.(\w+)$/)?.[1] ?? 'm4a';
         const finalPath = `${out}.${ext}`;
         if (cached.filePath !== finalPath) {
-          copyFileSync(cached.filePath, finalPath);
+          const temp = `${finalPath}.${randomUUID()}.part`;
+          try {
+            copyFileSync(cached.filePath, temp);
+            if (ext === 'm4a') await normalizeDashFile(temp);
+            renameSync(temp, finalPath);
+          } finally {
+            if (existsSync(temp)) unlinkSync(temp);
+          }
         }
         db.prepare(/* sql */ `
           UPDATE tracks SET is_downloaded = 1, file_path = ?, updated_at = ?
@@ -434,28 +461,21 @@ export function registerIpc({ db, lan, accessToken }) {
       console.warn('[ipc] cache lookup failed, falling back to yt-dlp:', err?.message);
     }
 
-    // ── yt-dlp fallback ────────────────────────────────────────────────
-    // format m4a (antes 'opus'): el m4a NATIVO evita el transcode ffmpeg
-    // (más rápido y sin dependencia de ffmpeg en el PATH de Electron), es el
-    // mismo formato que usa el servidor 24/7, y Chromium/iOS lo reproducen sin
-    // problema. downloadAudio ahora reintenta la cascada de player_clients
-    // (igual que getStreamUrl) para sortear 403/PO-token como en reproducción.
-    try {
-      await downloadAudio(row.yt_id, out, {
-        ...ytOpts,
-        format: 'm4a',
-        onProgress: (pct) => {
-          try { e.sender.send('library:download:progress', { trackId, pct }); } catch {}
-        },
-      });
-    } catch (err) {
-      // Opcion B: error user-friendly. Conservamos el stderr original en
-      // console para diagnostico tecnico, pero al renderer le mandamos
-      // un mensaje en espanol accionable.
-      console.warn(`[ipc] yt-dlp falló para ${row.yt_id}:`, err?.message);
-      throw new Error(translateYtdlpError(err));
-    }
+    // Complete files already on this computer need no network. For other
+    // tracks prefer Cortex, falling back to the existing independent engine.
     const finalPath = `${out}.m4a`;
+    const delivery = await cortex.download({
+      trackId, video: row.yt_id, destination: finalPath, progress,
+      token: payload?.deviceToken, mode: payload?.serverMode,
+    });
+    if (!delivery) {
+      try {
+        await downloadAudio(row.yt_id, out, { ...ytOpts, format: 'm4a', onProgress: progress });
+      } catch (err) {
+        throw new Error(translateYtdlpError(err));
+      }
+      await normalizeDashFile(finalPath);
+    }
     db.prepare(/* sql */ `
       UPDATE tracks SET is_downloaded = 1, file_path = ?, updated_at = ?
       WHERE id = ?
@@ -473,23 +493,8 @@ export function registerIpc({ db, lan, accessToken }) {
     } catch (err) {
       console.warn('[ipc] registerSharedAudio failed:', err.message);
     }
-    // Contribuir metadata al diccionario global Ritmiq (fire-and-forget).
-    // Una descarga completa es senal MUY fuerte de "track real" — el user
-    // invirtio disco en mantenerlo offline. Mejor incluso que un play.
-    try {
-      const mod = await import('@ritmiq/server-core');
-      mod.publishTrackMetaFromMain?.({
-        ytId: row.yt_id,
-        title: row.title,
-        artist: row.artist,
-        album: row.album,
-        coverUrl: row.cover_url,
-        durationSeconds: row.duration_seconds,
-      });
-    } catch (err) {
-      console.warn('[ipc] publishTrackMetaFromMain (download) failed:', err.message);
-    }
-    return finalPath;
+    progress(100);
+    return delivery?.receipt ? { filePath: finalPath, receipt: delivery.receipt } : finalPath;
   });
 
   // ─── Cache compartido (admin) ───────────────────────────────────────
@@ -773,8 +778,8 @@ function persistTrack(db, meta, userId) {
     source: 'youtube',
     ytId: meta.id,
     title: meta.title,
-    artist: meta.uploader ?? null,
-    album: null,
+    artist: meta.artist ?? meta.uploader ?? null,
+    album: meta.album ?? null,
     durationSeconds: meta.duration ?? null,
     coverUrl: meta.thumbnail ?? null,
     filePath: null,
@@ -793,6 +798,7 @@ function rowToTrack(r) {
     ytId: r.yt_id,
     title: r.title,
     artist: r.artist,
+    metadataEdited: !!r.metadata_edited,
     album: r.album,
     durationSeconds: r.duration_seconds,
     coverUrl: r.cover_url,

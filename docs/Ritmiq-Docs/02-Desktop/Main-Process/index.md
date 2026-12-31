@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: apps/desktop/main/index.js
 tags: [desktop, electron, bootstrap]
 ---
@@ -38,7 +38,7 @@ tags: [desktop, electron, bootstrap]
 | `webPreferences.preload` | `../preload/index.cjs` | Puente seguro a APIs main |
 | `webPreferences.contextIsolation` | `true` | Renderer NO accede a Node directo |
 | `webPreferences.nodeIntegration` | `false` | Igual, defensa en profundidad |
-| `webPreferences.sandbox` | `false` | Necesario para que el preload use `require('electron')` |
+| `webPreferences.sandbox` | `true` | El preload usa el puente restringido de Electron. |
 | `webPreferences.backgroundThrottling` | `false` | Audio sigue funcionando con ventana minimizada |
 
 ## Anatomía del código (snippets clave)
@@ -155,4 +155,5 @@ sequenceDiagram
 | Quitar handlers `uncaughtException` / `unhandledRejection` | Cualquier error no controlado abre el diálogo nativo de Electron al usuario final. |
 
 ## Notas / Changelog
+- 2026-12-30: sandbox activado. Los enlaces HTTPS externos se abren en el navegador del sistema y quedan fuera del puente IPC.
 - 2026-05-22: nivel medio (3 snippets, matriz qué-rompe, diagrama).

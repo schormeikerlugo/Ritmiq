@@ -2236,7 +2236,7 @@ export async function startLanServer({
         );
         if (sigCheck.ok) {
           ytId = sigCheck.ytId || localRow?.yt_id || null;
-        } else if (principal && principal.owner !== true) {
+        } else if (principal && (principal.owner !== true || !catalogServer)) {
           ytId = ytFromQs || localRow?.yt_id || null;
         } else if (ACCEPT_UNSIGNED && (localRow?.source === 'youtube' && localRow.yt_id)) {
           ytId = localRow.yt_id;
@@ -2366,7 +2366,7 @@ export async function startLanServer({
         }
 
         // Path B: device pareado (Modelo Y). El device conoce el ytId.
-        if (principal && principal.owner !== true) {
+        if (principal && (principal.owner !== true || !catalogServer)) {
           const ytId = ytFromQs || localRow?.yt_id || null;
           if (!ytId) {
             res.writeHead(404).end('source unavailable (no ytId)');
@@ -2377,7 +2377,9 @@ export async function startLanServer({
             return serveLocalFile(req, res, localRow.file_path);
           }
           const action = findSharedAudio(db, ytId) ? 'stream_shared' : 'stream';
-          try { logActivity(db, { deviceId: principal.device_id, action, trackId, ytId }); } catch {}
+          if (!principal.owner) {
+            try { logActivity(db, { deviceId: principal.device_id, action, trackId, ytId }); } catch {}
+          }
           return serveYouTube(req, res, ytId, ytOptsFor(principal), `${trackId} (device) ytId=${ytId}`);
         }
 

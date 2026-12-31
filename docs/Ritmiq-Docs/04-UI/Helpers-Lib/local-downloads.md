@@ -179,6 +179,7 @@ export async function getLocalBlobUrl(trackId) {
 | `clearAllLocal` sin borrar caché de metadata | La PWA muestra tracks que ya no tiene offline → isDownloaded desincronizado. |
 
 ## Notas / Changelog
+- 2026-12-30: `confirmDelivery(track, token)` se exporta para compartir el mismo acuse autenticado con Electron.
 - 2026-12-30: `downloadTrackToLocal` comprueba tamaño y tipo, guarda en IndexedDB y confirma `X-Ritmiq-Delivery` por sesión. La copia sin conexión conserva `metadataEdited`.
 - 2026-11-04: `cacheTracks`/`cachePlaylists`/`cachePlaylistContents` se ejecutan en `requestIdleCallback` y solo escriben filas nuevas o cambiadas (antes borraban y reescribían todo en cada arranque: ~1,5 s de hilo principal en el onn.).
 - 2026-05-22: nivel pleno.

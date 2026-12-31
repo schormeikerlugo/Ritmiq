@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-05-22
+ultima-revision: 2026-12-30
 archivo: apps/desktop/main/ipc.js
 tags: [desktop, ipc, electron]
 ---
@@ -304,7 +304,7 @@ sequenceDiagram
 | `library:list` / `playlists:*` | Query SQLite ~1-5ms |
 | `yt:metadata` / `yt:streamUrl` / `yt:search` | spawn yt-dlp 200ms-3s (depende cache) |
 | `library:download` cache hit | copy ~10-100ms (depende tamaño) |
-| `library:download` cache miss | yt-dlp download 5-30s |
+| `library:download` sin caché local | Cortex (LAN o HTTPS), después motor local si falla |
 | `ytdlp:update` | fetch + pipeline ~3-10s |
 | `devices:approve` | tx SQLite ~3-5ms |
 | `tunnel:setToken` | I/O archivo + restart ~10s (cloudflared) |
@@ -351,4 +351,5 @@ sequenceDiagram
 | Quitar el log `[ipc] cache hit/miss` | Diagnóstico de regresiones de cache se vuelve adivinanza. |
 
 ## Notas / Changelog
+- 2026-12-30: `app:info` incluye `version`. `library:download` acepta `serverMode` y `deviceToken` y puede devolver `{filePath, receipt}`; `library:update` guarda la portada y la marca de edición. Véase [[Desktop-Linux]].
 - 2026-05-22: nivel pleno.

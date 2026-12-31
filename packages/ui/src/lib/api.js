@@ -6,12 +6,12 @@
  */
 
 import { supabase } from './supabase.js';
-import { lanSearch, lanMetadata, getLanBaseUrlSync, getTunnelUrlSync, getServerUrlSync } from './lan-client.js';
+import { lanSearch, lanMetadata, getLanBaseUrlSync, getTunnelUrlSync, getServerUrlSync, tokenFor } from './lan-client.js';
 import { randomId } from './id.js';
 import { rewriteHost } from './url-rewrite.js';
 import { cleanYoutubeTitle, cleanUploader } from '@ritmiq/core';
 import {
-  downloadTrackToLocal, removeLocal, getLocalSize, promoteJamCacheToDownload,
+  downloadTrackToLocal, removeLocal, getLocalSize, promoteJamCacheToDownload, confirmDelivery,
 } from './local-downloads.js';
 
 const isElectron = typeof window !== 'undefined' && Boolean(window.ritmiq);
@@ -59,7 +59,16 @@ const electronApi = isElectron
       libraryList:             (uid) => window.ritmiq.library.list(uid),
       libraryAdd:              (p) => window.ritmiq.library.addFromYoutube(p),
       libraryAddFromMeta:      (p) => window.ritmiq.library.addFromMetadata(p),
-      libraryDownload:         (idOrPayload) => window.ritmiq.library.download(idOrPayload),
+      libraryDownload: async (payload) => {
+        const request = typeof payload === 'string' ? { trackId: payload } : payload;
+        const { useSettingsStore } = await import('../stores/settings.js');
+        const result = await window.ritmiq.library.download({
+          ...request, serverMode: useSettingsStore.getState().serverMode,
+          deviceToken: tokenFor('https://ritmiq.org'),
+        });
+        if (result?.receipt) void confirmDelivery(request.trackId, result.receipt);
+        return result?.filePath ?? result;
+      },
       libraryUndownload:       (id) => window.ritmiq.library.undownload(id),
       libraryFileSize:         (id) => window.ritmiq.library.fileSize(id),
       libraryDownloadsStats:   optionalCall(window.ritmiq.library.downloadsStats),

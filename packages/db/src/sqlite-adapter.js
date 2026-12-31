@@ -22,6 +22,7 @@ import { existsSync, statSync, unlinkSync } from 'node:fs';
  */
 export function applySchema(db) {
   db.exec(SCHEMA_SQL);
+  addColumnIfMissing(db, 'tracks', 'metadata_edited', 'INTEGER NOT NULL DEFAULT 0');
   // Migraciones aditivas (idempotentes)
   addColumnIfMissing(db, 'playlists', 'cover_url', 'TEXT');
   addColumnIfMissing(db, 'playlists', 'sort_key', 'INTEGER NOT NULL DEFAULT 0');
@@ -203,10 +204,10 @@ function addColumnIfMissing(db, table, col, type) {
 export function upsertTrack(db, t) {
   const stmt = db.prepare(/* sql */ `
     INSERT INTO tracks (id, user_id, source, yt_id, title, artist, album,
-                        duration_seconds, cover_url, file_path, is_downloaded,
+                        duration_seconds, cover_url, file_path, is_downloaded, metadata_edited,
                         created_at, updated_at)
     VALUES (@id, @userId, @source, @ytId, @title, @artist, @album,
-            @durationSeconds, @coverUrl, @filePath, @isDownloaded,
+            @durationSeconds, @coverUrl, @filePath, @isDownloaded, @metadataEdited,
             @createdAt, @updatedAt)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
@@ -214,12 +215,14 @@ export function upsertTrack(db, t) {
       album = excluded.album,
       duration_seconds = excluded.duration_seconds,
       cover_url = excluded.cover_url,
+      metadata_edited = excluded.metadata_edited,
       file_path = excluded.file_path,
       is_downloaded = excluded.is_downloaded,
       updated_at = excluded.updated_at
   `);
   stmt.run({
     ...t,
+    metadataEdited: Number(!!t.metadataEdited),
     isDownloaded: t.isDownloaded ? 1 : 0,
     updatedAt: new Date().toISOString(),
   });
@@ -249,6 +252,7 @@ function rowToTrack(r) {
     ytId: r.yt_id,
     title: r.title,
     artist: r.artist,
+    metadataEdited: !!r.metadata_edited,
     album: r.album,
     durationSeconds: r.duration_seconds,
     coverUrl: r.cover_url,
