@@ -15,7 +15,9 @@ impl Shell {
             .build();
         name(&avatar, "Cuenta");
         self.link(&avatar, View::Profile);
-        header.append(&avatar);
+        if self.demo {
+            header.append(&avatar);
+        }
         let title = heading(
             if downloads {
                 "Descargas"
@@ -79,6 +81,9 @@ impl Shell {
                 (Tab::Downloaded, "Descargados"),
                 (Tab::Songs, "Canciones"),
             ] {
+                if filter == Tab::Downloaded && !self.demo {
+                    continue;
+                }
                 let button = gtk::Button::builder()
                     .label(caption)
                     .css_classes(["chip"])
@@ -173,15 +178,15 @@ impl Shell {
             }
             Tab::Artists => {
                 for (id, plays) in c.artists(&b) {
-                    let artist = TRACKS[id].artist;
-                    let art = self.cover(TRACKS[id].art.unwrap_or(id), 56);
+                    let artist = &c.media[id].artist;
+                    let art = self.cover(c.media[id].art.unwrap_or(id), 56);
                     art.add_css_class("avatar");
                     self.library_line(
                         &list,
                         artist,
                         &format!("Artista · {plays} reproducciones"),
                         &art,
-                        View::Artist(artist),
+                        View::Artist(artist.clone()),
                     );
                 }
             }
@@ -297,8 +302,9 @@ impl Shell {
             };
             list.append(&label(message, "secondary"));
         }
+        let catalog = self.catalog.borrow();
         for (i, &id) in ids.iter().enumerate() {
-            let t = &TRACKS[id];
+            let t = &catalog.media[id];
             let line = row(8);
             line.add_css_class("song");
             if library {
@@ -336,7 +342,7 @@ impl Shell {
             let meta = column(if library { 5 } else { 2 });
             meta.set_valign(Align::Center);
             meta.append(&text(
-                t.title,
+                &t.title,
                 if library {
                     "entry-title"
                 } else {
@@ -411,7 +417,7 @@ impl Shell {
             }
             if !selecting {
                 if playlist.is_none() && !library {
-                    line.append(&label(&model::time(t.seconds as u64), "entry-subtitle"));
+                    line.append(&label(&model::time(t.seconds), "entry-subtitle"));
                 }
                 line.append(&self.song_menu(id, playlist));
                 if let Some(index) = playlist
@@ -532,6 +538,9 @@ impl Shell {
             ),
             (Icon::X, "Cancelar selección"),
         ] {
+            if !self.demo && icon == Icon::Download {
+                continue;
+            }
             let b = ui::icon_button(icon, title);
             if icon == Icon::Heart && liked {
                 b.set_child(Some(&Icon::Heart.filled(18)));

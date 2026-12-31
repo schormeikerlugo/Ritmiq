@@ -1,12 +1,21 @@
 use gtk::{gio, prelude::*};
-use ritmiq_native::{assets, gallery, shell::Shell, theme};
+use ritmiq_native::{assets, audio, gallery, shell::Shell, theme};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--licenses") {
+    let mode = std::env::args_os().nth(1);
+    if mode.as_ref().is_some_and(|s| s == "--licenses") {
         println!("{}", assets::LICENSES);
         return Ok(());
     }
-    let catalogue = std::env::args().nth(1).as_deref() == Some("--gallery");
+    let catalogue = mode.as_ref().is_some_and(|s| s == "--gallery");
+    let demo = mode.as_ref().is_some_and(|s| s == "--demo");
+    let paths = std::env::args_os()
+        .skip(1)
+        .map(std::path::PathBuf::from)
+        .collect::<Vec<_>>();
+    if !catalogue && !demo {
+        audio::init()?;
+    }
     gtk::init()?;
     let _fonts = assets::Fonts::load()?;
     theme::install()?;
@@ -23,8 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .application(app)
             .title(if catalogue {
                 "Ritmiq Native · Sistema de diseño"
+            } else if demo {
+                "Ritmiq Native · Muestra sin audio"
             } else {
-                "Ritmiq Native · Vista previa sin audio"
+                "Ritmiq Native"
             })
             .default_width(if catalogue { 1100 } else { 1280 })
             .default_height(840)
@@ -32,9 +43,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if catalogue {
             window.set_child(Some(&gallery::build().root));
         } else {
-            let shell = Shell::build();
+            let shell = if demo { Shell::build() } else { Shell::local() };
             window.set_child(Some(&shell.root));
-            window.connect_destroy(move |_| shell.stop_clock());
+            if !demo && let Err(e) = shell.enable_mpris() {
+                eprintln!("MPRIS no disponible: {e}");
+            }
+            if !demo && !paths.is_empty() {
+                shell.open_files(paths.clone());
+            }
+            window.connect_destroy(move |_| shell.shutdown());
         }
         window.connect_realize(|win| {
             if let Some(surface) = win.surface().and_downcast::<gtk::gdk::Toplevel>() {

@@ -39,7 +39,9 @@ impl Shell {
         );
         download.set_sensitive(!tracks.is_empty());
         self.click(&download, move |s| s.change_downloads(&tracks));
-        actions.append(&download);
+        if self.demo {
+            actions.append(&download);
+        }
         let shuffle = ui::icon_button(Icon::Shuffle, "Reproducir aleatorio");
         self.click(&shuffle, |s| {
             let tracks = s.visible_songs();
@@ -125,7 +127,7 @@ impl Shell {
 
     pub(super) fn playlist_results(self: &Rc<Self>, index: usize, results: &gtk::Box) {
         clear(results);
-        let hits = model::matches(&self.browser.borrow().query);
+        let hits = self.catalog.borrow().matches(&self.browser.borrow().query);
         let ids = self
             .catalog
             .borrow()
@@ -177,18 +179,22 @@ impl Shell {
         id: usize,
         playlist: Option<usize>,
     ) -> gtk::MenuButton {
-        let button = menu(&format!("Opciones de {}", TRACKS[id].title));
+        let button = menu(&format!(
+            "Opciones de {}",
+            self.catalog.borrow().media[id].title
+        ));
         let weak = Rc::downgrade(self);
         button.set_create_popup_func(move |menu| {
             let Some(s) = weak.upgrade() else { return };
-            let t = &TRACKS[id];
+            let catalog = s.catalog.borrow();
+            let t = &catalog.media[id];
             let pop = gtk::Popover::new();
             let list = column(0);
-            let intro = text(t.title, "entry-title");
+            let intro = text(&t.title, "entry-title");
             intro.set_max_width_chars(26);
             list.append(&intro);
             list.append(&label(
-                &format!("{} · {}", t.artist, model::time(t.seconds as u64)),
+                &format!("{} · {}", t.artist, model::time(t.seconds)),
                 "entry-subtitle",
             ));
             s.option(
@@ -215,23 +221,27 @@ impl Shell {
             s.option(&list, &pop, "Guardar en playlist", Icon::Plus, move |s| {
                 s.navigate(View::Save(vec![id]))
             });
+            let artist = t.artist.clone();
+            let album = View::Album(t.artist.clone(), t.album.clone());
             s.option(&list, &pop, "Ver artista", Icon::User, move |s| {
-                s.navigate(View::Artist(t.artist))
+                s.navigate(View::Artist(artist.clone()))
             });
             s.option(&list, &pop, "Ver álbum", Icon::Disc3, move |s| {
-                s.navigate(View::Album(t.artist, t.album))
+                s.navigate(album.clone())
             });
-            s.option(
-                &list,
-                &pop,
-                if s.catalog.borrow().downloaded.contains(&id) {
-                    "Quitar descarga de muestra"
-                } else {
-                    "Descargar en la muestra"
-                },
-                Icon::Download,
-                move |s| s.change_downloads(&[id]),
-            );
+            if s.demo {
+                s.option(
+                    &list,
+                    &pop,
+                    if s.catalog.borrow().downloaded.contains(&id) {
+                        "Quitar descarga de muestra"
+                    } else {
+                        "Descargar en la muestra"
+                    },
+                    Icon::Download,
+                    move |s| s.change_downloads(&[id]),
+                );
+            }
             if let Some(index) = playlist {
                 if s.browser.borrow().query.is_empty() {
                     for (step, caption, icon) in [
@@ -304,6 +314,11 @@ impl Shell {
             (
                 "Quitar de la playlist",
                 "La biblioteca y las demás playlists se conservan.",
+            )
+        } else if !self.demo {
+            (
+                "Quitar de la biblioteca",
+                "Solo se quitarán de esta sesión y sus playlists. Los archivos del equipo y la cola se conservan.",
             )
         } else {
             (
@@ -430,7 +445,7 @@ impl Shell {
         page.append(&self.back_button());
         page.append(&heading("Guardar en playlist", 2));
         let title = if ids.len() == 1 {
-            TRACKS[ids[0]].title.to_string()
+            self.catalog.borrow().media[ids[0]].title.clone()
         } else {
             format!("{} canciones", ids.len())
         };
@@ -571,7 +586,10 @@ impl Shell {
         let rows = column(4);
         let mut buttons = Vec::new();
         let cat = self.catalog.borrow();
-        for (i, t) in TRACKS.iter().enumerate() {
+        for (i, t) in cat.media.iter().enumerate() {
+            if !self.demo && !cat.library.contains(&i) {
+                continue;
+            }
             if cat.tracks(id).contains(&i) {
                 continue;
             }
@@ -601,8 +619,10 @@ impl Shell {
         let empty = label("No hay más canciones disponibles.", "secondary");
         empty.set_visible(buttons.is_empty());
         rows.append(&empty);
+        let weak = Rc::downgrade(self);
         query.connect_changed(move |e| {
-            let ids = model::matches(&e.text());
+            let Some(s) = weak.upgrade() else { return };
+            let ids = s.catalog.borrow().matches(&e.text());
             for (id, b) in &buttons {
                 b.set_visible(ids.contains(id));
             }

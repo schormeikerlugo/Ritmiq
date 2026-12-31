@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: apps/desktop-native/src/shell/catalog.rs
 archivos:
   - apps/desktop-native/src/shell/catalog.css
@@ -25,11 +25,11 @@ tags: [desktop, linux, rust, gtk4, biblioteca, playlists]
 ---
 # Ritmiq Native — biblioteca, playlists y artistas
 
-Fase 4 de [[Decisiones-Tecnicas-ADR#ADR-058 — Catálogo y biblioteca de prueba en GTK4 (2026-12-30)|Desktop 2.0]]. Continúa [[Desktop-Native-Ventana]] sobre [[Desktop-Native-Diseno]]. Compilar desde la raíz con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml`. Las muestras visuales se encuentran en `apps/desktop-native/samples/`.
+Fase 4 de [[Decisiones-Tecnicas-ADR#ADR-058 — Catálogo y biblioteca de prueba en GTK4 (2026-12-30)|Desktop 2.0]]. Continúa [[Desktop-Native-Ventana]] sobre [[Desktop-Native-Diseno]]. Abrir el catálogo de muestra con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml -- --demo`. Las muestras visuales se encuentran en `apps/desktop-native/samples/`.
 
 ## Límites de la vista previa
 
-El catálogo contiene 48 pistas ficticias, ocho artistas, un álbum por artista, nueve playlists iniciales y 16 marcas de descarga. Los cambios se descartan al cerrar. Las descargas de prueba modifican un conjunto de identificadores y estiman 4 MB por canción. No se toca el perfil, SQLite, los archivos, las credenciales ni las correcciones globales de Electron. El motor de audio, la importación de Spotify y la sincronización son trabajos posteriores.
+El catálogo contiene 48 pistas ficticias, ocho artistas, un álbum por artista, nueve playlists iniciales y 16 marcas de descarga. Los cambios se descartan al cerrar. Las descargas de prueba modifican un conjunto de identificadores y estiman 4 MB por canción. No se toca el perfil, SQLite, los archivos, las credenciales ni las correcciones globales de Electron. [[Desktop-Native-Audio]] usa el mismo controlador con un catálogo de archivos locales independiente.
 
 ## Contratos
 
@@ -46,5 +46,7 @@ El catálogo contiene 48 pistas ficticias, ocho artistas, un álbum por artista,
 Bajo Broadway y Cairo a escala 1, con movimiento reducido, coincidieron los 46 pares de capturas nativas entre Arch y Fedora. Frente a Electron hubo 45 comparaciones en Arch y 18 en Fedora. Error absoluto medio por canal RGB: 0,566–7,227 sobre 255 en Arch y 1,325–7,169 en Fedora. Las diferencias incluyen la pestaña Canciones, el acceso a crear playlists, los menús de pista y los datos agrupados por artista. La escena adicional de selección estrecha no tiene equivalente en Electron. La validación no cubre arrastre físico con ratón ni rendimiento de una biblioteca de producción.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Fase 5: `Catalog::local()` crea una sesión vacía con Favoritas. `Catalog::import` incorpora metadatos de archivos elegidos, con identidad por ruta canónica durante la sesión. Las vistas de búsqueda, artistas, álbumes, cola y playlists consultan `Catalog.media`.
 
 - 2026-12-30 — 2.0.0-alpha.4: gestión local de muestra, selección múltiple y navegación musical en GTK4.

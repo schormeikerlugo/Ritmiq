@@ -1,0 +1,78 @@
+{
+  "version": "2.0.0-alpha.5",
+  "date": "2026-12-31",
+  "method": "Cage, wlroots headless, Pixman, GTK/Cairo, PipeWire null sink, FLAC 48 kHz mono. CPU: one core. PSS: application process only.",
+  "gstreamer": "1.28.10",
+  "arch": {
+    "before_static_placeholder": {
+      "idle": {
+        "seconds": 20.0,
+        "pss_mib": 64.95,
+        "cpu_percent_one_core": 0.0
+      },
+      "flac": {
+        "seconds": 20.0,
+        "pss_mib": 72.58,
+        "cpu_percent_one_core": 17.75
+      },
+      "flac_eq": {
+        "seconds": 20.0,
+        "pss_mib": 72.63,
+        "cpu_percent_one_core": 16.4
+      }
+    },
+    "final": {
+      "idle": {
+        "seconds": 20.0,
+        "pss_mib": 64.94,
+        "cpu_percent_one_core": 0.0
+      },
+      "flac": {
+        "seconds": 20.0,
+        "pss_mib": 72.59,
+        "cpu_percent_one_core": 1.75
+      },
+      "flac_eq": {
+        "seconds": 20.0,
+        "pss_mib": 72.65,
+        "cpu_percent_one_core": 1.8
+      }
+    }
+  },
+  "fedora": {
+    "before_static_placeholder": {
+      "idle": {
+        "seconds": 20.0,
+        "pss_mib": 33.07,
+        "cpu_percent_one_core": 0.0
+      },
+      "flac": {
+        "seconds": 20.0,
+        "pss_mib": 40.28,
+        "cpu_percent_one_core": 36.1
+      },
+      "flac_eq": {
+        "seconds": 20.0,
+        "pss_mib": 40.36,
+        "cpu_percent_one_core": 36.2
+      }
+    },
+    "final": {
+      "idle": {
+        "seconds": 20.0,
+        "pss_mib": 32.88,
+        "cpu_percent_one_core": 0.0
+      },
+      "flac": {
+        "seconds": 20.0,
+        "pss_mib": 40.42,
+        "cpu_percent_one_core": 2.95
+      },
+      "flac_eq": {
+        "seconds": 20.0,
+        "pss_mib": 40.37,
+        "cpu_percent_one_core": 3.2
+      }
+    }
+  }
+}

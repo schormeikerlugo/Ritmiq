@@ -1,10 +1,22 @@
-//! Session-local catalog. IDs refer to the immutable demo tracks. Playlist IDs
+//! Session-local catalog. IDs refer to stable positions in `media`. Playlist IDs
 //! are never recycled, including after deletion or a trip through history.
 use super::model::{LISTS, PLAYS, TRACKS, fold};
+use crate::audio::FileTrack;
 use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
 
 pub const FAVORITES: usize = 0;
-pub type Album = (&'static str, &'static str);
+pub type Album = (String, String);
+
+pub struct Media {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub art: Option<usize>,
+    pub seconds: u64,
+    pub plays: usize,
+    pub path: Option<PathBuf>,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
@@ -59,6 +71,7 @@ pub struct Playlist {
 }
 
 pub struct Catalog {
+    pub media: Vec<Media>,
     pub lists: BTreeMap<usize, Playlist>,
     order: Vec<usize>,
     pub downloaded: HashSet<usize>,
@@ -84,6 +97,19 @@ impl Default for Catalog {
             })
             .collect();
         Self {
+            media: TRACKS
+                .iter()
+                .enumerate()
+                .map(|(i, t)| Media {
+                    title: t.title.into(),
+                    artist: t.artist.into(),
+                    album: t.album.into(),
+                    seconds: t.seconds as u64,
+                    art: t.art,
+                    plays: PLAYS[i],
+                    path: None,
+                })
+                .collect(),
             lists,
             order: (0..LISTS.len()).collect(),
             next_id: LISTS.len(),
@@ -94,6 +120,59 @@ impl Default for Catalog {
 }
 
 impl Catalog {
+    pub fn local() -> Self {
+        let favorites = Playlist {
+            title: "Favoritas".into(),
+            tracks: vec![],
+            art: None,
+            album: None,
+        };
+        Self {
+            media: vec![],
+            lists: BTreeMap::from([(FAVORITES, favorites)]),
+            order: vec![FAVORITES],
+            next_id: 1,
+            downloaded: HashSet::new(),
+            library: HashSet::new(),
+        }
+    }
+
+    pub fn import(&mut self, track: FileTrack) -> usize {
+        let id = self
+            .media
+            .iter()
+            .position(|t| t.path.as_ref() == Some(&track.path))
+            .unwrap_or_else(|| {
+                self.media.push(Media {
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album,
+                    art: None,
+                    seconds: (track.duration_ms + 500) / 1000,
+                    plays: 0,
+                    path: Some(track.path),
+                });
+                self.media.len() - 1
+            });
+        self.library.insert(id);
+        id
+    }
+
+    pub fn matches(&self, query: &str) -> Vec<usize> {
+        let query = fold(query);
+        self.media
+            .iter()
+            .enumerate()
+            .filter(|(i, t)| {
+                (t.path.is_none() || self.library.contains(i))
+                    && (query.is_empty()
+                        || [&t.title, &t.artist, &t.album]
+                            .iter()
+                            .any(|field| fold(field).contains(&query)))
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
     pub fn tracks(&self, id: usize) -> &[usize] {
         self.lists.get(&id).map_or(&[], |p| p.tracks.as_slice())
     }
@@ -169,7 +248,7 @@ impl Catalog {
         };
         let mut existing: HashSet<_> = list.tracks.iter().copied().collect();
         for &track in ids {
-            if track < TRACKS.len() && existing.insert(track) {
+            if track < self.media.len() && existing.insert(track) {
                 list.tracks.push(track);
                 self.library.insert(track);
             }
@@ -214,18 +293,21 @@ impl Catalog {
             p.tracks.insert(b, from);
         }
     }
-    pub fn saved_album(&self, album: Album) -> Option<usize> {
+    pub fn saved_album(&self, album: &Album) -> Option<usize> {
         self.lists
             .iter()
-            .find_map(|(&id, p)| (p.album == Some(album)).then_some(id))
+            .find_map(|(&id, p)| (p.album.as_ref() == Some(album)).then_some(id))
     }
     pub fn save_album(&mut self, album: Album) -> usize {
-        if let Some(id) = self.saved_album(album) {
+        if let Some(id) = self.saved_album(&album) {
             return id;
         }
-        let tracks = album_tracks(album);
-        let art = tracks.first().and_then(|&id| TRACKS[id].art);
-        let base = format!("{} · {}", album.1, album.0);
+        let tracks = self.album_tracks(&album);
+        let art = tracks.first().and_then(|&id| self.media[id].art);
+        let base: String = format!("{} · {}", album.1, album.0)
+            .chars()
+            .take(64)
+            .collect();
         let mut name = base.clone();
         let mut n = 2;
         while self.lists.values().any(|p| fold(&p.title) == fold(&name)) {
@@ -239,15 +321,15 @@ impl Catalog {
         id
     }
     pub fn songs(&self, browse: &Browser) -> Vec<usize> {
-        let mut ids = super::model::matches(&browse.query);
+        let mut ids = self.matches(&browse.query);
         ids.retain(|id| {
             self.library.contains(id)
                 && (browse.tab != Tab::Downloaded || self.downloaded.contains(id))
         });
         match browse.sort {
             Sort::Recent => {}
-            Sort::Name => ids.sort_by_cached_key(|&id| fold(TRACKS[id].title)),
-            Sort::Plays => ids.sort_by_key(|&id| std::cmp::Reverse(PLAYS[id])),
+            Sort::Name => ids.sort_by_cached_key(|&id| fold(&self.media[id].title)),
+            Sort::Plays => ids.sort_by_key(|&id| std::cmp::Reverse(self.media[id].plays)),
         }
         ids
     }
@@ -255,19 +337,22 @@ impl Catalog {
         let mut seen = HashSet::new();
         let query = fold(&browse.query);
         let mut output = Vec::new();
-        for (i, t) in TRACKS.iter().enumerate() {
-            if self.library.contains(&i) && seen.insert(t.artist) && fold(t.artist).contains(&query)
+        for (i, t) in self.media.iter().enumerate() {
+            if self.library.contains(&i)
+                && seen.insert(&t.artist)
+                && fold(&t.artist).contains(&query)
             {
-                let plays = artist_tracks(t.artist)
+                let plays = self
+                    .artist_tracks(&t.artist)
                     .iter()
-                    .map(|&id| PLAYS[id])
+                    .map(|&id| self.media[id].plays)
                     .sum::<usize>();
                 output.push((i, plays));
             }
         }
         match browse.sort {
             Sort::Recent => {}
-            Sort::Name => output.sort_by_cached_key(|&(i, _)| fold(TRACKS[i].artist)),
+            Sort::Name => output.sort_by_cached_key(|&(i, _)| fold(&self.media[i].artist)),
             Sort::Plays => output.sort_by_key(|&(_, n)| std::cmp::Reverse(n)),
         }
         output
@@ -284,40 +369,67 @@ impl Catalog {
                     self.lists[i]
                         .tracks
                         .iter()
-                        .map(|&t| PLAYS[t])
+                        .map(|&t| self.media[t].plays)
                         .sum::<usize>(),
                 )
             }),
         }
         ids
     }
-}
-
-pub fn artist_tracks(artist: &str) -> Vec<usize> {
-    (0..TRACKS.len())
-        .filter(|&id| TRACKS[id].artist == artist)
-        .collect()
-}
-pub fn albums(artist: &'static str) -> Vec<Album> {
-    let mut seen = HashSet::new();
-    artist_tracks(artist)
-        .into_iter()
-        .filter_map(|id| {
-            let album = TRACKS[id].album;
-            seen.insert(album).then_some((artist, album))
-        })
-        .collect()
-}
-pub fn album_tracks((artist, album): Album) -> Vec<usize> {
-    artist_tracks(artist)
-        .into_iter()
-        .filter(|&id| TRACKS[id].album == album)
-        .collect()
+    pub fn artist_tracks(&self, artist: &str) -> Vec<usize> {
+        (0..self.media.len())
+            .filter(|id| {
+                self.media[*id].artist == artist
+                    && (self.library.contains(id) || self.media[*id].path.is_none())
+            })
+            .collect()
+    }
+    pub fn albums(&self, artist: &str) -> Vec<Album> {
+        let mut seen = HashSet::new();
+        self.artist_tracks(artist)
+            .into_iter()
+            .filter_map(|id| {
+                let album = &self.media[id].album;
+                seen.insert(album)
+                    .then(|| (artist.to_owned(), album.clone()))
+            })
+            .collect()
+    }
+    pub fn album_tracks(&self, (artist, album): &Album) -> Vec<usize> {
+        self.artist_tracks(artist)
+            .into_iter()
+            .filter(|&id| &self.media[id].album == album)
+            .collect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opened_files_are_independent_from_demo_ids() {
+        let mut c = Catalog::local();
+        assert!(c.media.is_empty() && c.library.is_empty());
+        let song = |i: usize| FileTrack {
+            path: PathBuf::from(format!("/fixture/{i}.flac")),
+            title: format!("Audio {i}"),
+            artist: "Ada".into(),
+            album: "Viaje".into(),
+            duration_ms: 4_021,
+        };
+        for i in 0..64 {
+            assert_eq!(c.import(song(i)), i);
+        }
+        c.remove_library(&[63]);
+        assert!(c.matches("Audio 63").is_empty());
+        assert_eq!(c.import(song(63)), 63);
+        assert_eq!(c.media.len(), 64);
+        assert_eq!(c.media[63].seconds, 4);
+        assert_eq!(c.matches("Audio 63"), [63]);
+        let id = c.save_album(("Ada".into(), "Viaje".into()));
+        assert_eq!(c.tracks(id).len(), 64);
+    }
+
     #[test]
     fn stable_ids_and_protected_favorites() {
         let mut c = Catalog::default();
@@ -371,11 +483,14 @@ mod tests {
     #[test]
     fn album_uses_artist_identity_and_never_duplicates() {
         let mut c = Catalog::default();
-        let key = albums("Atlas Sur")[0];
-        let id = c.save_album(key);
-        assert_eq!(c.save_album(key), id);
+        let key = c.albums("Atlas Sur").remove(0);
+        let id = c.save_album(key.clone());
+        assert_eq!(c.save_album(key.clone()), id);
         assert_eq!(c.tracks(id), [0, 8, 16, 24, 32, 40]);
-        assert!(album_tracks(("Nara", "Meridiano")).is_empty());
+        assert!(
+            c.album_tracks(&("Nara".into(), "Meridiano".into()))
+                .is_empty()
+        );
         assert!(c.delete(id));
         assert_ne!(c.save_album(key), id);
     }

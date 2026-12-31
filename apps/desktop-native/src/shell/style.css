@@ -83,6 +83,8 @@
 .shell .player .metadata:disabled { opacity:1; }
 .shell .player .metadata .track-title { font-size:14px; }
 .shell .player .blank { background: var(--color-bg-2); color: var(--color-text-3); border-radius: 8px; }
+.shell .metadata .blank { color:var(--color-text-3); }
+.shell .playing .metadata .blank { background:var(--color-accent-soft); color:var(--color-accent-hover); }
 .shell .player .metadata .secondary, .shell .time, .shell .queue-item .secondary { font-size: 12px; color: var(--color-text-3); }
 .shell .player .time { min-width:36px; }
 .shell .player button.on { color:var(--color-accent); }
@@ -109,3 +111,12 @@
 .shell .artist-cover { border-radius:8px; }
 .shell button.lyric-line { color:var(--color-text-3); padding:6px 4px; font-size:14px; }
 .shell button.active-line { color:var(--color-text-1); font-size:18px; font-weight:700; }
+.shell .local-welcome { padding: 32px 20px; }
+.shell .local-note { background:var(--color-accent-soft); color:var(--color-accent); padding: 20px; border-radius: 50%; }
+.shell .audio-notice { background:var(--color-bg-3); color:var(--color-text-1); padding:12px 20px; border-radius:12px; box-shadow:var(--shadow-md); }
+.shell .eq { background:var(--color-bg-1); padding:12px; border-radius:12px; }
+.shell .eq trough { min-width:6px; }
+.shell .eq value { color:var(--color-text-2); font:12px var(--font-mono); }
+.shell .fade-seconds { background:var(--color-bg-2); color:var(--color-text-1); border:1px solid var(--color-border); border-radius:8px; }
+.shell .fade-seconds button { padding:8px; color:var(--color-text-2); }
+.shell .fade-seconds button:hover { color:var(--color-accent); }

@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: apps/desktop-native/src/shell/mod.rs
 archivos:
   - apps/desktop-native/src/main.rs
@@ -26,11 +26,11 @@ tags: [desktop, linux, rust, gtk4, navegacion, cola]
 ---
 # Ritmiq Native — ventana principal
 
-Fase 3 de [[Decisiones-Tecnicas-ADR#ADR-057 — Ventana y paneles adaptables en GTK4 (2026-12-30)|Desktop 2.0]]. Proyecto en `apps/desktop-native/`. En producción sigue [[Desktop-Linux]]. La vista previa se abre con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml`. El argumento `--gallery` conserva la [[Desktop-Native-Diseno|galería de componentes]]. El ejecutable identifica el modo normal con `org.ritmiq.Native`.
+Fase 3 de [[Decisiones-Tecnicas-ADR#ADR-057 — Ventana y paneles adaptables en GTK4 (2026-12-30)|Desktop 2.0]]. Proyecto en `apps/desktop-native/`. En producción sigue [[Desktop-Linux]]. La vista de muestra se abre con `cargo run --release --locked --manifest-path apps/desktop-native/Cargo.toml -- --demo`. El arranque normal abre [[Desktop-Native-Audio]]. El argumento `--gallery` conserva la [[Desktop-Native-Diseno|galería de componentes]]. El ejecutable identifica el modo normal con `org.ritmiq.Native`.
 
-## Alcance
+## Alcance del modo de muestra
 
-La sesión, el catálogo y las portadas son ficticios. El perfil Alex Ríos procede de [[Desktop-Referencia-Visual]]. La vista previa no usa la base de descargas ni el perfil de Electron y no requiere credenciales. Las ediciones, el volumen y el tema viven en memoria hasta cerrar. El reloj de reproducción cambia la interfaz sin emitir audio. Los destinos de Amigos, Jam y compartir son demostraciones sin conexión. La integración con biblioteca real, audio, descargas y servicios corresponde a fases posteriores.
+La sesión, el catálogo y las portadas son ficticios. El perfil Alex Ríos procede de [[Desktop-Referencia-Visual]]. La vista previa no usa la base de descargas ni el perfil de Electron y no requiere credenciales. Las ediciones, el volumen y el tema viven en memoria hasta cerrar. El reloj de reproducción cambia la interfaz sin emitir audio. Los destinos de Amigos, Jam y compartir son demostraciones sin conexión. La fase 5 reproduce archivos elegidos en una sesión local independiente.
 
 ## Implementación
 
@@ -55,6 +55,8 @@ La prueba adicional de tamaños intermedios comprueba la reserva de espacio del 
 En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio disponibles de Electron. Entre los dos sistemas GTK coincidieron todas las cajas de los 40 pares de capturas nativas. De los 40 pares, 38 fueron idénticos píxel por píxel. En los dos restantes (letras a 1920×1080 y 2560×1440) variaron 350 píxeles por imagen en el texto japonés de la línea 35. Para estas capturas se desactiva el parpadeo del cursor en el proceso de prueba. `scripts/headless.py` reserva hasta 180 segundos para las 40 escenas y 12 comprobaciones intermedias por la limitación de frecuencia de Broadway.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Fase 5: `Shell::local()` usa la posición de GStreamer, controla PipeWire y publica MPRIS. `Shell::build()` mantiene las pruebas visuales simuladas. El argumento `--demo` separa los dos modos.
 
 - 2026-12-30 — Fase 4: [[Desktop-Native-Biblioteca]] añade el catálogo en memoria, rutas de álbum, creación y edición de listas, selección y filtros. `navigate` y `back` conservan la vista y el estado de navegación de la biblioteca. `View::Save` admite varias pistas. El transporte usa las canciones visibles y el menú permite insertar la siguiente canción. `export-demo.cjs` incluye recuentos de reproducción.
 

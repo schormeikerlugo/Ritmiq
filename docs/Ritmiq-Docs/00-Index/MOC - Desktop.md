@@ -3,13 +3,14 @@ tipo: moc
 capa: desktop-main
 plataforma: desktop
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 tags: [moc, desktop]
 ---
 
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
+- [[Desktop-Native-Audio]] — fase 5: reproducción de archivos locales con GStreamer, PipeWire, ecualizador y MPRIS.
 - [[Desktop-Native-Biblioteca]] — fase 4: canciones, selección, playlists, artistas y álbumes en el perfil de muestra.
 - [[Desktop-Native-Ventana]] — `apps/desktop-native/` (Rust + GTK4, fase 3: navegación y transporte simulado).
 - [[Desktop-Native-Diseno]] — sistema de diseño y galería `--gallery` de la fase 2.

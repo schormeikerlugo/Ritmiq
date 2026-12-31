@@ -1,0 +1,565 @@
+use super::*;
+use crate::audio::{self, Engine, Event, FileTrack, Settings};
+use gtk::gio;
+use std::{path::PathBuf, time::Duration};
+
+pub(super) struct Sound {
+    engine: RefCell<Option<Engine>>,
+    epoch: Cell<u64>,
+    request: Cell<u64>,
+    settings: Cell<Settings>,
+    dirty: Cell<bool>,
+    counted: Cell<bool>,
+    fade_ms: Cell<u64>,
+    fade_timer: RefCell<Option<glib::SourceId>>,
+    notice: gtk::Label,
+    notice_id: Cell<u64>,
+}
+
+impl Sound {
+    fn preferences() -> PathBuf {
+        glib::user_config_dir().join("ritmiq-native/audio.ini")
+    }
+    pub(super) fn loaded(&self) -> bool {
+        self.engine.borrow().is_some()
+    }
+    pub fn new(root: &gtk::Overlay) -> Self {
+        let notice = gtk::Label::builder()
+            .halign(Align::Center)
+            .valign(Align::End)
+            .margin_bottom(108)
+            .max_width_chars(52)
+            .wrap(true)
+            .visible(false)
+            .css_classes(["audio-notice"])
+            .accessible_role(gtk::AccessibleRole::Status)
+            .build();
+        root.add_overlay(&notice);
+        Self {
+            engine: RefCell::default(),
+            epoch: Cell::default(),
+            request: Cell::default(),
+            settings: Cell::default(),
+            dirty: Cell::default(),
+            counted: Cell::default(),
+            fade_ms: Cell::default(),
+            fade_timer: RefCell::default(),
+            notice,
+            notice_id: Cell::default(),
+        }
+    }
+
+    fn unload(&self) {
+        self.stop_fade();
+        self.epoch.set(self.epoch.get().wrapping_add(1));
+        self.engine.take();
+    }
+    fn stop_fade(&self) {
+        if let Some(id) = self.fade_timer.take() {
+            id.remove();
+        }
+    }
+}
+
+impl Shell {
+    fn notify(self: &Rc<Self>, message: &str) {
+        let id = self.sound.notice_id.get().wrapping_add(1);
+        self.sound.notice_id.set(id);
+        self.sound.notice.set_label(message);
+        self.sound.notice.set_visible(true);
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(Duration::from_secs(6), move || {
+            if let Some(s) = weak.upgrade()
+                && s.sound.notice_id.get() == id
+            {
+                s.sound.notice.set_visible(false);
+            }
+        });
+    }
+    pub fn shutdown(&self) {
+        self.stop_clock();
+        self.sound
+            .request
+            .set(self.sound.request.get().wrapping_add(1));
+        self.sound.unload();
+        if self.sound.dirty.replace(false)
+            && let Err(e) = self.sound.settings.get().save(&Sound::preferences())
+        {
+            eprintln!("No se pudieron guardar los ajustes de audio: {e}");
+        }
+    }
+
+    pub(super) fn file_controls(self: &Rc<Self>) {
+        self.sound
+            .settings
+            .set(Settings::load(&Sound::preferences()));
+        let open = ui::icon_button(Icon::FolderPlus, "Abrir archivos de audio · Ctrl+O");
+        self.click(&open, |s| s.choose_files());
+        self.bar.append(&open);
+        let drop = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        let weak = Rc::downgrade(self);
+        drop.connect_drop(move |_, v, _, _| {
+            if let (Ok(files), Some(s)) = (v.get::<gdk::FileList>(), weak.upgrade()) {
+                s.open_files(
+                    files
+                        .files()
+                        .into_iter()
+                        .filter_map(|file| file.path())
+                        .collect(),
+                );
+                return true;
+            }
+            false
+        });
+        self.root.add_controller(drop);
+    }
+
+    pub(super) fn choose_files(self: &Rc<Self>) {
+        let Some(window) = self.root.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some("Archivos de audio"));
+        for extension in audio::EXTENSIONS {
+            filter.add_suffix(extension);
+        }
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let picker = gtk::FileDialog::builder()
+            .title("Abrir audio local")
+            .filters(&filters)
+            .build();
+        let weak = Rc::downgrade(self);
+        picker.open_multiple(Some(&window), gio::Cancellable::NONE, move |result| {
+            let Some(s) = weak.upgrade() else { return };
+            match result {
+                Ok(files) => s.open_files(
+                    files
+                        .iter::<gio::File>()
+                        .filter_map(|file| file.ok()?.path())
+                        .collect(),
+                ),
+                Err(e)
+                    if e.matches(gtk::DialogError::Dismissed)
+                        || e.matches(gtk::DialogError::Cancelled) => {}
+                Err(_) => s.notify("No se pudo abrir el selector de archivos."),
+            }
+        });
+    }
+
+    /// Read metadata outside GTK. Never follow URLs or copy user media.
+    pub fn open_files(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        if self.demo {
+            return;
+        }
+        let request = self.sound.request.get().wrapping_add(1);
+        self.sound.request.set(request);
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let total = paths.len();
+            let imported = gio::spawn_blocking(move || {
+                paths
+                    .iter()
+                    .filter_map(|p| FileTrack::read(p).ok())
+                    .collect::<Vec<_>>()
+            })
+            .await;
+            let Some(s) = weak.upgrade() else { return };
+            if request != s.sound.request.get() {
+                return;
+            }
+            let Ok(imported) = imported else {
+                s.notify("No se pudieron leer los archivos.");
+                return;
+            };
+            if imported.is_empty() {
+                s.notify("Selecciona archivos locales de audio compatibles.");
+                return;
+            }
+            if imported.len() != total {
+                s.notify("Algunos archivos no se pudieron abrir.");
+            }
+            let mut ids = Vec::new();
+            {
+                let mut catalog = s.catalog.borrow_mut();
+                for track in imported {
+                    let id = catalog.import(track);
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            if *s.view.borrow() != View::Home {
+                s.navigate(View::Home);
+            } else {
+                s.page(true);
+            }
+            s.play(ids, 0);
+        });
+    }
+
+    pub(super) fn local_home(self: &Rc<Self>, content: &gtk::Box) {
+        let tracks = self.catalog.borrow().songs(&Browser::default());
+        if tracks.is_empty() {
+            let empty = column(18);
+            empty.add_css_class("local-welcome");
+            empty.set_valign(Align::Center);
+            empty.set_vexpand(true);
+            let icon = Icon::Music2.image(42);
+            icon.add_css_class("local-note");
+            icon.set_halign(Align::Center);
+            empty.append(&icon);
+            let title = heading("Tu música", 1);
+            title.set_halign(Align::Center);
+            empty.append(&title);
+            let subtitle = label(
+                "Arrastra tus archivos de audio aquí o ábrelos desde el equipo.",
+                "secondary",
+            );
+            subtitle.set_wrap(true);
+            subtitle.set_justify(gtk::Justification::Center);
+            subtitle.set_halign(Align::Center);
+            empty.append(&subtitle);
+            let open = ui::button(
+                "Abrir archivos",
+                Some(Icon::FolderPlus),
+                ui::Variant::Primary,
+                ui::Size::Large,
+            );
+            open.add_css_class("pill");
+            open.set_halign(Align::Center);
+            self.click(&open, |s| s.choose_files());
+            empty.append(&open);
+            let formats = label("Ctrl+O   ·   MP3, M4A, FLAC, WAV, Ogg y Opus", "mono");
+            formats.set_halign(Align::Center);
+            formats.set_wrap(true);
+            empty.append(&formats);
+            content.append(&empty);
+        } else {
+            content.append(&heading("Tu música", 1));
+            let tools = row(12);
+            let open = ui::button(
+                "Abrir archivos",
+                Some(Icon::FolderPlus),
+                ui::Variant::Subtle,
+                ui::Size::Medium,
+            );
+            self.click(&open, |s| s.choose_files());
+            tools.append(&open);
+            tools.append(&text(
+                &format!("{} archivos en esta sesión", tracks.len()),
+                "secondary",
+            ));
+            content.append(&tools);
+            self.songs(content, tracks);
+        }
+    }
+
+    fn failed(self: &Rc<Self>, message: &str) {
+        self.sound.unload();
+        self.player.borrow_mut().playing = false;
+        self.stop_clock();
+        self.update_transport();
+        self.notify(&format!("No se pudo reproducir el archivo. {message}"));
+    }
+
+    pub(super) fn load_audio(self: &Rc<Self>) {
+        self.sound.unload();
+        let (id, _, playing) = self.position();
+        let Some(id) = id.filter(|_| playing) else {
+            return;
+        };
+        let path = {
+            let catalog = self.catalog.borrow();
+            let t = &catalog.media[id];
+            self.player.borrow_mut().duration_ms = Some(t.seconds * 1000);
+            t.path.clone()
+        };
+        let Some(path) = path else {
+            self.failed("Falta la ruta local.");
+            return;
+        };
+        let epoch = self.sound.epoch.get();
+        let weak = Rc::downgrade(self);
+        let engine = Engine::open(&path, move |event| {
+            // Drop/swap the old pipeline only after its bus callback returns.
+            let weak = weak.clone();
+            glib::idle_add_local_once(move || {
+                let Some(s) = weak.upgrade() else { return };
+                if epoch != s.sound.epoch.get() {
+                    return;
+                }
+                match event {
+                    Event::End => {
+                        if s.player.borrow().playing {
+                            s.change_player(|p| p.next(glib::random_int(), true))
+                        }
+                    }
+                    Event::Failed(message) => s.failed(&message),
+                    Event::Ready => s.poll_audio(),
+                }
+            });
+        });
+        let engine = match engine {
+            Ok(e) => e,
+            Err(e) => {
+                self.failed(&e);
+                return;
+            }
+        };
+        let settings = self.sound.settings.get();
+        self.sound.counted.set(false);
+        self.sound.fade_ms.set(settings.fade_seconds as u64 * 1000);
+        engine.apply_eq(settings);
+        engine.volume(if settings.fade_seconds > 0 {
+            0.
+        } else {
+            self.volume.get() as f64 / 100.
+        });
+        if let Err(e) = engine.set_playing(true) {
+            self.failed(&e);
+            return;
+        }
+        self.sound.engine.replace(Some(engine));
+        self.sync_fade();
+    }
+
+    pub(super) fn resume_audio(self: &Rc<Self>) {
+        let playing = self.player.borrow().playing;
+        if self.sound.engine.borrow().is_none() {
+            if playing {
+                self.load_audio();
+            }
+            return;
+        }
+        let result = self
+            .sound
+            .engine
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .set_playing(playing);
+        if let Err(e) = result {
+            self.failed(&e);
+        } else if !playing {
+            self.sound.stop_fade();
+            self.poll_audio();
+        } else {
+            self.sync_fade();
+        }
+    }
+
+    pub(super) fn poll_audio(&self) {
+        let engine = self.sound.engine.borrow();
+        let Some(engine) = engine.as_ref() else {
+            return;
+        };
+        let duration = engine.duration();
+        let position = engine.position();
+        let mut changed = false;
+        {
+            let mut p = self.player.borrow_mut();
+            if let Some(ms) = duration
+                && p.duration_ms != Some(ms)
+            {
+                p.duration_ms = Some(ms);
+                changed = true;
+                if let Some(id) = p.current() {
+                    self.catalog.borrow_mut().media[id].seconds = (ms + 500) / 1000;
+                }
+                if let Some(bar) = self.transport.borrow().as_ref() {
+                    bar.seek.set_sensitive(true);
+                }
+            }
+            if let Some(ms) = position {
+                p.queue.position_ms = ms;
+                if ms > 0
+                    && !self.sound.counted.replace(true)
+                    && let Some(id) = p.current()
+                {
+                    self.catalog.borrow_mut().media[id].plays += 1;
+                }
+            }
+        }
+        if changed {
+            self.changed(&["Metadata", "CanSeek"]);
+        }
+        self.update_time();
+    }
+
+    pub(super) fn seek_audio(&self, target: u64) -> bool {
+        let engine = self.sound.engine.borrow();
+        let Some(engine) = engine.as_ref() else {
+            return false;
+        };
+        engine.seek(target).is_ok()
+    }
+
+    // Independent of the widget frame clock (including when minimized).
+    fn sync_fade(self: &Rc<Self>) {
+        if self.sound.fade_ms.get() == 0 || self.sound.fade_timer.borrow().is_some() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let timer = glib::timeout_add_local(Duration::from_millis(33), move || {
+            let Some(s) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            s.apply_gain();
+            if s.sound.fade_ms.get() == 0 {
+                s.sound.fade_timer.take();
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
+        });
+        self.sound.fade_timer.replace(Some(timer));
+    }
+
+    pub(super) fn apply_gain(&self) {
+        if let Some(engine) = self.sound.engine.borrow().as_ref() {
+            let ms = self.sound.fade_ms.get();
+            let elapsed = engine
+                .position()
+                .unwrap_or(self.player.borrow().queue.position_ms);
+            let ramp = if elapsed >= ms {
+                self.sound.fade_ms.set(0);
+                1.
+            } else {
+                elapsed as f64 / ms as f64
+            };
+            engine.volume(ramp * self.volume.get() as f64 / 100.);
+        }
+    }
+
+    fn configure(&self, settings: Settings) {
+        self.sound.dirty.set(true);
+        self.sound.settings.set(settings);
+        if let Some(engine) = self.sound.engine.borrow().as_ref() {
+            engine.apply_eq(settings);
+        }
+    }
+
+    pub fn audio_settings(self: &Rc<Self>, content: &gtk::Box) {
+        content.append(&heading("Reproducción", 2));
+        content.append(&label("Audio local · GStreamer y PipeWire", "secondary"));
+        let cfg = self.sound.settings.get();
+        let line = row(12);
+        line.append(&text("Entrada gradual al cambiar de pista", "secondary"));
+        let seconds = gtk::SpinButton::with_range(0., 8., 1.);
+        seconds.add_css_class("fade-seconds");
+        seconds.set_value(cfg.fade_seconds as f64);
+        seconds.update_property(&[Property::Label("Entrada gradual en segundos")]);
+        let weak = Rc::downgrade(self);
+        seconds.connect_value_changed(move |v| {
+            if let Some(s) = weak.upgrade() {
+                let mut cfg = s.sound.settings.get();
+                cfg.fade_seconds = v.value_as_int() as u32;
+                s.configure(cfg);
+            }
+        });
+        line.append(&seconds);
+        line.append(&label("s", "secondary"));
+        content.append(&line);
+        let enabled = ui::switch("Ecualizador");
+        enabled.set_active(cfg.enabled);
+        let head = row(12);
+        head.append(&text("Ecualizador", "section-title"));
+        head.append(&enabled);
+        content.append(&head);
+        if gst::ElementFactory::find("equalizer-nbands").is_none() {
+            enabled.set_sensitive(false);
+            content.append(&label(
+                "Instala gst-plugins-good para activar el ecualizador.",
+                "secondary",
+            ));
+            return;
+        }
+        let mut names: Vec<_> = audio::PRESETS.iter().map(|p| p.0).collect();
+        names.push("Personalizado");
+        let preset = gtk::DropDown::from_strings(&names);
+        preset.update_property(&[Property::Label("Preajuste del ecualizador")]);
+        preset.set_selected(
+            audio::PRESETS
+                .iter()
+                .position(|(_, g)| g.map(f64::from) == cfg.gains)
+                .unwrap_or(7) as u32,
+        );
+        content.append(&preset);
+        let eq = row(4);
+        eq.set_homogeneous(true);
+        eq.add_css_class("eq");
+        eq.set_sensitive(cfg.enabled);
+        preset.set_sensitive(cfg.enabled);
+        let weak = Rc::downgrade(self);
+        enabled.connect_active_notify(glib::clone!(
+            #[weak]
+            eq,
+            #[weak]
+            preset,
+            move |v| {
+                let Some(s) = weak.upgrade() else {
+                    return;
+                };
+                let mut cfg = s.sound.settings.get();
+                cfg.enabled = v.is_active();
+                eq.set_sensitive(cfg.enabled);
+                preset.set_sensitive(cfg.enabled);
+                s.configure(cfg);
+            }
+        ));
+        let mut sliders = Vec::new();
+        let changing = Rc::new(Cell::new(false));
+        for (i, freq) in audio::BANDS.iter().enumerate() {
+            let band = column(6);
+            let scale = gtk::Scale::with_range(gtk::Orientation::Vertical, -12., 12., 0.5);
+            scale.set_inverted(true);
+            scale.set_height_request(146);
+            scale.set_halign(Align::Center);
+            scale.set_value(cfg.gains[i]);
+            scale.set_draw_value(true);
+            scale.set_digits(1);
+            scale.update_property(&[Property::Label(&format!("{freq} Hz, ganancia en dB"))]);
+            let weak = Rc::downgrade(self);
+            scale.connect_value_changed(glib::clone!(
+                #[weak]
+                preset,
+                #[strong]
+                changing,
+                move |v| {
+                    if changing.get() {
+                        return;
+                    }
+                    if let Some(s) = weak.upgrade() {
+                        let mut cfg = s.sound.settings.get();
+                        cfg.gains[i] = v.value();
+                        s.configure(cfg);
+                        preset.set_selected(7);
+                    }
+                }
+            ));
+            band.append(&scale);
+            sliders.push(scale);
+            let caption = label(&format!("{freq} Hz"), "mono");
+            caption.set_xalign(0.5);
+            band.append(&caption);
+            eq.append(&band);
+        }
+        let weak = Rc::downgrade(self);
+        preset.connect_selected_notify(move |v| {
+            if let Some(s) = weak.upgrade()
+                && v.selected() < 7
+            {
+                let mut cfg = s.sound.settings.get();
+                cfg.preset(v.selected() as usize);
+                changing.set(true);
+                for (slider, gain) in sliders.iter().zip(cfg.gains) {
+                    slider.set_value(gain);
+                }
+                changing.set(false);
+                s.configure(cfg);
+            }
+        });
+        content.append(&eq);
+    }
+}

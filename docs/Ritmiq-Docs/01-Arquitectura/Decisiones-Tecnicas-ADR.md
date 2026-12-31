@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -468,5 +468,11 @@ Con ambos paneles solicitados la disposición de Electron deja solo 106 px de ce
 El catálogo de pistas de la fase 4 permanece inmutable; la pertenencia a la biblioteca, las playlists y las marcas de descarga cambian por separado en memoria. Cada lista tiene un identificador estable y un orden independiente de su nombre. Favoritas conserva la primera posición. Un cambio en una lista no invalida la cola en curso. La selección por lotes se aplica en el orden de los resultados visibles y descarta las pistas ocultas por un filtro.
 
 La navegación musical agrupa los álbumes por artista y título porque las respuestas simuladas de Electron mezclan artistas en una misma ficha. La asociación con una playlist guardada utiliza esa clave incluso después de renombrarla. Para integrar datos sincronizados habrá que sustituir las claves de prueba por los identificadores del catálogo real. Véase [[Desktop-Native-Biblioteca]].
+
+## ADR-059 — Audio local nativo con GStreamer y PipeWire (2026-12-31)
+
+El modo predeterminado del cliente de prueba abre archivos locales elegidos por el usuario. El modo `--demo` conserva el catálogo ficticio y el reloj de las comparaciones. Se usa una instancia de playbin3 por pista, con salida pipewiresink, control de volumen por software y equalizer-nbands cuando está disponible. La transición de cola depende del mensaje EOS del motor. Cada carga invalida las notificaciones de la anterior para impedir saltos tardíos. El fundido de entrada sigue la semántica de [[use-crossfade]] y funciona sin depender del refresco de ventana.
+
+La lectura de etiquetas se realiza fuera de GTK. La biblioteca y las rutas son temporales. Las preferencias de audio se guardan en la configuración propia de Ritmiq Native. MPRIS permite controlar la cola desde el bus de sesión sin exponer rutas ni aceptar URL. Se valida en una instancia privada de PipeWire con salida nula. Véase [[Desktop-Native-Audio]].
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

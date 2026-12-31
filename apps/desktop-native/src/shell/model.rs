@@ -26,8 +26,8 @@ pub enum View {
     Settings,
     Playlist(usize),
     Search(String),
-    Artist(&'static str),
-    Album(&'static str, &'static str),
+    Artist(String),
+    Album(String, String),
     Stats,
     Profile,
     Save(Vec<usize>),
@@ -115,6 +115,8 @@ pub struct Player {
     pub tracks: Vec<usize>,
     pub queue: Queue,
     pub playing: bool,
+    pub duration_ms: Option<u64>,
+    pub revision: u64,
 }
 
 impl Player {
@@ -125,10 +127,18 @@ impl Player {
         self.queue.position_ms / 1000
     }
     pub fn duration(&self) -> u64 {
-        self.current().map_or(0, |id| TRACKS[id].seconds as u64)
+        self.duration_ms
+            .map(|ms| ms.div_ceil(1000))
+            .unwrap_or_else(|| {
+                self.current()
+                    .and_then(|id| TRACKS.get(id))
+                    .map_or(0, |t| t.seconds as u64)
+            })
     }
     pub fn select(&mut self, index: usize) {
         if index < self.tracks.len() {
+            self.revision = self.revision.wrapping_add(1);
+            self.duration_ms = None;
             self.queue.index = index as u32;
             self.queue.position_ms = 0;
             self.playing = true;
@@ -163,8 +173,9 @@ impl Player {
         }
         let next = rq_next(state, random);
         if next == self.queue.count {
+            self.revision = self.revision.wrapping_add(1);
             self.playing = false;
-            self.seek(self.duration());
+            self.queue.position_ms = self.duration_ms.unwrap_or_else(|| self.duration() * 1000);
         } else {
             self.select(next as usize);
         }

@@ -1,5 +1,5 @@
 use super::*;
-use catalog::{Album, album_tracks, albums, artist_tracks};
+use catalog::Album;
 use ui::{Size, Variant};
 
 impl Shell {
@@ -11,16 +11,18 @@ impl Shell {
         let links = row(8);
         let mut artist = false;
         let mut album = false;
-        for t in TRACKS {
-            if !artist && model::fold(t.artist).contains(&query) {
-                let button = ui::button(t.artist, Some(Icon::User), Variant::Subtle, Size::Small);
-                self.link(&button, View::Artist(t.artist));
+        let catalog = self.catalog.borrow();
+        for id in catalog.matches(&query) {
+            let t = &catalog.media[id];
+            if !artist && model::fold(&t.artist).contains(&query) {
+                let button = ui::button(&t.artist, Some(Icon::User), Variant::Subtle, Size::Small);
+                self.link(&button, View::Artist(t.artist.clone()));
                 links.append(&button);
                 artist = true;
             }
-            if !album && model::fold(t.album).contains(&query) {
-                let button = ui::button(t.album, Some(Icon::Disc3), Variant::Subtle, Size::Small);
-                self.link(&button, View::Album(t.artist, t.album));
+            if !album && model::fold(&t.album).contains(&query) {
+                let button = ui::button(&t.album, Some(Icon::Disc3), Variant::Subtle, Size::Small);
+                self.link(&button, View::Album(t.artist.clone(), t.album.clone()));
                 links.append(&button);
                 album = true;
             }
@@ -33,8 +35,8 @@ impl Shell {
     fn music_actions(
         self: &Rc<Self>,
         tracks: Vec<usize>,
-        artist: &'static str,
-        album: Option<&'static str>,
+        artist: &str,
+        album: Option<&str>,
     ) -> gtk::Box {
         let actions = row(8);
         actions.add_css_class("release-actions");
@@ -47,10 +49,13 @@ impl Shell {
         start.set_sensitive(!tracks.is_empty());
         self.click(&start, move |s| s.play(tracks.clone(), 0));
         actions.append(&start);
-        let keys = album.map_or_else(|| albums(artist), |title| vec![(artist, title)]);
+        let keys = album.map_or_else(
+            || self.catalog.borrow().albums(artist),
+            |title| vec![(artist.into(), title.into())],
+        );
         let all_saved = keys
             .iter()
-            .all(|&key| self.catalog.borrow().saved_album(key).is_some());
+            .all(|key| self.catalog.borrow().saved_album(key).is_some());
         let caption = match (all_saved, album) {
             (true, Some(_)) => "Abrir playlist",
             (true, None) => "Ver playlists",
@@ -66,8 +71,8 @@ impl Shell {
         save.set_sensitive(!keys.is_empty());
         self.click(&save, move |s| {
             let mut first = None;
-            for &key in &keys {
-                let id = s.catalog.borrow_mut().save_album(key);
+            for key in &keys {
+                let id = s.catalog.borrow_mut().save_album(key.clone());
                 first.get_or_insert(id);
             }
             if keys.len() == 1 {
@@ -82,14 +87,15 @@ impl Shell {
         actions
     }
 
-    pub(super) fn artist(self: &Rc<Self>, page: &gtk::Box, artist: &'static str) {
-        let mut tracks = artist_tracks(artist);
+    pub(super) fn artist(self: &Rc<Self>, page: &gtk::Box, artist: &str) {
+        let catalog = self.catalog.borrow();
+        let mut tracks = catalog.artist_tracks(artist);
         let Some(&seed) = tracks.first() else {
             page.append(&self.back_button());
             page.append(&label("Artista sin canciones.", "secondary"));
             return;
         };
-        tracks.sort_by_key(|&id| std::cmp::Reverse(model::PLAYS[id]));
+        tracks.sort_by_key(|&id| std::cmp::Reverse(catalog.media[id].plays));
         let hero = gtk::Overlay::builder()
             .height_request(260)
             .overflow(gtk::Overflow::Hidden)
@@ -112,11 +118,16 @@ impl Shell {
         for genre in ["indie", "electrónica", "pop"] {
             tags.append(&label(genre, "genre"));
         }
-        info.append(&tags);
+        if self.demo {
+            info.append(&tags);
+        }
         info.append(&label(
             &format!(
                 "{} reproducciones en tu biblioteca",
-                tracks.iter().map(|&id| model::PLAYS[id]).sum::<usize>()
+                tracks
+                    .iter()
+                    .map(|&id| catalog.media[id].plays)
+                    .sum::<usize>()
             ),
             "listener-count",
         ));
@@ -129,6 +140,9 @@ impl Shell {
         self.songs(&top, tracks.into_iter().take(6).collect());
         page.append(&top);
         self.discography(page, artist, None);
+        if !self.demo {
+            return;
+        }
         let similar = column(12);
         similar.append(&heading("Artistas similares", 2));
         let cards = row(12);
@@ -151,17 +165,19 @@ impl Shell {
                 .width_request(130)
                 .hexpand(false)
                 .build();
-            self.link(&button, View::Artist(t.artist));
+            self.link(&button, View::Artist(t.artist.into()));
             cards.append(&button);
         }
         similar.append(&cards);
         page.append(&similar);
     }
 
-    fn discography(self: &Rc<Self>, page: &gtk::Box, artist: &'static str, exclude: Option<Album>) {
-        let keys = albums(artist)
+    fn discography(self: &Rc<Self>, page: &gtk::Box, artist: &str, exclude: Option<Album>) {
+        let catalog = self.catalog.borrow();
+        let keys = catalog
+            .albums(artist)
             .into_iter()
-            .filter(|&key| Some(key) != exclude)
+            .filter(|key| Some(key) != exclude.as_ref())
             .collect::<Vec<_>>();
         if keys.is_empty() {
             return;
@@ -182,11 +198,11 @@ impl Shell {
             .selection_mode(gtk::SelectionMode::None)
             .build();
         for key in keys {
-            let tracks = album_tracks(key);
+            let tracks = catalog.album_tracks(&key);
             let card = column(6);
-            let image = self.cover(TRACKS[tracks[0]].art.unwrap_or(0), 156);
+            let image = self.cover(catalog.media[tracks[0]].art.unwrap_or(0), 156);
             card.append(&image);
-            card.append(&text(key.1, "entry-title"));
+            card.append(&text(&key.1, "entry-title"));
             card.append(&text(
                 &format!("{} canciones", tracks.len()),
                 "entry-subtitle",
@@ -204,7 +220,8 @@ impl Shell {
     }
 
     pub(super) fn album(self: &Rc<Self>, page: &gtk::Box, key: Album) {
-        let tracks = album_tracks(key);
+        let catalog = self.catalog.borrow();
+        let tracks = catalog.album_tracks(&key);
         page.set_spacing(32);
         page.add_css_class("album");
         page.append(&self.back_button());
@@ -215,7 +232,7 @@ impl Shell {
         let narrow = self.layout.get().center < 648;
         let hero = row(16);
         let cover = self.cover(
-            TRACKS[first].art.unwrap_or(0),
+            catalog.media[first].art.unwrap_or(0),
             if narrow { 130 } else { 220 },
         );
         cover.add_css_class("album-cover");
@@ -223,17 +240,19 @@ impl Shell {
         let info = column(8);
         info.set_valign(Align::End);
         info.append(&label("ÁLBUM", "eyebrow"));
-        info.append(&text(key.1, "album-name"));
+        info.append(&text(&key.1, "album-name"));
         let line = row(8);
-        let artist = gtk::Button::builder()
-            .label(key.0)
-            .css_classes(["artist-link"])
-            .build();
-        self.link(&artist, View::Artist(key.0));
+        let artist = gtk::Button::builder().css_classes(["artist-link"]).build();
+        if self.demo {
+            artist.set_label(&key.0);
+        } else {
+            artist.set_child(Some(&text(&key.0, "track-title")));
+        }
+        self.link(&artist, View::Artist(key.0.clone()));
         line.append(&artist);
         line.append(&text(&format!("· {} canciones", tracks.len()), "secondary"));
         info.append(&line);
-        let actions = self.music_actions(tracks.clone(), key.0, Some(key.1));
+        let actions = self.music_actions(tracks.clone(), &key.0, Some(&key.1));
         if !narrow {
             info.append(&actions);
         }
@@ -243,6 +262,6 @@ impl Shell {
             page.append(&actions);
         }
         self.songs(page, tracks);
-        self.discography(page, key.0, Some(key));
+        self.discography(page, &key.0, Some(key.clone()));
     }
 }

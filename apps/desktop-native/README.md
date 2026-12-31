@@ -1,6 +1,10 @@
-# Ritmiq Native · Fase 4
+# Ritmiq Native · Fase 5
 
-Ventana de escritorio para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. La vista previa arranca con el perfil ficticio de la auditoría: Alex Ríos, 48 canciones y nueve playlists. El reloj avanza y los controles modifican la cola en memoria. **No se emite audio ni se accede a cuentas, archivos de música, SQLite o servicios externos.** El estado se descarta al cerrar.
+Reproductor de audio local para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Usa GStreamer y la salida PipeWire de la sesión. Abre únicamente los archivos elegidos por el usuario. No modifica la música original ni abre SQLite, cuentas o descargas de Electron.
+
+[Abrir audio](samples/audio-local.png) · [Archivos locales](samples/audio-files.png) · [Ecualizador](samples/audio-eq.png)
+
+Las siguientes capturas pertenecen al modo de muestra `--demo`:
 
 [Inicio](samples/home.png) · [Cola y artista](samples/panels.png) · [Ventana estrecha](samples/narrow.png) · [Letras de prueba](samples/lyrics.png)
 
@@ -8,13 +12,31 @@ Ventana de escritorio para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. 
 
 ## Ejecutar
 
-Desde `apps/desktop-native/`, dentro del monorepo, con Rust ≥1.92, `pkg-config`, GTK ≥4.22 y Pango ≥1.56, incluidas las bibliotecas de desarrollo:
+Desde `apps/desktop-native/`, dentro del monorepo, con Rust ≥1.92, `pkg-config`, GTK ≥4.22, Pango ≥1.56 y GStreamer ≥1.24, incluidas las bibliotecas de desarrollo:
 
 ```sh
 cargo run --release --locked
+# O pasa varias rutas para reproducirlas en orden:
+target/release/ritmiq-native "/ruta/una pista.flac" "/ruta/otra pista.m4a"
 ```
 
 El ejecutable `target/release/ritmiq-native` incorpora fuentes, iconos, marcas y CSS. Necesita las bibliotecas nativas de la distribución. El CSS de origen y los PNG de `packages/ui/src` solo se leen al compilar. `crates/ritmiq-playback` aporta las transiciones de cola compartidas con iOS.
+
+### Audio local
+
+- Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca de la sesión. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones solo cambia el catálogo en memoria.
+- Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Las portadas incrustadas y las letras locales no se importan en esta versión.
+- En **Ajustes → Reproducción** puedes activar el ecualizador de seis bandas (60, 170, 400, 1000, 3500 y 10000 Hz), usar siete perfiles o ajustar ganancias de −12 a +12 dB. La entrada gradual de 0 a 8 segundos aumenta el volumen al comenzar una pista. El cambio automático al finalizar abre una nueva pista; puede haber una pausa corta entre archivos. No se mezclan dos pistas.
+- Solo el ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Las rutas, playlists y reproducciones permanecen en memoria.
+- En el bus D-Bus de la sesión se anuncia `org.mpris.MediaPlayer2.ritmiq_native`. Prueba `playerctl -p ritmiq_native play-pause`, `next`, `previous`, `position 30`, `volume 0.6`, `shuffle On`, `loop Playlist` o `stop`. Se publican etiquetas, posición y duración. La interfaz no admite abrir archivos ni URL por D-Bus.
+
+Requiere `playbin3`, `pipewiresink`, el decodificador adecuado y, para ecualizar, `equalizer-nbands`. Arch: `gstreamer`, `gst-plugins-base`, `gst-plugins-good`, `gst-plugin-pipewire`, `gst-libav`. Fedora: `gstreamer1-devel` al compilar, `gstreamer1-plugins-base`, `gstreamer1-plugins-good`, `pipewire-gstreamer` y los decodificadores disponibles según la distribución. El soporte AAC requiere un decodificador como `avdec_aac`. Comprueba los elementos con `gst-inspect-1.0`.
+
+Si hay complementos privados de la distribución en `$XDG_DATA_HOME/ritmiq-native/gstreamer-1.0/<versión exacta>/`, el modo local también los registra. `XDG_DATA_HOME` usa `~/.local/share` por defecto. Hay que renovar ese directorio al actualizar GStreamer si se depende de él. No se descargan códecs desde la aplicación.
+
+### Modo de muestra
+
+`cargo run --release --locked -- --demo` conserva el perfil ficticio de la auditoría: Alex Ríos, 48 canciones y nueve playlists. Este modo mantiene el reloj simulado, sin salida de audio ni publicación MPRIS.
 
 ### Biblioteca, playlists y descubrimiento
 
@@ -48,6 +70,29 @@ Usa `cargo run --release --locked -- --gallery` para abrirla por separado.
 - En **Tipografía y color**, verifica el tamaño de Inter, los números en JetBrains Mono y los cambios de paleta. La galería no persiste preferencias entre sesiones.
 
 ## Verificar
+
+Prueba de audio con un servidor PipeWire privado, una salida nula, WirePlumber en el perfil `policy`, una sesión D-Bus aislada y GTK Broadway. Se necesitan `ffmpeg`, `playerctl`, `pw-dump`, `dbus-run-session`, `pipewire`, `wireplumber` y `gtk4-broadwayd`. El programa genera tonos de calibración temporales. No usa dispositivos físicos ni canciones del usuario.
+
+```sh
+cargo build --locked --release
+cargo build --locked --example audio
+# Solo en equipos que dependen de la carpeta privada, antes de aislar HOME:
+export GST_PLUGIN_PATH_1_0="${XDG_DATA_HOME:-$HOME/.local/share}/ritmiq-native/gstreamer-1.0/$(pkg-config --modversion gstreamer-1.0)"
+python3 -B scripts/headless.py dbus-run-session -- python3 -B scripts/audio-test.py captures/audio --measure 20
+```
+
+La prueba verifica WAV, FLAC, Vorbis, Opus, MP3, AAC en M4A, WebM/Opus y M4A fragmentado, además de recuperación de un archivo inválido. `--measure` añade pruebas MPRIS y tres mediciones del proceso de la compilación optimizada: reposo, reproducción FLAC y FLAC con ecualizador. `resources.json` recoge PSS de `/proc` y CPU como porcentaje de un núcleo. Se excluyen el servidor PipeWire, el compositor y el gestor de sesión. El coste gráfico de Broadway difiere del de una ventana Wayland.
+
+Para repetir las mediciones en Wayland sin ocupar la pantalla del usuario, instala Cage con wlroots y usa el mismo entorno de códecs:
+
+```sh
+GDK_DEBUG=no-portals GIO_USE_VFS=local python3 -B scripts/headless.py --wayland \
+  dbus-run-session -- python3 -B scripts/audio-test.py captures/wayland --measure 20
+```
+
+La prueba usa el backend sin pantalla de wlroots, Pixman y Cairo. Esta configuración permite detectar repintados innecesarios. No representa la aceleración por GPU de la sesión habitual de Hyprland.
+
+Pruebas de catálogo y controles:
 
 ```sh
 cargo fmt --check

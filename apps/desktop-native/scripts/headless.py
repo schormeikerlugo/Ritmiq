@@ -1,4 +1,4 @@
-"""Run GTK tests on a private Broadway display without binding an HTTP port."""
+"""Run GTK tests in a private Broadway or headless Wayland session."""
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +15,10 @@ def main(argv):
                    GSETTINGS_BACKEND="memory", GDK_SCALE="1", GDK_DPI_SCALE="1")
         for key in ["DISPLAY", "WAYLAND_DISPLAY", "GTK_THEME", "DBUS_SESSION_BUS_ADDRESS"]:
             env.pop(key, None)
+        if argv[0] == "--wayland":
+            env.update(GDK_BACKEND="wayland", WLR_BACKENDS="headless", WLR_RENDERER="pixman",
+                       WLR_LIBINPUT_NO_DEVICES="1", WLR_HEADLESS_OUTPUTS="1")
+            return subprocess.run(["cage", "-d", "--", *argv[1:]], env=env, timeout=220).returncode
         socket = Path(tmp) / "web.socket"
         with subprocess.Popen(["gtk4-broadwayd", "--unixsocket", socket, ":7"], env=env) as display:
             try:

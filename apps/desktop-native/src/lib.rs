@@ -1,6 +1,7 @@
-//! Native desktop shell. Playback is simulated; no account, network or storage.
+//! Native desktop shell. Local playback and an isolated visual demo.
 pub mod activity;
 pub mod assets;
+pub mod audio;
 pub mod components;
 pub mod gallery;
 pub mod shell;

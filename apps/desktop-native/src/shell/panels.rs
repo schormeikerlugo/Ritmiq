@@ -76,10 +76,11 @@ impl Shell {
             .child(&self.track(id, 36))
             .hexpand(true)
             .build();
-        name(&song, &format!("Reproducir {}", TRACKS[id].title));
+        let catalog = self.catalog.borrow();
+        name(&song, &format!("Reproducir {}", catalog.media[id].title));
         self.click(&song, move |s| s.change_player(|p| p.select(i)));
         line.append(&song);
-        line.append(&label(&model::time(TRACKS[id].seconds as u64), "secondary"));
+        line.append(&label(&model::time(catalog.media[id].seconds), "secondary"));
         if i > current {
             let remove = ui::icon_button(Icon::X, "Quitar de la cola");
             remove.set_child(Some(&Icon::X.image(14)));
@@ -110,13 +111,19 @@ impl Shell {
         let Some(id) = self.player.borrow().current() else {
             return;
         };
-        let track = &TRACKS[id];
+        let catalog = self.catalog.borrow();
+        let track = &catalog.media[id];
         let lyrics = panel == Panel::Lyrics;
         self.detail
-            .append(&self.panel_header(if lyrics { "Letra" } else { track.album }, panel));
+            .append(&self.panel_header(if lyrics { "Letra" } else { &track.album }, panel));
         let list = column(12);
         list.add_css_class("panel-body");
-        if lyrics {
+        if lyrics && !self.demo {
+            list.append(&label(
+                "Letra no disponible para este archivo.",
+                "secondary",
+            ));
+        } else if lyrics {
             for i in 0..track.seconds.div_ceil(3) as usize {
                 let caption = format!(
                     "Línea de prueba {} · {}",
@@ -145,25 +152,26 @@ impl Shell {
                 .content_fit(gtk::ContentFit::Cover)
                 .build();
             hero.add_overlay(&image);
-            list.append(&hero);
+            if self.demo {
+                list.append(&hero);
+            }
             let artist = gtk::Button::builder()
-                .child(&label(&format!("{}  ›", track.artist), "section-title"))
+                .child(&text(&format!("{}  ›", track.artist), "section-title"))
                 .build();
-            self.link(&artist, View::Artist(track.artist));
+            self.link(&artist, View::Artist(track.artist.clone()));
             list.append(&artist);
-            list.append(&label("249 K oyentes · Datos de muestra", "secondary"));
-            let bio = label(
-                "Proyecto de música electrónica de la costa. En su primer disco experimentó con teclados analógicos y sonidos de la ciudad.",
-                "secondary",
-            );
-            bio.set_wrap(true);
-            list.append(&bio);
+            if self.demo {
+                list.append(&label("249 K oyentes · Datos de muestra", "secondary"));
+                let bio = label(
+                    "Proyecto de música electrónica de la costa. En su primer disco experimentó con teclados analógicos y sonidos de la ciudad.",
+                    "secondary",
+                );
+                bio.set_wrap(true);
+                list.append(&bio);
+            }
             list.append(&label("TUS CANCIONES DE ESTE ARTISTA", "eyebrow"));
-            for (i, t) in TRACKS
-                .iter()
-                .enumerate()
-                .filter(|(_, t)| t.artist == track.artist)
-            {
+            for i in catalog.artist_tracks(&track.artist) {
+                let t = &catalog.media[i];
                 let song = gtk::Button::builder().child(&self.track(i, 44)).build();
                 name(&song, &format!("Reproducir {}", t.title));
                 self.click(&song, move |s| s.play(vec![i], 0));

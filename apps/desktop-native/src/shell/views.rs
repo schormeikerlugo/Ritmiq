@@ -9,29 +9,37 @@ impl Shell {
         self.song_rows.borrow_mut().clear();
         self.selection_bar.take();
         match view {
+            View::Home if !self.demo => self.local_home(&content),
             View::Home => self.home(&content),
             View::Library => self.library(&content, false),
             View::Downloads => self.library(&content, true),
             View::Playlist(index) => self.playlist(&content, index),
             View::Search(query) => {
                 content.append(&text(&format!("“{query}”"), "section-title"));
-                let results = model::matches(&query);
+                let results = self.catalog.borrow().matches(&query);
                 content.append(&label(
-                    &format!("Resultados en la biblioteca de muestra · {}", results.len()),
+                    &format!("Resultados en la biblioteca · {}", results.len()),
                     "secondary",
                 ));
                 self.discovery_links(&content, &query);
                 self.songs(&content, results);
             }
-            View::Artist(artist) => self.artist(&content, artist),
+            View::Artist(artist) => self.artist(&content, &artist),
             View::Album(artist, album) => self.album(&content, (artist, album)),
             View::EditList(id, tracks) => self.edit_list(&content, id, tracks),
             View::AddSongs(id) => self.add_songs(&content, id),
             View::Stats => {
                 content.append(&heading("Tu actividad", 1));
-                self.metrics(&content);
+                if self.demo {
+                    self.metrics(&content);
+                }
                 content.append(&heading("Tus más escuchados", 2));
-                self.songs(&content, (0..12).collect());
+                let mut ids = self.catalog.borrow().songs(&Browser {
+                    sort: Sort::Plays,
+                    ..Default::default()
+                });
+                ids.truncate(12);
+                self.songs(&content, ids);
             }
             View::Friends => {
                 content.append(&heading("Amigos", 1));
@@ -85,10 +93,14 @@ impl Shell {
 
     fn settings(self: &Rc<Self>, content: &gtk::Box) {
         content.append(&heading("Ajustes", 1));
-        content.append(&label(
-            "Ritmiq Native · Vista previa local, sin audio ni sincronización",
-            "secondary",
-        ));
+        if self.demo {
+            content.append(&label(
+                "Perfil de muestra · Reproducción simulada",
+                "secondary",
+            ));
+        } else {
+            self.audio_settings(content);
+        }
         content.append(&heading("Apariencia", 2));
         let weak = Rc::downgrade(self);
         let themes = [Theme::Dark, Theme::Light, Theme::System];
@@ -259,18 +271,19 @@ impl Shell {
             180
         };
         for (i, &id) in ids.iter().enumerate() {
-            let t = &TRACKS[id];
+            let catalog = self.catalog.borrow();
+            let t = &catalog.media[id];
             let card = column(4);
             if let Some(art) = t.art {
                 card.append(&self.cover(art, width - 18));
             } else {
-                let fallback = label("SG", "fallback");
+                let fallback = label(if self.demo { "SG" } else { "♪" }, "fallback");
                 fallback.set_size_request(width - 18, width - 18);
                 fallback.set_yalign(0.0);
                 card.append(&fallback);
             }
-            card.append(&text(t.title, "card-title"));
-            card.append(&text(t.artist, "card-artist"));
+            card.append(&text(&t.title, "card-title"));
+            card.append(&text(&t.artist, "card-artist"));
             let button = gtk::Button::builder()
                 .child(&card)
                 .css_classes(["music-card"])
@@ -350,7 +363,11 @@ impl Shell {
             title.add_css_class("medium");
         }
         details.append(&title);
-        let minutes = tracks.iter().map(|&id| TRACKS[id].seconds).sum::<u32>() / 60;
+        let minutes = tracks
+            .iter()
+            .map(|&id| catalog.media[id].seconds)
+            .sum::<u64>()
+            / 60;
         details.append(&label(
             &format!(
                 "{count} canciones · {} h {} min",
@@ -365,7 +382,9 @@ impl Shell {
             .count();
         let badge = label(&format!("↓  {saved}/{count} descargadas"), "offline-badge");
         badge.set_halign(Align::Start);
-        details.append(&badge);
+        if self.demo {
+            details.append(&badge);
+        }
         hero.append(&details);
         page.append(&hero);
         drop(catalog);
@@ -381,19 +400,22 @@ impl Shell {
     }
 
     pub(super) fn track(&self, id: usize, size: i32) -> gtk::Box {
-        let track = &TRACKS[id];
+        let catalog = self.catalog.borrow();
+        let track = &catalog.media[id];
         let item = row(12);
         if let Some(art) = track.art {
             item.append(&self.cover(art, size));
         } else {
             let fallback = Icon::Music.image(size / 2);
             fallback.set_size_request(size, size);
+            fallback.set_valign(Align::Center);
+            fallback.add_css_class("blank");
             item.append(&fallback);
         }
         let meta = column(2);
         meta.set_valign(Align::Center);
-        meta.append(&text(track.title, "track-title"));
-        meta.append(&text(track.artist, "secondary"));
+        meta.append(&text(&track.title, "track-title"));
+        meta.append(&text(&track.artist, "secondary"));
         item.append(&meta);
         item
     }

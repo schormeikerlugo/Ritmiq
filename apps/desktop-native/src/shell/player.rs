@@ -10,7 +10,7 @@ pub(super) struct Transport {
     favorite: gtk::Button,
     save: gtk::Button,
     share: gtk::Button,
-    seek: gtk::Scale,
+    pub(super) seek: gtk::Scale,
     elapsed: gtk::Label,
     duration: gtk::Label,
     volume: gtk::Scale,
@@ -37,7 +37,10 @@ fn toggle(button: &gtk::Button, active: bool) {
 
 impl Shell {
     pub fn play(self: &Rc<Self>, ids: Vec<usize>, index: usize) {
-        if ids.iter().any(|&id| id >= TRACKS.len()) {
+        if ids
+            .iter()
+            .any(|&id| id >= self.catalog.borrow().media.len())
+        {
             return;
         }
         self.change_player(move |p| p.play(ids, index));
@@ -56,12 +59,19 @@ impl Shell {
                     self.visible_songs()
                 }
                 View::Playlist(_) | View::Downloads => Vec::new(),
-                View::Search(q) => model::matches(q),
+                View::Search(q) => self.catalog.borrow().matches(q),
                 _ => self.catalog.borrow().songs(&Browser::default()),
             };
-            self.play(tracks, 0);
+            if !self.demo && tracks.is_empty() {
+                self.choose_files();
+            } else {
+                self.play(tracks, 0);
+            }
         } else {
             self.player.borrow_mut().toggle();
+            if !self.demo {
+                self.resume_audio();
+            }
             self.update_transport();
             self.sync_clock();
         }
@@ -81,6 +91,10 @@ impl Shell {
             let Some(s) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            if !s.demo {
+                s.poll_audio();
+                return glib::ControlFlow::Continue;
+            }
             let now = Instant::now();
             let elapsed = now.duration_since(last).as_millis() as u64;
             last = now;
@@ -110,7 +124,17 @@ impl Shell {
     }
 
     pub(super) fn change_player(self: &Rc<Self>, apply: impl FnOnce(&mut Player)) {
+        let revision = self.player.borrow().revision;
         apply(&mut self.player.borrow_mut());
+        if !self.demo && revision != self.player.borrow().revision {
+            self.load_audio();
+        }
+        if !self.demo && self.player.borrow().duration_ms.is_none() {
+            let mut p = self.player.borrow_mut();
+            p.duration_ms = p
+                .current()
+                .map(|id| self.catalog.borrow().media[id].seconds * 1000);
+        }
         self.highlight();
         self.draw_panels();
         self.update_transport();
@@ -118,8 +142,17 @@ impl Shell {
     }
 
     pub fn seek(&self, seconds: u64) {
-        self.player.borrow_mut().seek(seconds);
+        self.seek_ms(seconds.saturating_mul(1000));
+    }
+    pub(super) fn seek_ms(&self, ms: u64) {
+        let max = self.player.borrow().duration() * 1000;
+        let target = ms.min(self.player.borrow().duration_ms.unwrap_or(max));
+        if !self.demo && !self.seek_audio(target) {
+            return;
+        }
+        self.player.borrow_mut().queue.position_ms = target;
         self.update_time();
+        self.seeked(target);
     }
 
     pub fn set_volume(&self, volume: i32) {
@@ -128,6 +161,12 @@ impl Shell {
             self.unmuted.set(volume);
         }
         let old = self.volume.replace(volume);
+        if !self.demo {
+            self.apply_gain();
+        }
+        if old != volume {
+            self.changed(&["Volume"]);
+        }
         if let Some(bar) = self.transport.borrow().as_ref() {
             bar.volume.set_value(volume as f64);
             if (old == 0) != (volume == 0) {
@@ -254,7 +293,7 @@ impl Shell {
             if let Some(s) = weak.upgrade()
                 && !s.updating.get()
             {
-                s.seek(scale.value().round() as u64);
+                s.seek_ms((scale.value() * 1000.).round() as u64);
             }
         });
         let right = row(if narrow { 8 } else { 12 });
@@ -294,7 +333,9 @@ impl Shell {
             }
         });
         right.append(&lyrics);
-        right.append(&jam);
+        if self.demo {
+            right.append(&jam);
+        }
         right.append(&badge);
         right.append(&mute);
         right.append(&volume);
@@ -382,11 +423,15 @@ impl Shell {
             let size = if self.layout.get().compact { 40 } else { 56 };
             if let Some(id) = current {
                 let info = self.track(id, size);
-                info.first_child().unwrap().add_css_class("vinyl");
+                // A placeholder is not a record sleeve. Rotating it keeps the
+                // frame clock running even for an otherwise static library.
+                if self.catalog.borrow().media[id].art.is_some() {
+                    info.first_child().unwrap().add_css_class("vinyl");
+                }
                 bar.metadata.set_child(Some(&info));
                 name(
                     &bar.metadata,
-                    &format!("Ver artista de {}", TRACKS[id].title),
+                    &format!("Ver artista de {}", self.catalog.borrow().media[id].title),
                 );
             } else {
                 let info = row(12);
@@ -406,12 +451,13 @@ impl Shell {
         }
         let has = current.is_some();
         bar.metadata.set_sensitive(has);
-        bar.lyrics.set_sensitive(has);
-        bar.seek.set_sensitive(has);
+        bar.lyrics.set_sensitive(has && self.demo);
+        bar.seek
+            .set_sensitive(has && p.duration() > 0 && (self.demo || self.sound.loaded()));
         bar.favorite.set_visible(has);
         bar.save.set_visible(has);
         bar.share
-            .set_visible(has && self.dimensions.get().0 >= 1080);
+            .set_visible(self.demo && has && self.dimensions.get().0 >= 1080);
         let liked = current.is_some_and(|id| self.catalog.borrow().liked(id));
         toggle(&bar.favorite, liked);
         name(
@@ -472,17 +518,43 @@ impl Shell {
         bar.count.set_visible(has);
         bar.count.set_text(&p.queue.count.to_string());
         self.update_time();
+        self.changed(&[
+            "PlaybackStatus",
+            "Metadata",
+            "Shuffle",
+            "LoopStatus",
+            "CanPlay",
+            "CanPause",
+            "CanSeek",
+            "CanGoPrevious",
+            "CanGoNext",
+        ]);
     }
 
-    fn update_time(&self) {
+    pub(super) fn update_time(&self) {
         let bars = self.transport.borrow();
         let Some(bar) = bars.as_ref() else { return };
         let p = self.player.borrow();
         self.updating.set(true);
-        bar.seek.set_range(0.0, p.duration().max(1) as f64);
-        bar.seek.set_value(p.position() as f64);
-        bar.elapsed.set_text(&model::time(p.position()));
-        bar.duration.set_text(&model::time(p.duration()));
+        let duration = p.duration_ms.unwrap_or_else(|| p.duration() * 1000);
+        let upper = if duration == 0 {
+            1.
+        } else {
+            duration as f64 / 1000.
+        };
+        if bar.seek.adjustment().upper() != upper {
+            bar.seek.set_range(0.0, upper);
+        }
+        bar.seek.set_value(p.queue.position_ms as f64 / 1000.);
+        for (widget, seconds) in [
+            (&bar.elapsed, p.position()),
+            (&bar.duration, (duration + 500) / 1000),
+        ] {
+            let caption = model::time(seconds);
+            if widget.text() != caption {
+                widget.set_text(&caption);
+            }
+        }
         self.updating.set(false);
         let lyrics = self.lyrics.borrow();
         let line = (p.position() / 3) as usize;

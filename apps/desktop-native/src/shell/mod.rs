@@ -3,7 +3,9 @@ mod catalog;
 mod collection;
 mod discovery;
 mod library;
+mod local;
 pub mod model;
+mod mpris;
 mod panels;
 mod player;
 mod views;
@@ -24,6 +26,9 @@ use std::{
 };
 
 pub struct Shell {
+    demo: bool,
+    sound: local::Sound,
+    mpris: RefCell<Option<mpris::Server>>,
     pub root: gtk::Overlay,
     pub search: gtk::Entry,
     pub sidebar: gtk::ScrolledWindow,
@@ -83,7 +88,16 @@ fn name(button: &gtk::Button, value: &str) {
 }
 
 impl Shell {
+    /// Fixture-only controller kept for the visual regression suite.
     pub fn build() -> Rc<Self> {
+        Self::create(true)
+    }
+
+    pub fn local() -> Rc<Self> {
+        Self::create(false)
+    }
+
+    fn create(demo: bool) -> Rc<Self> {
         let root = gtk::Overlay::new();
         root.set_size_request(934, 560);
         root.add_css_class("shell");
@@ -112,7 +126,7 @@ impl Shell {
             .css_classes(["search"])
             .width_chars(1)
             .build();
-        search.update_property(&[Property::Label("Buscar en la biblioteca de muestra")]);
+        search.update_property(&[Property::Label("Buscar en la biblioteca")]);
         let input = gtk::Overlay::new();
         input.set_child(Some(&search));
         let hint = label(" Ctrl   K ", "shortcut");
@@ -143,7 +157,11 @@ impl Shell {
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         root.add_controller(keys.clone());
         let panels = Panels::default();
+        let sound = local::Sound::new(&root);
         let shell = Rc::new(Self {
+            demo,
+            sound,
+            mpris: RefCell::default(),
             root,
             search,
             sidebar,
@@ -158,7 +176,11 @@ impl Shell {
             panels: RefCell::new(panels),
             view: RefCell::new(View::Home),
             history: RefCell::default(),
-            catalog: RefCell::default(),
+            catalog: RefCell::new(if demo {
+                Catalog::default()
+            } else {
+                Catalog::local()
+            }),
             browser: RefCell::default(),
             selection_bar: RefCell::default(),
             theme: Cell::default(),
@@ -177,7 +199,11 @@ impl Shell {
                 })
                 .collect(),
         });
-        shell.account();
+        if demo {
+            shell.account();
+        } else {
+            shell.file_controls();
+        }
         shell.events(&sizing, &hint);
         shell.reflow(1280, 840, true);
         shell
@@ -344,6 +370,10 @@ impl Shell {
             return false;
         }
         if state.contains(gdk::ModifierType::CONTROL_MASK) {
+            if key == Key::o && !self.demo {
+                self.choose_files();
+                return true;
+            }
             if key == Key::a
                 && self.browser.borrow().selected.is_some()
                 && !focus.as_ref().is_some_and(|f| f.is::<gtk::Text>())
@@ -464,7 +494,8 @@ impl Shell {
         let next = self.panels.borrow().layout(width, height);
         let prev = self.layout.replace(next);
         self.sidebar.set_width_request(next.sidebar);
-        self.search.set_width_request((next.center - 84).min(560));
+        self.search
+            .set_width_request((next.center - if self.demo { 84 } else { 112 }).min(560));
         if first || prev.sidebar != next.sidebar {
             self.navigation();
         }
@@ -543,6 +574,9 @@ impl Shell {
             ("Amigos", View::Friends, Icon::Users),
             ("Ajustes", View::Settings, Icon::Settings),
         ] {
+            if !self.demo && matches!(view, View::Downloads | View::Friends) {
+                continue;
+            }
             add(title, view, icon.image(20).upcast(), false);
         }
         if !rail {
