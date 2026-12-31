@@ -511,4 +511,10 @@ El CSS de usuario de GTK4 puede cambiar colores, márgenes y tamaños incluso co
 
 Las imágenes de pistas se resuelven al mostrarlas, con consultas agrupadas a track_art y una comprobación temporal de Cortex local. Solo la consulta del índice usa la sesión de Supabase. Se acotan dominios, tipos de imagen y bytes descargados. Las correcciones de metadatos excluyen portadas incompatibles. Véase [[Desktop-Native-Interfaz]].
 
+## ADR-066 — Opacidad por ventana y transiciones del cliente GTK4 (2026-12-31)
+
+La opacidad global de Hyprland se multiplica por la de la superficie GTK. En escritorios con Hyprland Lua, Ritmiq Native solicita opacidad 1 con anulación del multiplicador para los estados activo, inactivo y pantalla completa. El cliente ejecuta hyprctl en segundo plano, con el PID propio y nombres de propiedades fijos. No escribe archivos de configuración. Fuera de Hyprland se conserva el comportamiento del compositor.
+
+Para mantener la respuesta a clics y teclado, la navegación instala el destino inmediatamente. GTK conserva solo la imagen del área central anterior y la desvanece durante 160 ms. El efecto se interrumpe al activar movimiento reducido, reorganizar los paneles o abrir otra vista. Véanse [[Desktop-Native-Ventana]] y [[Desktop-Native-Interfaz]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

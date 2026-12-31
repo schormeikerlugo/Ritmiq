@@ -54,7 +54,15 @@ La prueba adicional de tamaños intermedios comprueba la reserva de espacio del 
 
 En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio disponibles de Electron. Entre los dos sistemas GTK coincidieron todas las cajas de los 40 pares de capturas nativas. De los 40 pares, 38 fueron idénticos píxel por píxel. En los dos restantes (letras a 1920×1080 y 2560×1440) variaron 350 píxeles por imagen en el texto japonés de la línea 35. Para estas capturas se desactiva el parpadeo del cursor en el proceso de prueba. `scripts/headless.py` reserva hasta 180 segundos para las 40 escenas y 12 comprobaciones intermedias por la limitación de frecuencia de Broadway.
 
+## Opacidad y navegación de alpha.12
+
+Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama al despachador Lua de hyprctl para el PID propio. El cambio se limita a la ventana actual. `scripts/headless.py` retira HYPRLAND_INSTANCE_SIGNATURE de la sesión de pruebas.
+
+`Shell::transition_page` obtiene la última imagen de la zona central mediante GtkWidgetPaintable. La coloca en un GtkPicture superpuesto que no recibe eventos ni aparece en el árbol de accesibilidad como contenido interactivo. El reloj de fotogramas reduce su opacidad durante 160 ms. `finish_transition` elimina la capa en cambios rápidos, al reorganizar la ventana o al reducir el movimiento. La búsqueda, el acceso y los diálogos siguen sus rutas independientes.
+
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.12: ventana opaca con Hyprland Lua y transición interrumpible. ADR-066.
 
 - 2026-12-31 — Alpha.11: El menú del avatar incluye Abrir archivos con sesión iniciada. El recorrido --interaction comprueba avatar y botones circulares. scripts/headless.py --host-theme copia los estilos de GTK4 al entorno de prueba. Véase [[Desktop-Native-Interfaz]].
 

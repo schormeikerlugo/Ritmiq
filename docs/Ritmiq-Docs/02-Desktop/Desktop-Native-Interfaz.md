@@ -41,7 +41,7 @@ tags: [desktop, rust, gtk4, estilos, animacion]
 
 # Ritmiq Native — revisión de interfaz de escritorio
 
-Revisiones 2.0.0-alpha.9 a alpha.11 posteriores a [[Desktop-Native-Rendimiento]]. Referencia: [[Desktop-Referencia-Visual]]. La UI usa GTK4, las familias y los iconos de [[Desktop-Native-Diseno]]. El cliente Electron y la interfaz compartida se mantienen intactos.
+Revisiones 2.0.0-alpha.9 a alpha.12 posteriores a [[Desktop-Native-Rendimiento]]. Referencia: [[Desktop-Referencia-Visual]]. La UI usa GTK4, las familias y los iconos de [[Desktop-Native-Diseno]]. El cliente Electron y la interfaz compartida se mantienen intactos.
 
 ## Alcance del análisis
 
@@ -90,7 +90,17 @@ Los brillos naranja y morado de Inicio permanecen visibles. Para evitar repintad
 - `scripts/check-motion.py` compara dos fotogramas de la onda solo en Wayland aislado. Se observó movimiento normal y cero píxeles distintos con movimiento reducido. La prueba de reproducción con playlist y FLAC en Arch dio 54,38 MiB PSS y 2,45 % de un núcleo en Cairo. No equivale al coste de una sesión interactiva en GPU.
 - Quedan diferencias frente a Electron: los efectos de hitos, notificaciones especiales, tutorial, visualizador y flujos todavía no implementados en GTK no están cubiertos. La composición del acceso conserva las opciones del cliente nativo. No se realizaron operaciones de escritura sobre cuentas reales durante los ensayos.
 
+## Orientación y transiciones de alpha.12
+
+`art::square_pixels` aplica la orientación EXIF del Pixbuf antes del recorte cuadrado y la creación de la textura. La textura de píxeles por sí sola pierde esta información. Se comprueban las ocho orientaciones y el caso sin etiqueta. El cambio no altera los archivos originales.
+
+`Shell::transition_page` sustituye la animación CSS sobre el viewport de la página nueva por un fundido de la vista anterior. El ejemplo shell con --interaction comprueba que la playlist ya está montada, que la capa no intercepta el puntero y que su opacidad disminuye hasta retirarla. Se ensayan también navegación consecutiva y movimiento reducido. Véase [[Desktop-Native-Ventana]].
+
+En Arch se verificaron las tres propiedades de opacidad tras reabrir el ejecutable y se comprobaron las superficies uniformes de la barra y el fondo. El recorrido con movimiento reducido completó 40 escenas y 12 cambios de disposición. Solo cambiaron cuatro capturas de Ajustes, en el número de versión.
+
 ## Notas / Changelog
+
+- 2026-12-31 — Alpha.12: orientación EXIF de avatares y portadas, fondo opaco de Hyprland y fundido de 160 ms en la navegación.
 
 - 2026-12-31 — 2.0.0-alpha.11: aislamiento de estilos GTK, ajustes de navegación y reproducción, portadas con respaldo y efectos de actividad. ADR-065.
 

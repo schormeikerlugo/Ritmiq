@@ -93,6 +93,28 @@ fn interactions(dir: PathBuf) -> Result<(), Box<dyn Error>> {
     wait(3700);
     assert!(!get("fulfilled").has_css_class("burst"));
     assert!(!get("month").has_css_class("burst"));
+    let begin = std::time::Instant::now();
+    s.navigate(View::Playlist(1));
+    let ready = begin.elapsed();
+    assert!(get("playlist-title").is_mapped());
+    assert!(!get("previous-page").can_target());
+    settle(&s.root);
+    let initial = get("previous-page").opacity();
+    wait(45);
+    let mid = get("previous-page").opacity();
+    assert!(mid < initial && mid > 0.);
+    snapshot(&s.root, dir.join("playlist-mid.png"))?;
+    wait(190);
+    assert!(find(s.root.upcast_ref(), "previous-page").is_none());
+    snapshot(&s.root, dir.join("playlist-end.png"))?;
+    println!("Playlist montada en {ready:?}, opacidad anterior {initial:.2} → {mid:.2} → 0");
+    s.navigate(View::Library);
+    s.navigate(View::Playlist(2));
+    assert!(get("previous-page").next_sibling().is_none());
+    theme::reduce_motion(&s.root, true);
+    assert!(find(s.root.upcast_ref(), "previous-page").is_none());
+    s.navigate(View::Home);
+    assert!(find(s.root.upcast_ref(), "previous-page").is_none());
     window.destroy();
     Ok(())
 }

@@ -211,6 +211,13 @@ fn decode(data: Vec<u8>) -> Option<Pixels> {
         gio::Cancellable::NONE,
     )
     .ok()?;
+    square_pixels(&pix)
+}
+
+fn square_pixels(raw: &gtk::gdk_pixbuf::Pixbuf) -> Option<Pixels> {
+    // GTK's pixel buffer keeps EXIF separately. A MemoryTexture would lose
+    // that information, so orient the pixels before computing the crop.
+    let pix = raw.apply_embedded_orientation()?;
     // Cover-fit landscape thumbnails and portraits instead of letterboxing them.
     let size = pix.width().min(pix.height());
     let crop = pix.new_subpixbuf(
@@ -530,6 +537,31 @@ mod tests {
         let (w, h, stride, bytes) = decode(data.to_vec()).unwrap();
         assert!(w == h && w > 0 && w <= 300);
         assert_eq!(bytes.len(), stride * h as usize);
+    }
+
+    #[test]
+    fn avatar_obeys_exif_without_rotating_upright_photos() {
+        use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+        for (orientation, expected) in [
+            (None, [1, 2, 3, 4]),
+            (Some("1"), [1, 2, 3, 4]),
+            (Some("2"), [2, 1, 4, 3]),
+            (Some("3"), [4, 3, 2, 1]),
+            (Some("4"), [3, 4, 1, 2]),
+            (Some("5"), [1, 3, 2, 4]),
+            (Some("6"), [3, 1, 4, 2]),
+            (Some("7"), [4, 2, 3, 1]),
+            (Some("8"), [2, 4, 1, 3]),
+        ] {
+            let bytes =
+                glib::Bytes::from_owned([1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255, 4, 0, 0, 255]);
+            let pix = Pixbuf::from_bytes(&bytes, Colorspace::Rgb, true, 8, 2, 2, 8);
+            if let Some(tag) = orientation {
+                assert!(pix.set_option("orientation", tag));
+            }
+            let (_, _, _, out) = square_pixels(&pix).unwrap();
+            assert_eq!([out[0], out[4], out[8], out[12]], expected);
+        }
     }
 
     #[test]

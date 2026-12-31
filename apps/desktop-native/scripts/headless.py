@@ -30,7 +30,8 @@ def main(argv):
                    XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp, GDK_BACKEND="broadway",
                    BROADWAY_DISPLAY=":7", GTK_A11Y="none", GSK_RENDERER="cairo",
                    GSETTINGS_BACKEND="memory", GDK_SCALE="1", GDK_DPI_SCALE="1")
-        for key in ["DISPLAY", "WAYLAND_DISPLAY", "GTK_THEME", "DBUS_SESSION_BUS_ADDRESS"]:
+        for key in ["DISPLAY", "WAYLAND_DISPLAY", "GTK_THEME", "DBUS_SESSION_BUS_ADDRESS",
+                    "HYPRLAND_INSTANCE_SIGNATURE"]:
             env.pop(key, None)
         if argv[0] == "--wayland":
             env.update(GDK_BACKEND="wayland", WLR_BACKENDS="headless", WLR_RENDERER="pixman",

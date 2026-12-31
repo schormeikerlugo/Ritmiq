@@ -72,7 +72,6 @@
 .shell.motion .nav button.nav-link:hover { transform:translateX(2px); }
 .shell.motion .nav button.nav-link:active { transform:scale(.98); }
 .shell.motion .nav-link.selected { animation:fade-in 200ms var(--ease-emphasized); }
-.shell.motion .page-enter { animation:page-in 200ms var(--ease-emphasized); }
 .shell.motion .audio-notice, .shell.motion .transfer { animation:page-in 180ms var(--ease-emphasized); }
 .shell.motion .side-panel .panel-header, .shell.motion .side-panel .panel-body { animation:side-in 200ms var(--ease-emphasized); }
 .shell.motion popover contents { animation:menu-in 160ms var(--ease-emphasized); }

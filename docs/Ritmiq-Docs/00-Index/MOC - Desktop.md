@@ -11,7 +11,7 @@ tags: [moc, desktop]
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
 - [[Desktop-Native-Experiencia]] — 2.0.0-alpha.10: guía, racha, trofeos, historial, letras y espectro de audio.
-- [[Desktop-Native-Interfaz]] — 2.0.0-alpha.11: estilos de GTK4, portadas, avatar, reproductor y movimiento de Inicio.
+- [[Desktop-Native-Interfaz]] — 2.0.0-alpha.12: opacidad en Hyprland, orientación de fotos, transiciones y estilos GTK4.
 - [[Desktop-Native-Rendimiento]] — fase 8: arranque, CPU, memoria y comparación de las dos implementaciones.
 - [[Desktop-Native-Social]] — fase 7: Amigos, perfil, compartir, Jam, TV, actividad y ajustes.
 - [[Desktop-Native-Sincronizacion]] — fase 6: perfiles SQLite, autenticación, sincronización de playlists y descargas desde Cortex.

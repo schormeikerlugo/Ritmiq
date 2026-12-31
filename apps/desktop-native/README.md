@@ -1,4 +1,4 @@
-# Ritmiq Native · 2.0.0-alpha.11
+# Ritmiq Native · 2.0.0-alpha.12
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
@@ -7,6 +7,12 @@ Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce arch
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
 
 [Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.12
+
+- **Fondo opaco:** en Hyprland con configuración Lua, Ritmiq usa `hyprctl` para establecer la opacidad al 100 % en su propia ventana, también al perder el foco o pasar a pantalla completa. El ajuste dura lo que dura la ventana y conserva las preferencias globales. Si el compositor no admite la operación, se mantiene su política de opacidad.
+- **Foto de perfil:** se aplica la orientación EXIF antes de recortar el avatar y las portadas. Las fotos sin etiqueta conservan su orientación.
+- **Navegación:** al abrir una playlist o cambiar de sección, la vista anterior se desvanece en 160 ms. La nueva vista recibe la entrada desde el primer fotograma. La búsqueda y los diálogos quedan fuera de esta transición. **Reducir movimiento** la desactiva.
 
 ### Novedades de alpha.11
 
@@ -141,7 +147,7 @@ cargo build --locked --release
 python3 -B scripts/headless.py --wayland dbus-run-session -- python3 -B scripts/check-motion.py target/release/ritmiq-native captures/motion9
 ```
 
-`--host-theme` reproduce el CSS de `gtk-4.0` en el perfil temporal. El recorrido `--interaction` requiere Cage y guarda muestras del movimiento, los controles resaltados y el modo reducido. La prueba opcional `isolated_images` requiere GTK aislado y `RITMIQ_CHECK_COVERS` con una lista JSON de URL públicas admitidas.
+`--host-theme` reproduce el CSS de `gtk-4.0` en el perfil temporal. El recorrido `--interaction` requiere Cage y guarda muestras del movimiento, los controles resaltados, el modo reducido y la transición de Inicio a una playlist. Comprueba también los cambios rápidos de sección y la cancelación del efecto. La prueba opcional `isolated_images` requiere GTK aislado y `RITMIQ_CHECK_COVERS` con una lista JSON de URL públicas admitidas.
 
 `cargo test --locked --lib public_realtime -- --ignored` negocia TLS y comprueba la respuesta de Supabase al mensaje de conexión sin entrar en una sala ni iniciar sesión. La prueba de una Jam con dos cuentas y una TV física requiere dispositivos autorizados.
 

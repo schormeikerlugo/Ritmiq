@@ -61,6 +61,7 @@ pub struct Shell {
     pub sidebar: gtk::ScrolledWindow,
     pub bar: gtk::Box,
     pub main: gtk::ScrolledWindow,
+    page_stage: gtk::Overlay,
     pub footer: gtk::Box,
     pub queue: gtk::Box,
     pub detail: gtk::Box,
@@ -207,7 +208,10 @@ impl Shell {
         bar.append(&account_slot);
         middle.append(&bar);
         let main = scroll("main");
-        middle.append(&main);
+        let page_stage = gtk::Overlay::new();
+        page_stage.set_vexpand(true);
+        page_stage.set_child(Some(&main));
+        middle.append(&page_stage);
         // Empty slots retain their 8px grid gaps, as in Electron.
         let queue = column(0);
         let detail = column(0);
@@ -262,6 +266,7 @@ impl Shell {
             sidebar,
             bar,
             main,
+            page_stage,
             footer,
             queue,
             detail,
@@ -314,6 +319,9 @@ impl Shell {
             if motion.replace(active) != active
                 && let Some(s) = weak.upgrade()
             {
+                if !active {
+                    s.finish_transition();
+                }
                 s.listening.stop();
                 s.sync_visualizer();
             }
@@ -677,8 +685,7 @@ impl Shell {
             history.remove(0);
         }
         drop(history);
-        self.show_page();
-        self.animate_page();
+        self.transition_page();
     }
 
     pub fn back(self: &Rc<Self>) {
@@ -688,27 +695,58 @@ impl Shell {
         let (view, browse) = self.history.borrow_mut().pop().unwrap_or_default();
         self.browser.replace(browse);
         self.view.replace(view);
-        self.show_page();
-        self.animate_page();
+        self.transition_page();
     }
 
-    fn animate_page(&self) {
-        if self.root.has_css_class("motion")
-            && !self.root.has_css_class("access")
-            && !self.modal.is_visible()
-            && let Some(viewport) = self.main.child()
-        {
-            viewport.add_css_class("page-enter");
-            let weak = viewport.downgrade();
-            glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
-                if let Some(view) = weak.upgrade() {
-                    view.remove_css_class("page-enter");
-                }
-            });
+    fn finish_transition(&self) {
+        if let Some(previous) = self.main.next_sibling() {
+            self.page_stage.remove_overlay(&previous);
         }
     }
 
+    fn transition_page(self: &Rc<Self>) {
+        // Retain only the last painted viewport. The new page owns input from
+        // the first frame; neither the old list nor its callbacks stay mounted.
+        let animate = self.root.has_css_class("motion")
+            && self.main.is_mapped()
+            && !self.root.has_css_class("access")
+            && !self.modal.is_visible()
+            && !self.dialog_view()
+            && !matches!(*self.view.borrow(), View::Search(_) | View::Account);
+        let frame = animate.then(|| gtk::WidgetPaintable::new(Some(&self.main)).current_image());
+        self.show_page();
+        let Some(frame) = frame.filter(|p| p.intrinsic_width() > 0 && p.intrinsic_height() > 0)
+        else {
+            return;
+        };
+        let previous = gtk::Picture::builder()
+            .paintable(&frame)
+            .can_shrink(true)
+            .content_fit(gtk::ContentFit::Fill)
+            .can_target(false)
+            .accessible_role(gtk::AccessibleRole::Presentation)
+            .css_classes(["previous-page"])
+            .build();
+        self.page_stage.add_overlay(&previous);
+        let start = Cell::new(None);
+        previous.add_tick_callback(move |picture, clock| {
+            let now = clock.frame_time();
+            let first = start.get().unwrap_or(now);
+            start.set(Some(first));
+            let t = (now - first) as f64 / 160_000.;
+            if t >= 1. {
+                if let Some(stage) = picture.parent().and_downcast::<gtk::Overlay>() {
+                    stage.remove_overlay(picture);
+                }
+                return glib::ControlFlow::Break;
+            }
+            picture.set_opacity(0.9 * (1. - t).powi(2));
+            glib::ControlFlow::Continue
+        });
+    }
+
     fn show_page(self: &Rc<Self>) {
+        self.finish_transition();
         self.access_layout();
         let stale = matches!(*self.view.borrow(),View::Playlist(id)|View::EditList(Some(id),_)|View::AddSongs(id) if !self.catalog.borrow().lists.contains_key(&id));
         if stale {
@@ -743,6 +781,7 @@ impl Shell {
     }
 
     fn reflow(self: &Rc<Self>, width: i32, height: i32, first: bool) {
+        self.finish_transition();
         let (old_w, _) = self.dimensions.replace((width, height));
         self.resize_access(width);
         self.modal_body
