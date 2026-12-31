@@ -66,6 +66,8 @@ En Arch pasaron 67 pruebas ordinarias. Se reprodujo el caso de la captura con on
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.36 indica cuándo una búsqueda es una sugerencia. Si Cortex falla, la consulta directa evita la petición simultánea a la nube. El respaldo de búsqueda completa tiene un límite local de seis por minuto.
+
 - 2026-12-31 — El buscador y la discografía consultan primero Cortex v2. La caché SQLite por perfil conserva 96 consultas durante 24 h y álbumes 30 días. Canales y playlists se consultan al abrir su pestaña. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Beta.9–12: canciones de YouTube Music, separación de contenido extenso y navegación por álbumes. ADR-071.

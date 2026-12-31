@@ -12,6 +12,8 @@ tags: [ servidor, headless, docker, systemd, cli ]
 
 ## Notas / Changelog
 
+- 2026-12-31 — El cliente de servicio usa `setCloudTransport` para registrar tráfico mensual agregado. Los valores excluyen las solicitudes directas de las aplicaciones.
+
 - 2026-12-31 — Activado [[Cortex-v2]] con el volumen existente, cifrado, autorización obligatoria y ejecución sin socket Docker. El manifiesto de este host es `apps/server/deploy/cortex-compose.yml`.
 
 - 2026-12-31 — Los trabajos de biblioteca y portadas se espacian hasta 6 h en reposo. El registro del túnel deja de publicar el token de administración. La consola tampoco lo imprime. Ver [[Cortex-v2]].

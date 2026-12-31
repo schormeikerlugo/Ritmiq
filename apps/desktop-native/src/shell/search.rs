@@ -392,41 +392,25 @@ impl Session {
             return edge();
         }
         if !quick_search::private_input(query)
-            && let Ok(mut data) = self.cortex::<Value>("music", serde_json::json!({"query":query}))
+            && let Ok(mut data) =
+                self.cortex::<Value>("music", serde_json::json!({"query":query,"quick":!full}))
             && data["music"].as_array().is_some_and(|s| !s.is_empty())
         {
             data["cortex"] = true.into();
             return Ok(data);
         }
-        let (songs, extra) = if full {
-            std::thread::scope(|scope| {
-                let task = scope.spawn(edge);
-                let songs = music::search(&self.api.http, query, None);
-                (
-                    songs,
-                    Some(
-                        task.join()
-                            .unwrap_or_else(|_| Err("Sin resultados adicionales.".into())),
-                    ),
-                )
-            })
-        } else {
-            (music::search(&self.api.http, query, None), None)
-        };
-        if let Ok(page) = songs
+        if let Ok(page) = music::search(&self.api.http, query, None)
             && !page.items.is_empty()
         {
-            let mut payload = extra
-                .and_then(Result::ok)
-                .filter(Value::is_object)
-                .unwrap_or_else(|| serde_json::json!({}));
-            payload["music"] = Value::Array(page.items);
-            payload["musicContinuation"] = serde_json::json!(page.next);
-            payload["videosContinuation"] = Value::Null;
-            payload["continuation"] = Value::Null;
-            return Ok(payload);
+            return Ok(
+                serde_json::json!({"music":page.items,"musicContinuation":page.next,"direct":true}),
+            );
         }
-        extra.unwrap_or_else(edge)
+        if full && self.route.allow_fallback() {
+            edge()
+        } else {
+            Err("El catálogo no respondió. Se mantiene la búsqueda local.".into())
+        }
     }
     // Older Edge deployments do not yet include reference lengths. Cortex
     // already exposes metadata-only matches, without a stream or a download.
@@ -582,6 +566,7 @@ impl Session {
         }
         let payload = self.music_query(query, full)?;
         let mut found = parse(&payload);
+        found.needs_extras |= payload["direct"] == true;
         if let Some(items) = payload["music"].as_array()
             && let Some((id, name)) = music::exact_artist(query, items)
         {

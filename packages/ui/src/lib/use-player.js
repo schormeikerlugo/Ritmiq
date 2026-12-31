@@ -27,13 +27,14 @@ import { supabase } from './supabase.js';
 import {
   getLanBaseUrlSync, pingLan, getTunnelUrlSync, withTokenInUrl,
   getSignedStreamUrl, getServerUrlSync, tokenFor,
-  prewarmStream,
+  prewarmStream, primeTickets,
 } from './lan-client.js';
 import { getLocalBlobUrl, getJamBlobUrl, cacheJamTrack } from './local-downloads.js';
 import { ensureServerPairing, getDeviceToken, getAutoPairResult } from './device.js';
 import { registerAudioPrime } from './audio-prime.js';
 import { recordPlaybackMetric } from './playback-metrics.js';
 import { isLowPerf } from './perf-mode.js';
+import { replayURL,streamReplay } from './replay.js';
 import { coverOf } from './track-art.js';
 
 /**
@@ -360,6 +361,10 @@ function buildResolveDeps(track) {
   const ephemeral = isEphemeralTrack(track);
   return {
     getLocalUrl: async () => {
+      if (isDesktop && track.isDownloaded && !ephemeral) {
+        const local=await resolveLocalUrl(track);
+        if(local)return local;
+      }
       if (!isDesktop && !ephemeral) {
         // 1) Descarga REAL del usuario (audioBlobs).
         const blobUrl = await getLocalBlobUrl(track.id);
@@ -370,6 +375,10 @@ function buildResolveDeps(track) {
           const jamUrl = await getJamBlobUrl(track.ytId);
           if (jamUrl) return jamUrl;
         }
+      }
+      if (!ephemeral && track.ytId) {
+        const {data:{session}}=await supabase.auth.getSession();
+        return replayURL(session?.user?.id,track);
       }
       return null;
     },
@@ -1032,6 +1041,14 @@ export function usePlayerEngine() {
     // Si el usuario activó crossfade, venía sonando algo, el NUEVO track
     // está descargado y es seguro (foreground, sin EQ graph, sin jam),
     // solapamos en vez de cortar+recargar el único elemento.
+    let replay=null;
+    function cancelLoad() {
+      cancelled=true;
+      // A metadata-only refresh re-runs this effect but keeps the active
+      // audio element. Closing its MediaSource would cut the current track.
+      const next=usePlayerStore.getState().currentTrack;
+      if (!next || (next.ytId||next.id)!==fp || loadedFingerprintRef.current!==fp) replay?.stop();
+    }
     const xfade = useSettingsStore.getState().crossfadeSeconds;
     const wasPlaying = !!loadedTrackIdRef.current && usePlayerStore.getState().isPlaying;
     if (typeof window !== 'undefined' && window.__ritmiqXfadeDebug) {
@@ -1065,7 +1082,7 @@ export function usePlayerEngine() {
           try { await loadAndPlayCurrent(currentTrack, fp, () => cancelled); } catch {}
         }
       })();
-      return () => { cancelled = true; };
+      return cancelLoad;
     }
 
     // Pausar inmediatamente el track anterior — evita la race condition con
@@ -1081,7 +1098,7 @@ export function usePlayerEngine() {
 
     loadAndPlayCurrent(currentTrack, fp, () => cancelled);
 
-    return () => { cancelled = true; };
+    return cancelLoad;
 
     /**
      * Camino normal: resuelve la URL, carga y reproduce el track actual
@@ -1098,23 +1115,16 @@ export function usePlayerEngine() {
       let metricOrigin = null;
       // Un intento completo de resolver+cargar+reproducir. Devuelve true si
       // sonó, o lanza si falló (para que el caller decida reintentar).
-      async function attempt() {
-        // FIX iOS: disparar el prewarm en el servidor para que resuelva la URL
-        // pronto, pero SIN bloquear (fire-and-forget). Antes hacíamos
-        // `await prewarmStream(wait, 7000)` que alejaba play() ~7s del gesto →
-        // iOS descartaba la activación y rechazaba la reproducción (botón
-        // parpadea play/pausa sin sonar). Ahora el <audio> se desbloquea con el
-        // prime por-gesto (playNow → primeForPlayback) y el buffering ocurre
-        // dentro de backend.load() (que tiene timeout + stall-recovery), así
-        // que no necesitamos esperar al prewarm antes de arrancar.
-        if (!isDesktop) {
-          const ytId = track.ytId
-            || (typeof track.id === 'string' && track.id.startsWith('yt:') ? track.id.slice(3) : null);
-          if (ytId) { try { prewarmStream(ytId, { wait: true, timeoutMs: 7000 }); } catch {} }
-        }
+      async function attempt(retry=false) {
         const resolved = await resolveAudioSource(track, buildResolveDeps(track));
-        const { url } = resolved;
+        let { url } = resolved;
         if (isCancelled()) return false;
+        if(!retry && url.includes('replay=aac') && !isEphemeralTrack(track) && useJamStore.getState().mode==='idle'){
+          const {data:{session}}=await supabase.auth.getSession();
+          if(isCancelled())return false;
+          replay=streamReplay(session?.user?.id,track,url);
+          if(replay)url=replay.url;
+        }
         recordStreamOrigin(resolved.origin);
         metricOrigin = resolved.origin;
         // play() en PARALELO con load(), no después: Safari iOS ignora
@@ -1153,7 +1163,9 @@ export function usePlayerEngine() {
         try { invalidateReachableCache(); } catch {}
         if (isCancelled()) return;
         try {
-          await attempt();
+          replay?.stop();
+          replay=null;
+          await attempt(true);
           return; // reintento OK
         } catch (err2) {
           console.error('[player] load failed (tras reintento)', err2);
@@ -1214,6 +1226,21 @@ export function usePlayerEngine() {
     // Debounce skips; only resolve the actual next track while playing.
     const timer = setTimeout(async () => {
     try {
+      if(!nextTrack.isDownloaded && nextTrack.ytId && !isEphemeralTrack(nextTrack)){
+        const {data:{session}}=await supabase.auth.getSession();
+        const copy=await replayURL(session?.user?.id,nextTrack);
+        if(cancelled)return;
+        if(copy){
+          nextTrackRef.current=nextTrack;
+          nextUrlRef.current=copy;
+          nextLocalUrlRef.current={id:nextTrack.id,url:copy};
+          return;
+        }
+      }
+      if(usePlayerStore.getState().isPlaying && !nextTrack.isDownloaded) {
+        await primeTickets(queue.slice(nextIdx,nextIdx+3),getServerUrlSync());
+        if(cancelled)return;
+      }
       const nextYtId = nextTrack.ytId
         || (typeof nextTrack.id === 'string' && nextTrack.id.startsWith('yt:')
           ? nextTrack.id.slice(3) : null);

@@ -84,4 +84,6 @@ De `dataDir` derivan la SQLite (`ritmiq.sqlite`) y los subdirectorios
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.36 separa consultas externas de metadatos, altas y descargas. Los aciertos y las solicitudes agrupadas no ocupan capacidad adicional.
+
 - 2026-12-31 — El router de Cortex v2 usa operaciones POST autenticadas, con límites por usuario y métricas locales sin identificadores. Ver [[Cortex-v2]].

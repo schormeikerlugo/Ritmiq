@@ -69,6 +69,7 @@ tags: [migraciones, indice, postgres]
 | `20261230000000_music_catalog.sql` | [[20261230-music-catalog]]: permisos de edición de [[tracks_global]], vista previa, propuestas y originales personales de [[tracks]]. |
 | `20261231000000_search_quality.sql` | [[audio_versions]]: reportes de audio, moderación y catálogo de versiones revisadas. |
 | `20261231010000_library_delta.sql` | [[20261231-library-delta]]: revisiones y cambios por cuenta. |
+| `20261231020000_library_delta_web.sql` | [[20261231-library-delta-web]]: sincronización de PWA y Electron. |
 
 ## Cómo añadir una migración
 
@@ -79,6 +80,8 @@ tags: [migraciones, indice, postgres]
 5. Documentar en este índice + actualizar la nota de la tabla afectada.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Se publicó `library_delta_web` con permisos de lectura por cuenta.
 
 - 2026-12-31 — Aplicadas las migraciones 20261231000000 y 20261231010000 en producción. Se comprobó el registro en schema_migrations, los tres disparadores y los permisos de lectura.
 

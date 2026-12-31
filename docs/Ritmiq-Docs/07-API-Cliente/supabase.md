@@ -3,7 +3,7 @@ tipo: modulo
 capa: api
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-11
+ultima-revision: 2026-12-31
 archivo: packages/api/src/supabase.js
 tags: [api, supabase, cliente]
 ---
@@ -75,5 +75,7 @@ export function createSupabase(url, anonKey, detectSessionInUrl = false) {
 | `persistSession: false` | Usuario se cierra y se reabre la app → debe loguearse de nuevo cada vez. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — El cuarto parámetro opcional de `createSupabase` inyecta el transporte HTTP de medición del servidor. Conserva los valores del SDK para los demás clientes.
 - 2026-12-11: parámetro opcional para retornos de Supabase Auth.
 - 2026-05-22: nivel simple.

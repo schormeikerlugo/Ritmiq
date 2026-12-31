@@ -85,7 +85,7 @@ export const useLibraryStore = create((set, get) => ({
       if (isDesktop && local.length) set({ tracks: local });
       let remote;
       try {
-        remote = await pullTracks();
+        remote = await pullTracks(userId);
       } catch (e) {
         // Sin red: aceptar el estado hidratado de cache.
         console.info('[library] sin red — usando cache local');

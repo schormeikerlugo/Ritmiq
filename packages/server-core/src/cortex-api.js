@@ -1,4 +1,7 @@
 import { createHmac } from 'node:crypto';
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
+const compress = promisify(gzip);
 
 export const videoId = (v) => typeof v === 'string' && /^[\w-]{11}$/.test(v);
 const uuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v);
@@ -12,12 +15,30 @@ export function ticket({ track, video }, secret, now = Date.now()) {
 
 // Each operation has a fixed name and a bounded request body. Identity never
 // comes from the body, query parameters, or a forwarded address.
-export function cortexApi({ verify, allowed, operations }) {
+export function cortexApi({ verify, allowed, operations, touch = () => {} }) {
   const windows = new Map();
   return async (req, res, path) => {
-    const reply = (code, data) => {
-      res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' });
-      res.end(JSON.stringify(data));
+    const reply = async (code, data) => {
+      let payload = Buffer.from(JSON.stringify(data));
+      const headers = {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
+        Vary: 'Origin, Accept-Encoding',
+      };
+      if (
+        code === 200 && payload.length >= 1024 &&
+        ['/v2/music', '/v2/art', '/v2/recommendations'].includes(path) &&
+        /(?:^|,)\s*gzip\s*(?:,|$)/i.test(req.headers['accept-encoding'] ?? '')
+      ) {
+        const zip = await compress(payload, { level: 3 });
+        if (zip.length < payload.length) {
+          payload = zip;
+          headers['Content-Encoding'] = 'gzip';
+        }
+      }
+      if (res.destroyed) return;
+      res.writeHead(code, { ...headers, 'Content-Length': payload.length });
+      res.end(payload);
     };
     if (req.method !== 'POST' || !Object.hasOwn(operations, path)) return reply(404, {});
     const bearer = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization ?? '')?.[1];
@@ -25,6 +46,7 @@ export function cortexApi({ verify, allowed, operations }) {
     try {
       const user = await verify(bearer);
       if (!uuid(user?.userId) || !allowed(user)) return reply(403, {});
+      touch(user.userId);
       const now = Date.now();
       const key = `${user.userId}:${path}`;
       const window = windows.get(key);
@@ -48,8 +70,11 @@ export function cortexApi({ verify, allowed, operations }) {
       if (!body || typeof body !== 'object' || Array.isArray(body)) return reply(400, {});
       const result = await operations[path](body, user.userId);
       return result == null ? reply(400, {}) : reply(200, result);
-    } catch {
-      if (!res.headersSent) reply(503, {});
+    } catch (error) {
+      if (!res.headersSent) {
+        if (error.retryAfter) res.setHeader('Retry-After', String(error.retryAfter));
+        reply(503, error.retryAfter ? { busy: true } : {});
+      }
     }
   };
 }

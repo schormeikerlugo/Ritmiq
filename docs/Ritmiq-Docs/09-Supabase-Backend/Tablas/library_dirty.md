@@ -17,6 +17,8 @@ RLS: SELECT de la propia cuenta. Solo los triggers escriben estas tablas. RPC y 
 
 ## Notas / Changelog
 
+- 2026-12-31 — El cliente web usa el mismo conjunto de claves modificadas y eliminaciones que Native. Ver [[20261231-library-delta-web]].
+
 - 2026-12-31 — Desplegada en producción. Se verificaron cambios de título de playlist y borrado en cascada en una base aislada.
 
 - 2026-12-31 — Índice de cambios de biblioteca para Native.

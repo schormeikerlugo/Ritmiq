@@ -6,6 +6,7 @@
  */
 
 import { supabase } from './supabase.js';
+import { searchClient } from './search-client.js';
 import { lanSearch, lanMetadata, getLanBaseUrlSync, getTunnelUrlSync, getServerUrlSync, tokenFor } from './lan-client.js';
 import { randomId } from './id.js';
 import { rewriteHost } from './url-rewrite.js';
@@ -35,7 +36,7 @@ const electronApi = isElectron
       appInfo:                 () => window.ritmiq.appInfo(),
       ytMetadata:              (q) => window.ritmiq.yt.metadata(q),
       ytStreamUrl:             (q) => window.ritmiq.yt.streamUrl(q),
-      ytSearch:                (q) => window.ritmiq.yt.search(q),
+      ytSearch:                (q, options) => searchSongs(q, options),
       // Multi-tipo y por-tipo: pegamos directo a la Edge Function ya que el
       // yt-dlp embebido del desktop solo retorna videos.
       ytSearchAll:             (q) => edgeSearchAll(q),
@@ -104,20 +105,7 @@ const electronApi = isElectron
 const webApi = {
   appInfo: async () => ({ lanPort: null, audioDir: null }),
 
-  ytSearch: async (q) => {
-    // 1) Si hay LAN o Tunnel configurado, usar el lan-server del PC. Esto
-    //    es CRÍTICO en PWA móvil: el server hace prewarm de yt-dlp para los
-    //    3 primeros resultados, así el play() empieza al instante. Si solo
-    //    miramos LAN local, el móvil fuera de casa cae a Edge sin prewarm
-    //    y la primera reproducción tarda 5-10s extra.
-    if (getLanBaseUrlSync() || getTunnelUrlSync() || getServerUrlSync()) {
-      try { return await lanSearch(q); } catch (err) {
-        console.warn('[api.ytSearch] LAN/Tunnel/Server falló, intentando Edge Function', err);
-      }
-    }
-    // 2) Fallback a Edge Function search-youtube.
-    return edgeSearch(q);
-  },
+  ytSearch: (q,options) => searchSongs(q,options),
 
   ytSearchAll: (q) => edgeSearchAll(q),
   ytSearchByType: (q, type, max = 20, continuation = null) => edgeSearchByType(q, type, max, continuation),
@@ -274,33 +262,32 @@ async function edgeSearch(q) {
  * Búsqueda multi-tipo: { videos, channels, playlists } — 5 de cada.
  * @param {string} q
  */
-let unavailableUntil = 0;
-async function cortexSongs(query, next) {
-  if (Date.now() < unavailableUntil || extractYtId(query) || /@|https?:|[\\\0]|^\s*\//i.test(query)) return null;
+const musicalSearch=searchClient();
+function limitFallback(){
+  if(!musicalSearch.allowFallback())throw new Error('El catálogo está ocupado. Espera un momento antes de buscar de nuevo.');
+}
+async function searchSongs(query,{quick=false,signal}={}) {
+  const songs=await cortexSongs(query,undefined,{quick,signal,bulk:!quick});
+  if(songs) return songs.items;
+  if(quick || signal?.aborted) return [];
+  limitFallback();
+  if(isElectron) return window.ritmiq.yt.search(query);
+  if(getLanBaseUrlSync() && !getServerUrlSync()){
+    try { return await lanSearch(query); } catch { /* use metadata fallback */ }
+  }
+  return edgeSearch(query);
+}
+async function cortexSongs(query, next, {quick=false,signal,bulk=false}={}) {
+  if (extractYtId(query) || /@|https?:|[\\\0]|^\s*\//i.test(query)) return null;
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) return null;
-  try {
-    const r = await fetch('https://ritmiq.org/v2/music', {
-      method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
-      headers:{'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}`},
-      body:JSON.stringify({query,next}),
-    });
-    if (!r.ok) {
-      if (r.status !== 400) unavailableUntil=Date.now()+120000;
-      return null;
-    }
-    const result=await r.json();
-    if (!result.music?.length) return null;
-    return { items:result.music, continuation:result.musicContinuation ? `music:${result.musicContinuation}` : null };
-  } catch {
-    unavailableUntil=Date.now()+120000;
-    return null;
-  }
+  return musicalSearch.lookup(session,query,next,{quick,signal,bulk});
 }
 
 async function edgeSearchAll(q) {
   const songs=await cortexSongs(q);
   if (songs) return {videos:songs.items,videosContinuation:songs.continuation,channels:[],playlists:[],known:[]};
+  limitFallback();
   const base = import.meta.env.VITE_SUPABASE_URL;
   if (!base) throw new Error('Sin Supabase configurado');
   const url = `${base}/functions/v1/search-youtube?q=${encodeURIComponent(q)}&type=all`;
@@ -325,6 +312,7 @@ async function edgeSearchByType(q, type, max = 20, continuation = null) {
     const songs=await cortexSongs(q,continuation?.slice(6));
     if (songs) return songs;
     if (continuation) throw new Error('No se pudo continuar la búsqueda musical. Vuelve a intentarlo.');
+    limitFallback();
   }
   const base = import.meta.env.VITE_SUPABASE_URL;
   if (!base) throw new Error('Sin Supabase configurado');

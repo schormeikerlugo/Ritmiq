@@ -1,4 +1,22 @@
-# Ritmiq Native · 2.0.0-beta.24
+# Ritmiq Native · 2.0.0-beta.36
+
+### Búsqueda y reproducción · Beta.25 a Beta.36
+
+- Las sugerencias utilizan el índice de Cortex. Si la consulta directa de
+  metadatos funciona se omite la búsqueda adicional en Supabase. Se limitan a
+  seis por minuto los intentos de respaldo para búsquedas completas de canciones.
+- En los últimos 15 segundos, la cola puede solicitar en una sola operación los
+  permisos de hasta tres canciones. Las pistas descargadas y las copias disponibles
+  en caché se omiten. No se prepara audio de los resultados mientras se escribe.
+- La caché temporal se guarda por cuenta en `$XDG_CACHE_HOME/ritmiq-native/replay`.
+  GStreamer copia los bytes del flujo autorizado sin una segunda descarga. Solo
+  se conserva una pista de biblioteca si llega el archivo completo en orden y
+  con cabecera MP4. Límite: 5 GiB y 7 días; hasta 128 MiB por archivo. Un salto
+  de reproducción o un disco lento pueden descartar esa copia.
+- **Ajustes → Almacenamiento** permite comprobar el espacio y eliminar las copias
+  temporales. Las descargas explícitas siguen separadas.
+- Prueba de captura: `cargo test --locked --lib http_cache_one_request -- --ignored --nocapture`.
+  La [guía de Cortex](../server/README.md) explica las comparaciones de latencia.
 
 ### Cortex y almacenamiento · Beta.13 a Beta.24
 

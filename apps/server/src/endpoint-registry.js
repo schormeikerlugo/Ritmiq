@@ -17,6 +17,8 @@ import { createSupabase } from '@ritmiq/api/supabase';
 
 let clientPromise = null;
 let ownerUserId = null;
+let transport;
+export function setCloudTransport(value) { transport=value; }
 
 function getConfig() {
   return {
@@ -42,7 +44,7 @@ async function getOwnerClient() {
       console.warn('[endpoint-registry] sin credenciales de dueño (RITMIQ_OWNER_EMAIL/PASSWORD) — no se publica el endpoint');
       return null;
     }
-    const sb = createSupabase(cfg.url, cfg.anon);
+    const sb = createSupabase(cfg.url, cfg.anon, false, transport);
     try {
       if (cfg.accessToken) {
         await sb.auth.setSession({

@@ -63,6 +63,7 @@ export const useSearchStore = create((set, get) => ({
     set({ query, loading: true, error: null, videosContinuation: null, expandedTabs: new Set() });
     try {
       const payload = await api.ytSearchAll(query);
+      if(get().query!==query)return;
       set({
         videos: payload?.videos ?? [],
         channels: payload?.channels ?? [],
@@ -72,6 +73,7 @@ export const useSearchStore = create((set, get) => ({
         loading: false,
       });
     } catch (err) {
+      if(get().query!==query)return;
       console.warn('[search] falló', err?.message);
       set({ loading: false, error: String(err?.message ?? err) });
     }
@@ -88,6 +90,7 @@ export const useSearchStore = create((set, get) => ({
     set({ loadingMore: true });
     try {
       const r = await api.ytSearchByType(query, type, 30);
+      if(get().query!==query)return;
       const items = r?.items ?? [];
       const next = new Set(expandedTabs); next.add(type);
       if (type === 'videos') {
@@ -111,6 +114,7 @@ export const useSearchStore = create((set, get) => ({
     set({ loadingMore: true });
     try {
       const r = await api.ytSearchByType(query, 'videos', 30, videosContinuation);
+      if(get().query!==query)return;
       const more = r?.items ?? [];
       // Dedupe por id para no repetir videos entre páginas.
       const seen = new Set(videos.map((v) => v.id));

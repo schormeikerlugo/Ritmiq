@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-07-17
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/stores/search.js
 tags: [store, busqueda, youtube, persistencia, paginacion]
 ---
@@ -77,5 +77,7 @@ if (get().query === query && get().videos.length > 0) return;
 | `fetchMore` con append en vez de reemplazo | Lista crece indefinidamente; duplicados si el usuario pagina varios tipos. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — Se descartan respuestas antiguas cuando cambia la consulta, también al paginar y ampliar pestañas.
 - 2026-07-17: estado UI persistente (`activeTab`/`scrollTop`); paginación real (`videosContinuation`, `loadMoreVideos` con append+dedupe, `expandedTabs`). Ver [[SearchView]], [[search-youtube]]. Commits `d5ba010`, `9ce7ab5`.
 - 2026-05-22: nivel simple.

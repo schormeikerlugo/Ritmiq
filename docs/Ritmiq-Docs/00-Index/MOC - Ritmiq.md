@@ -99,4 +99,6 @@ LIMIT 20
 
 ## Notas / Changelog
 
+- 2026-12-31 — [[Cortex-Rendimiento-Beta36]] recoge resultados por LAN y HTTPS, la prueba de 100 cuentas y los límites aplicados.
+
 - 2026-12-31 — [[Cortex-v2]] reúne las rutas de metadatos, caché persistente, credenciales y servicios de escucha de Beta.24.

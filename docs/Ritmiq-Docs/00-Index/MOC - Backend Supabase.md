@@ -50,4 +50,6 @@ SORT file.name ASC
 
 ## Notas / Changelog
 
+- 2026-12-31 — [[20261231-library-delta-web]] extiende la lectura diferencial de GTK con los campos que necesita la UI web.
+
 - 2026-12-31 — [[20261231-library-delta]]: [[library_clock]] y [[library_dirty]] para sincronización incremental. Ver [[Cortex-v2]].

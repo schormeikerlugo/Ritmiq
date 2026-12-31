@@ -12,6 +12,16 @@
 
 import { supabase } from './supabase.js';
 import { rewriteHost } from './url-rewrite.js';
+import { libraryDelta } from './library-delta.js';
+
+const delta=libraryDelta(since=>supabase.rpc('library_delta_web',{p_since:since}));
+
+export async function pullListsAndContents(owner) {
+  const snapshot=await delta(owner);
+  if(snapshot)return {lists:snapshot.lists.map(rowToPlaylist),contents:snapshot.contents};
+  const [lists,contents]=await Promise.all([pullPlaylists(owner),pullPlaylistContents()]);
+  return {lists,contents};
+}
 
 /**
  * @typedef {import('@ritmiq/core/types').Track} Track
@@ -56,7 +66,9 @@ function trackToRow(t) {
 }
 
 /** @returns {Promise<Track[]>} */
-export async function pullTracks() {
+export async function pullTracks(owner) {
+  const snapshot=await delta(owner);
+  if(snapshot)return snapshot.songs.map(rowToTrack);
   const result = [];
   for (;;) {
     const { data, error } = await supabase.from('tracks').select('*')

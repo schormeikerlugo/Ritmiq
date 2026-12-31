@@ -70,6 +70,10 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Medición de captura desde un servidor HTTP sintético y resultados de las pruebas por versión: [[Cortex-Rendimiento-Beta36]].
+
+- 2026-12-31 — `Engine::observe_source` permite copiar el flujo firmado en un canal acotado y guardar únicamente un MP4 completo. Un salto o un disco lento descartan el intento.
+
 - 2026-12-31 — `scripts/audio-test.py --measure 20 --settle 15` separa la carga inicial de la medición. El valor predeterminado sigue siendo 3 s. Cada muestra registra el intervalo de estabilización.
 
 - 2026-12-31 — Engine::first_buffer instala una sonda de un solo uso en la salida. Diagnóstico muestra los milisegundos hasta el primer PCM. Ver [[Cortex-v2]].

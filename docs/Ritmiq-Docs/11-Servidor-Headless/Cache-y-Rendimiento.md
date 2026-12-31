@@ -22,6 +22,8 @@ tags:
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.36: búsqueda FTS5 de títulos, artistas y álbumes; 24 consultas externas ordinarias y reserva temporal. [[Cortex-Rendimiento-Beta36]] incluye resultados y comparación.
+
 - 2026-12-31 — Caché RAM + SQLite de resultados musicales, ventanas de revalidación y rangos HTTP coherentes para archivo y flujo progresivo. El servidor 24/7 deja de publicar URLs globales. Ver [[Cortex-v2]].
 - 2026-12-30: `music-catalog.js` implementa comprobantes de entrega y procesa correcciones aprobadas desde `music_jobs`. La caché de audio se mantiene. Véase [[20261230-music-catalog]].
 

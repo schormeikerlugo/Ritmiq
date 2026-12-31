@@ -281,6 +281,8 @@ sequenceDiagram
 
 ## Notas / Changelog
 
+- 2026-12-31 — El reproductor usa primero descargas y copias temporales. En MediaSource compatible, una reproducción de AAC fragmentado genera una copia sin segunda petición. Un cambio de metadatos conserva el flujo activo.
+
 - 2026-12-31 — El reproductor obtiene una URL firmada para pistas de biblioteca de Cortex mediante `getSignedStreamUrl(trackId,base,video)`. Para peticiones efímeras mantiene la ruta del dispositivo.
 
 - 2026-12-31 — La preparación de la próxima URL espera 1,2 s y evita descargas automáticas al saltar. El transporte de audio mediante Supabase se habilita de forma explícita. Ver [[Cortex-v2]].

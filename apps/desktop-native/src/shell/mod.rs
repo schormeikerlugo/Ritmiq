@@ -2,6 +2,7 @@
 mod access;
 mod account;
 mod art;
+mod audio_cache;
 mod audio_check;
 mod catalog;
 mod collection;

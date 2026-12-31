@@ -203,7 +203,7 @@ impl Engine {
         let uri = glib::filename_to_uri(path, None).map_err(|e| e.to_string())?;
         Self::play_uri(&uri, sink, on_event)
     }
-    fn play_uri(
+    pub(crate) fn play_uri(
         uri: &str,
         sink: &gst::Element,
         on_event: impl Fn(Event) + 'static,
@@ -284,6 +284,15 @@ impl Engine {
         })
     }
 
+    pub(crate) fn observe_source(&self, start: impl Fn(&gst::Pad) + Send + Sync + 'static) {
+        self.pipeline.connect("source-setup", false, move |args| {
+            let source = args[1].get::<gst::Element>().ok()?;
+            if source.factory().is_some_and(|f| f.name() == "souphttpsrc") {
+                start(&source.static_pad("src")?);
+            }
+            None
+        });
+    }
     pub fn set_playing(&self, playing: bool) -> Result<(), String> {
         self.pipeline
             .set_state(if playing {

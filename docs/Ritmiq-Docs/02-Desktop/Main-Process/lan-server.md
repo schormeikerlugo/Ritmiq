@@ -398,6 +398,8 @@ sequenceDiagram
 
 ## Notas / Changelog
 
+- 2026-12-31 — Las búsquedas del servidor 24/7 por /yt/search comparten el motor musical de /v2/music. El proceso de Electron conserva su respaldo local.
+
 - 2026-12-31 — Las sesiones privadas se limitan a metadatos. Los rangos de archivo se validan y admiten HEAD. Se eliminan las resoluciones especulativas al buscar. Ver [[Cortex-v2]].
 - 2026-12-30: con `catalogServer: false`, el token del dueño de Electron permite servir sus pistas por `/stream` y `/download` con la compatibilidad sin firma desactivada.
 - 2026-10-12: **descarga progresiva compartida** (`progressive-audio.js`) sustituye a `proxyAudioWithCache` (tee); `serveYouTube()` unifica todos los caminos de `/stream`; `downloadSharedAudio` espera la descarga progresiva en curso; prewarm-download resuelve la URL y usa `dur=` como guard; `prefetch(ids, { limit })` expuesto en el objeto devuelto (prefetch de bibliotecas); `schedulePrewarmDownload(..., { background })`; fix `/yt/prewarm?wait=1` con resolución en vuelo; limpieza de `.prog-*.part` al arrancar. Ver [[Cache-y-Rendimiento]], ADR-039.

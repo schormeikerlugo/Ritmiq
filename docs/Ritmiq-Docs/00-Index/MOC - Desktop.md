@@ -9,7 +9,7 @@ tags: [moc, desktop]
 
 # MOC — Desktop
 
-- Producción: `apps/desktop/` (Electron 1.14.0).
+- Producción: `apps/desktop/` (Electron 1.15.1).
 - [[Desktop-Native-Busqueda]] — Beta.24: búsqueda en [[Cortex-v2]], discografías, pistas individuales y caché de carátulas.
 - [[Desktop-Native-Distribucion]] — Beta.1: instalación paralela, firmas, actualizaciones y reversión del cliente GTK.
 - [[Desktop-Native-Catalogo]] — escucha, búsqueda, importación, recomendaciones y edición del catálogo en GTK.
@@ -52,6 +52,8 @@ SORT file.folder, file.name ASC
 
 
 ## Notas / Changelog
+
+- 2026-12-31 — Native Beta.36 y Electron 1.15.1: caché temporal, permisos en lote y búsqueda unificada. Ver [[Cortex-Rendimiento-Beta36]].
 
 - 2026-12-31 — Electron 1.14.0 publicado por el canal firmado de [[Desktop-Linux]]. La instalación en Arch quedó verificada. La laptop Fedora estaba sin conexión.
 

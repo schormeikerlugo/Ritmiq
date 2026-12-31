@@ -22,8 +22,12 @@ import { attachDelivery, catalogWorker } from './music-catalog.js';
 import { createMetrics } from './metrics.js';
 import { maintenance } from './maintenance.js';
 import { cortexApi, ticket, videoId } from './cortex-api.js';
-import { fetchMusic, normalizeMusic } from './music-index.js';
-import { metadataCache, musicTTL } from './metadata-cache.js';
+import { musicSearch } from './music-search.js';
+import { workload, nextJob, Busy } from './workload.js';
+import { traffic } from './traffic.js';
+import { cloudMeter } from './cloud-meter.js';
+let cloudFetch=(...args)=>fetch(...args);
+import { metadataCache } from './metadata-cache.js';
 import { musicAccount, youtubeSession } from './music-account.js';
 import { catalogue } from './catalogue.js';
 import { listening } from './listening.js';
@@ -175,7 +179,7 @@ async function notifyAccessRequest({ supabaseUserId, email, displayName }) {
   const adminUrl = (process.env.RITMIQ_ADMIN_URL || 'https://ritmiq.org/admin').trim();
   for (const to of admins) {
     try {
-      const r = await fetch(`${SUP}/functions/v1/notify-access-request`, {
+      const r = await cloudFetch(`${SUP}/functions/v1/notify-access-request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${supabaseUserJwt}` },
         body: JSON.stringify({ toUserId: to, requesterId: supabaseUserId, email, name: displayName, adminUrl }),
@@ -292,7 +296,7 @@ export async function publishTrackMetaFromMain(meta) {
   }
 
   try {
-    const res = await fetch(`${SUP}/functions/v1/publish-track-meta`, {
+    const res = await cloudFetch(`${SUP}/functions/v1/publish-track-meta`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -351,7 +355,7 @@ async function publishTrackArt(row) {
   const SUP = process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
   const ANON = process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
   if (!SUP || !ANON || !supabaseUserJwt) return;
-  const res = await fetch(`${SUP}/rest/v1/track_art?on_conflict=yt_id`, {
+  const res = await cloudFetch(`${SUP}/rest/v1/track_art?on_conflict=yt_id`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -381,7 +385,7 @@ async function publishTrackLyrics(row) {
   const SUP = process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '';
   const ANON = process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY ?? '';
   if (!SUP || !ANON || !supabaseUserJwt) throw new Error('sin sesión de servidor');
-  const res = await fetch(`${SUP}/rest/v1/track_lyrics?on_conflict=yt_id`, {
+  const res = await cloudFetch(`${SUP}/rest/v1/track_lyrics?on_conflict=yt_id`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -410,7 +414,7 @@ async function publishToGlobalCache(ytId, url, expiresAtMs) {
 
   try {
     const expiresAt = new Date(expiresAtMs).toISOString();
-    const res = await fetch(`${SUP}/functions/v1/publish-stream-url`, {
+    const res = await cloudFetch(`${SUP}/functions/v1/publish-stream-url`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -477,7 +481,7 @@ async function readGlobalCachedUrl(ytId) {
     const timer = setTimeout(() => ac.abort(), 1500);
     let res;
     try {
-      res = await fetch(
+      res = await cloudFetch(
         `${SUP}/functions/v1/get-stream-url?ytId=${encodeURIComponent(ytId)}`,
         {
           method: 'GET',
@@ -644,7 +648,7 @@ export async function startLanServer({
   const lyricsSync = createLyricsSync({ db, ytOpts, publish: publishTrackLyrics, whisper });
   async function catalogRequest(path, body) {
     if (!supabaseUserJwt) throw new Error('sin sesión de servicio');
-    const r = await fetch(`${supaUrl}/${path}`, {
+    const r = await cloudFetch(`${supaUrl}/${path}`, {
       method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
       headers: { 'Content-Type': 'application/json', apikey: process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY,
         Authorization: `Bearer ${supabaseUserJwt}` },
@@ -740,8 +744,9 @@ export async function startLanServer({
   }
 
   // Shared jobs and caches are never populated from personal sessions.
-  function ytOptsFor() {
-    return { ...ytOpts, cookiesFile: undefined, cookiesFromBrowser: undefined };
+  function ytOptsFor(principal) {
+    return { ...ytOpts, cookiesFile: undefined, cookiesFromBrowser: undefined,
+      owner: principal?.supabase_user_id ?? principal?.device_id };
   }
 
   // ── Rate limit en pareo (5/min/IP) ─────────────────────────────────
@@ -815,7 +820,7 @@ export async function startLanServer({
       try { return await prog.finished; } catch { /* cae a yt-dlp */ }
     }
 
-    const promise = (async () => {
+    const promise = workers.run('download',dlOpts?.owner ?? 'background',async () => {
       const outBase = join(sharedAudioDir, ytId);
       const t0 = Date.now();
       console.log(`[lan-server] download ${ytId} START`);
@@ -835,7 +840,7 @@ export async function startLanServer({
       });
       console.log(`[lan-server] download ${ytId} OK en ${Date.now() - t0}ms (${size} bytes)`);
       return finalPath;
-    })().finally(() => {
+    }).finally(() => {
       inflightDownloads.delete(ytId);
     });
 
@@ -1108,9 +1113,9 @@ export async function startLanServer({
   function scheduleNext() {
     if (running >= MAX_CONCURRENT) return;
     if (waitQueue.length === 0) return;
-    // Orden descendente por prioridad — saca el de mayor prioridad.
-    waitQueue.sort((a, b) => b.priority - a.priority);
-    const job = waitQueue.shift();
+    const job = nextJob(waitQueue,runningJobs,MAX_CONCURRENT);
+    if(!job)return;
+    metrics.observe('audio.queue',performance.now()-job.enqueued);
     running++;
     runningJobs.add(job);
     job.run();
@@ -1214,6 +1219,8 @@ export async function startLanServer({
 
     const job = {
       ytId,
+      owner:dlOpts?.owner ?? 'background',
+      enqueued:performance.now(),
       priority,
       childPromise: null,   // promise de getStreamUrl (con .kill())
       cancel: () => rejectFn(new Error('cancelled (low priority evicted)')),
@@ -1346,8 +1353,43 @@ export async function startLanServer({
   }
 
   const metrics = createMetrics();
+  const usage=cloudMeter(db);
+  if(catalogServer)cloudFetch=usage.measured;
+  const bandwidth=traffic();
+  const workers = workload({report:metrics.observe});
+  const grantOwners=new Map();
+  const replayTypes=new Map();
   const cached = metadataCache(db,{report:name=>metrics.observe(`metadata.${name}`,0)});
+  const searchMusic = musicSearch({cached,songs,report:metrics.observe,workers});
+  async function issueTicket(body,owner) {
+    if(body.track===`yt:${body.video}` && !findSharedAudio(db,body.video)) return null;
+    const out=ticket(body, STREAM_SIGNING_SECRET);
+    if(out){
+      if(grantOwners.size>=4096)grantOwners.delete(grantOwners.keys().next().value);
+      grantOwners.set(out.sig, owner);
+      const file=findSharedAudio(db,body.video);
+      if(!body.track.startsWith('yt:') && file?.size>0 && file.size<=32*1024*1024 && file.filePath.endsWith('.m4a')){
+        const key=body.video+':'+file.size;
+        if(!replayTypes.has(key)){
+          let handle;
+          try{
+            handle=await open(file.filePath,'r');
+            const header=Buffer.alloc(16384);
+            const {bytesRead}=await handle.read(header,0,header.length,0);
+            const bytes=header.subarray(0,bytesRead);
+            if(replayTypes.size>=1024)replayTypes.clear();
+            replayTypes.set(key,bytes.toString('ascii',4,8)==='ftyp' && bytes.includes('mvex') && bytes.includes('mp4a'));
+          }catch{ /* playback still works without local capture */ }
+          finally{await handle?.close().catch(()=>{});}
+        }
+        if(replayTypes.get(key))out.replay='aac';
+      }
+    }
+    return out;
+  }
+  const account=musicAccount(db,(id,cookiesFile)=>getMetadata(id,{...ytOptsFor(),cookiesFile}));
   const v2 = cortexApi({
+    touch:metrics.touch,
     verify: async token => {
       const user = await jwtVerifier.verify(token);
       if (!user || !Number.isFinite(user.payload.exp) || user.payload.role !== 'authenticated') return null;
@@ -1362,35 +1404,42 @@ export async function startLanServer({
       '/v2/history': listens.history,
       '/v2/stats': listens.stats,
       '/v2/recommendations': listens.recommend,
-      '/v2/account': musicAccount(db,(id,cookiesFile)=>getMetadata(id,{...ytOptsFor(),cookiesFile})),
-      '/v2/ticket': body => {
-        if (body.track===`yt:${body.video}` && !findSharedAudio(db,body.video)) return null;
-        return ticket(body, STREAM_SIGNING_SECRET);
+      '/v2/account': (body,owner) => body.action==='metadata'
+        ? workers.run('registration',owner,()=>account(body,owner)):account(body,owner),
+      '/v2/ticket': issueTicket,
+      '/v2/tickets': async ({items},owner) => {
+        if(!Array.isArray(items) || items.length<1 || items.length>5 ||
+            items.some(item=>!item || typeof item.track!=='string' || !videoId(item.video)))return null;
+        const grants=new Map();
+        const tickets=await Promise.all(items.map(item=>{
+          const key=item.track+':'+item.video;
+          if(!grants.has(key))grants.set(key,issueTicket(item,owner));
+          return grants.get(key);
+        }));
+        return {tickets};
       },
       '/v2/spotify': ({id}) => typeof id==='string' && /^[a-zA-Z0-9]{10,40}$/.test(id)
         ? fetchSpotifyPlaylist(`https://open.spotify.com/playlist/${id}`) : null,
       '/v2/art': ({ids}) => Array.isArray(ids) && ids.length<=100 && ids.every(videoId)
         ? [...new Set(ids)].map(id=>art.get(id)).filter(Boolean) : null,
-      '/v2/metadata': async ({video}) => {
+      '/v2/metadata': async ({video},owner) => {
         if(!videoId(video)) return null;
         const known=songs.get(video);
         if(known) return known;
-        const result=await cached('public-metadata',video,async()=>({items:[await getMetadata(video,ytOptsFor())]}),30*86400_000);
+        const result=await cached('public-metadata',video,()=>workers.run('registration',owner,
+          async()=>({items:[await getMetadata(video,ytOptsFor())]})),30*86400_000);
         return result.items[0];
       },
-      '/v2/music': async body => {
-        const query=normalizeMusic(body);
-        if(!query) return null;
-        const result=await cached('music-v1',query,async()=>songs.index(await fetchMusic(query)),musicTTL(query));
-        return songs.apply(result);
-      },
+      '/v2/music': searchMusic,
     },
   });
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-      const category = /^\/(stream|download|art|yt|v2|lyrics)\//.exec(url.pathname)?.[1];
+      const category = /^\/v2\/(music|ticket|tickets|metadata|plays|history|stats|recommendations|account|art|spotify)$/.exec(url.pathname)?.[1]
+        ?? /^\/(stream|download|art|yt|v2|lyrics)\//.exec(url.pathname)?.[1];
       if (category && req.method !== 'OPTIONS') metrics.attach(res, category);
+      if(catalogServer)bandwidth.attach(req,res,category);
 
       // CORS — restringido a orígenes esperados (PWA Vercel + dev local).
       // Reflejamos el origin si pertenece a una lista blanca; si no, '*'
@@ -1438,7 +1487,8 @@ export async function startLanServer({
       if (catalogServer && url.pathname.startsWith('/v2/')) return await v2(req,res,url.pathname);
       if (url.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, service: 'ritmiq', version: '0.1.0', api:catalogServer ? 2 : 1 }));
+        res.end(JSON.stringify({ ok: true, service: 'ritmiq', version: '0.1.0', api:catalogServer ? 2 : 1,
+          release:catalogServer?'beta36':'desktop', features:catalogServer?['music-index','batch','gzip']:[] }));
         return;
       }
 
@@ -1458,7 +1508,9 @@ export async function startLanServer({
         }
         if (url.pathname === '/admin/api/metrics' && req.method === 'GET') {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          return res.end(JSON.stringify(metrics.snapshot()));
+          return res.end(JSON.stringify({...metrics.snapshot(),cloud:usage.snapshot(),current:{...metrics.current(),workers:workers.snapshot(),traffic:bandwidth.snapshot(),
+            resolutions:running,waiting:waitQueue.length,downloads:inflightDownloads.size,
+            prewarm:prewarmDlQueue.length+prewarmDlRunning}}));
         }
         // GET /admin/api/state → dispositivos + solicitudes pendientes.
         if (url.pathname === '/admin/api/state' && req.method === 'GET') {
@@ -1827,6 +1879,7 @@ export async function startLanServer({
         // cualquier cuenta aprobada pueda importar (antes daba 401 a no-owners).
         url.pathname === '/spotify/playlist';
       const principal = isMusicEndpoint ? authorizeDeviceOrOwner(req, url) : null;
+      if(principal?.supabase_user_id)metrics.touch(principal.supabase_user_id);
       const isDeviceAuth = isMusicEndpoint && principal != null;
       if (!isSignedStreamRequest && !isCompatExempt && !isDeviceAuth && !isAuthorized(req, url)) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -1837,6 +1890,16 @@ export async function startLanServer({
       if (url.pathname === '/yt/search') {
         const q = url.searchParams.get('q');
         if (!q) { res.writeHead(400).end('q required'); return; }
+        if (catalogServer) {
+          try {
+            const result=await searchMusic({query:q},principal?.supabase_user_id ?? principal?.device_id ?? 'legacy');
+            if (!result) return res.writeHead(400).end();
+            res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'private, no-store'});
+            return res.end(JSON.stringify({items:result.music.slice(0,20)}));
+          } catch {
+            return res.writeHead(503,{'Retry-After':'2'}).end();
+          }
+        }
         const opts = ytOptsFor(principal);
         const cacheKey = normalizeQuery(q);
         const now = Date.now();
@@ -2258,12 +2321,14 @@ export async function startLanServer({
         // Miss → descargar con yt-dlp. Coalesce: si otro cliente pide el
         // mismo ytId al mismo tiempo, esperan ambos al mismo trabajo.
         try {
-          const filePath = await downloadSharedAudio(ytId, ytOptsFor(principal));
+          const filePath = await downloadSharedAudio(ytId, ytOptsFor(principal ?? {
+            supabase_user_id:grantOwners.get(url.searchParams.get('sig'))}));
           if (principal && principal.owner !== true) {
             try { logActivity(db, { deviceId: principal.device_id, action: 'download', trackId, ytId }); } catch {}
           }
           return serveLocalFile(req, res, filePath);
         } catch (err) {
+          if(err instanceof Busy)return res.writeHead(503,{'Retry-After':'2'}).end();
           console.warn(`[lan-server] download ${ytId} FAIL`, err.message);
           res.writeHead(502, { 'Content-Type': 'application/json' });
           // Opcion B: mensaje user-friendly. El stderr crudo de yt-dlp se
@@ -2357,7 +2422,8 @@ export async function startLanServer({
           if (localRow?.yt_id === ytId && localRow?.is_downloaded && localRow.file_path && existsSync(localRow.file_path)) {
             return serveLocalFile(req, res, localRow.file_path);
           }
-          if (ytId) return serveYouTube(req, res, ytId, null, `${trackId} ytId=${ytId}`);
+          if (ytId) return serveYouTube(req, res, ytId, {
+            owner:grantOwners.get(url.searchParams.get('sig'))}, `${trackId} ytId=${ytId}`);
           res.writeHead(404).end('source unavailable');
           return;
         }
@@ -2435,6 +2501,7 @@ export async function startLanServer({
 
   return {
     port: actualPort,
+    cloudFetch:usage.measured,
     /** Suscribe al renderer a nuevos pair requests (para notificacion + UI). */
     onPairRequest,
     /** Prefetch de bibliotecas a shared-audio (servidor 24/7). */
@@ -2696,7 +2763,9 @@ export async function serveLocalFile(req,res,filePath) {
       ...(partial?{'Content-Range':`bytes ${start}-${end}/${size}`}:{})
     });
     if (req.method==='HEAD') return res.end();
-    await pipeline(file.createReadStream({start,end}),res);
+    const source=file.createReadStream({start,end,highWaterMark:res.pace?16384:65536});
+    if(res.pace)await pipeline(source,res.pace,res);
+    else await pipeline(source,res);
   } catch (e) {
     if (!res.headersSent && !res.destroyed) res.writeHead(e.code==='ENOENT'?404:500).end();
     else res.destroy();

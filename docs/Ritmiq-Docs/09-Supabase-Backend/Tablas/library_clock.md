@@ -17,6 +17,8 @@ RLS: SELECT de la propia cuenta. Solo los triggers escriben estas tablas. RPC y 
 
 ## Notas / Changelog
 
+- 2026-12-31 — [[20261231-library-delta-web]] reutiliza la revisión existente con una vista estable para PWA y Electron.
+
 - 2026-12-31 — Desplegada en producción. Una edición con la misma identidad incrementa una revisión. Se comprobó el aislamiento de dos cuentas en PostgreSQL temporal.
 
 - 2026-12-31 — Índice de cambios de biblioteca para Native.

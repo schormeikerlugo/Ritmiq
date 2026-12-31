@@ -110,11 +110,18 @@ export function TopBar() {
 
     const myReq = ++reqRef.current;
     let cancelled = false;
+    if (q.length < 3 || q.length > 160 || /@|https?:|[\\\0]|^\s*\//i.test(q)) {
+      setResults([]);
+      setBusy(false);
+      setOpen(local.length>0);
+      return;
+    }
+    const controller=new AbortController();
 
     const timer = setTimeout(async () => {
       setBusy(true);
       try {
-        const items = await api.ytSearch(q);
+        const items = await api.ytSearch(q,{quick:true,signal:controller.signal});
         if (cancelled || reqRef.current !== myReq) return;
         // Dedupe: filtra videos cuyo ytId ya esta en la lib (no duplicar).
         const filtered = dedupeByYtId(items, local);
@@ -138,6 +145,7 @@ export function TopBar() {
 
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [value, libraryTracks]);

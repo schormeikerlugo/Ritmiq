@@ -104,7 +104,53 @@ En *Ajustes → Servidor de reproducción* el usuario elige el **Modo de conexi�
 
 El indicador "Conectado a" muestra el endpoint activo (LAN / PC túnel / Servidor).
 
-## Cortex v2 · Beta.24
+## Cortex v2 · Beta.36
+
+### Búsqueda y capacidad
+
+El catálogo usa SQLite FTS5 para resolver sugerencias y dar resultados parciales
+si el proveedor falla. El cliente anterior `/yt/search` recibe el formato `items`.
+`POST /v2/tickets` firma hasta cinco pistas en orden. Los clientes preparan hasta tres.
+Solo las respuestas de metadatos públicos de más de 1 KiB se comprimen en gzip.
+
+El límite ordinario para búsquedas externas es 24 simultáneas, con tres por cuenta.
+La primera consulta pendiente de otra cuenta puede usar una de 76 reservas
+temporales. Se repone una por segundo; cada cuenta puede utilizar una por minuto.
+Un fallo de proveedor suspende la reserva durante un minuto. Las sugerencias,
+discografías, metadatos de registro y descargas tienen límites independientes.
+Si se agotan, se intenta responder con datos indexados. Sin resultados disponibles
+se devuelve 503 con Retry-After. La cola de resolución de audio es independiente.
+
+`RITMIQ_BACKGROUND_MBPS` limita las descargas remotas concurrentes a 4 Mbps
+en conjunto por defecto mientras se transmite audio remoto y durante 2 s después.
+No se limita el audio interactivo, las descargas LAN ni la red de otros servicios.
+El panel `/admin` utiliza métricas del proceso y contadores mensuales de Cortex.
+`RITMIQ_SB_FUNCTION_QUOTA` y `RITMIQ_SB_BYTES_QUOTA` permiten ajustar las alertas
+del 50 %, 75 % y 90 %. El consumo visible es parcial y no sustituye la facturación.
+
+### Medición por versión
+
+Desde la raíz, `python3 -B apps/server/scripts/stage-cortex.py beta36` crea una
+imagen sobre la base local fijada de Cortex. Ejecuta las pruebas de HTTP, SQLite
+y carga en un contenedor separado, sin red externa ni el volumen de usuarios.
+La activación requiere un manifiesto con la etiqueta verificada y `--activate`.
+Antes se valida una copia de SQLite y se descarta el cambio si hay conexiones.
+Después se compara con el último registro en `~/.local/state/ritmiq-release/routes.jsonl`
+o con [la referencia inicial](benchmarks/beta36.jsonl).
+
+```sh
+python3 -B apps/server/scripts/compare-routes.py beta36 --rounds 5 \
+  --compare apps/server/benchmarks/beta36.jsonl --output /tmp/opencode/ritmiq-routes.jsonl
+```
+
+La comparación usa la cuenta de servicio en Cortex y un permiso efímero para
+leer 64 KiB de un archivo ya disponible. No ejecutar el módulo auxiliar
+`measure-routes.mjs` directamente. Los informes solo contienen agregados.
+`routes` mide dentro del servidor y desde el servidor por HTTPS. `clientAudio`
+compara la LAN y el túnel desde la PC. `--health-only` evita la autenticación.
+El código de salida 2 señala un aumento de mediana mayor del 25 % y de 5 ms
+en local o 50 ms por túnel. Repetir y revisar la red antes de atribuirlo al código.
+Las tandas breves no son una garantía del percentil 95 a largo plazo.
 
 `POST /v2/{music,metadata,art,spotify,ticket,account,plays,history,stats,recommendations}`
 requiere JWT verificado y cuenta autorizada. El cliente envía el token por HTTPS al
@@ -152,13 +198,15 @@ un contenedor desechable con WAV de silencio, sin perfil ni volumen de producci�
 
 El manifiesto [deploy/cortex-compose.yml](deploy/cortex-compose.yml) corresponde al
 host actual. Se instaló como `docker-compose.yml` en su directorio de servicio.
-Usa la imagen local `ritmiq-server:beta24-22b47ea783`, el volumen externo
+Usa la imagen local `ritmiq-server:beta36-716bcdaf45`, el volumen externo
 `server_ritmiq-data`, `.env`, `cortex.env` privado y `cortex-yt-dlp` de solo
 lectura. La ejecución directa de Node evita cambiar el binario durante el arranque.
 Este manifiesto requiere esos recursos; para construir otra imagen se utiliza el
 Dockerfile del repositorio. La precarga masiva de bibliotecas está desactivada.
 
-El respaldo de `~/ritmiq-deploy/beta24-22b47ea783/before` contiene el manifiesto
+Para volver a Beta.29 usar `~/ritmiq-deploy/beta36-716bcdaf45/before.yml` y
+el volumen actual. La copia de SQLite se conserva como `backup.sqlite`.
+El respaldo inicial de `~/ritmiq-deploy/beta24-22b47ea783/before` contiene el manifiesto
 anterior, configuración y copia del volumen con SQLite consistente. Se comprobó
 su integridad en un contenedor desechable. Para revertir, comprobar que el
 servicio está inactivo, restaurar la configuración anterior y usar la imagen

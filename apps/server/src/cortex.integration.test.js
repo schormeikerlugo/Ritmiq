@@ -67,6 +67,12 @@ test('Cortex: authorization, ranged playback, private data, restart and cache re
     new Date().toISOString(),
   );
   const ticket = await (await post('ticket', { track, video })).json();
+  const pair={track,video};
+  const batch=await (await post('tickets',{items:[pair,pair,{track:randomUUID(),video}]})).json();
+  assert.equal(batch.tickets.length,3);
+  assert.deepEqual(batch.tickets[0],batch.tickets[1]);
+  assert.notEqual(batch.tickets[0].sig,batch.tickets[2].sig);
+  assert.equal((await post('tickets',{items:Array(6).fill(pair)})).status,400);
   const link = `${base}/stream/${track}?${new URLSearchParams(ticket)}`;
   assert.equal((await fetch(link.replace(track, randomUUID()))).status, 403);
   const r = await fetch(link, { headers: { range: 'bytes=0-4095' } });

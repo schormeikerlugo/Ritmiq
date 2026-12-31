@@ -172,6 +172,8 @@ export function startTunnelKeepalive() {
 
 ## Notas / Changelog
 
+- 2026-12-31 — `primeTickets(tracks,base)` pide permisos para hasta tres canciones de biblioteca, sin audio. El permiso identifica si es posible copiar AAC fragmentado mientras se reproduce.
+
 - 2026-12-31 — getSignedStreamUrl(trackId,base,video) obtiene un permiso breve en Cortex y lo separa por usuario, host, pista y vídeo. Ya no envía el token LAN a la nube. Ver [[Cortex-v2]].
 - 2026-12-30: `tokenFor(base)` selecciona la credencial de bucle local o la del servidor HTTPS en Electron. Los mensajes de mantenimiento de `/health` no llevan credenciales.
 - 2026-11-04: `VITE_SERVER_LAN_URL` + `probeServerLan()`: si el build lo define (app de Google TV) y `/health` responde por LAN, `getServerUrlSync()` devuelve la URL local en vez del túnel. Ver [[Google-TV]].

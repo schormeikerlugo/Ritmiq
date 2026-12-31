@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — En los últimos 15 s se pueden firmar juntas hasta tres pistas de cola, omitiendo copias locales. Las solicitudes públicas de metadatos aceptan gzip con límite de 4 MiB.
+
 - 2026-12-31 — Session::fetch aplica library_delta por sesión y conserva la lectura paginada como respaldo. El alta reutiliza la representación devuelta por PostgREST. Véase [[20261231-library-delta]]. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Beta.12: La caché de imágenes se aísla por cuenta y las carátulas de descargas se protegen al optimizar. Véase [[Desktop-Native-Busqueda]].

@@ -681,7 +681,13 @@ final class Client {
         return try await musicRequest("spotify/playlist", param: .init(name: "url", value: source.link))
     }
     func search(_ query: String) async throws -> SearchResponse {
-        try await musicRequest("yt/search", param: .init(name: "q", value: query))
+        if routes.mode != .local, base("VITE_SERVER_URL")?.host == "ritmiq.org" {
+            struct Results: Decodable { let music: [SearchResponse.Hit] }
+            let session = try await authenticate()
+            let result: Results = try await request("v2/music", body: ["query": query], jwt: session.access_token, server: true)
+            return SearchResponse(items: result.music)
+        }
+        return try await musicRequest("yt/search", param: .init(name: "q", value: query))
     }
     private func musicRequest<T: Decodable>(_ path: String, param: URLQueryItem) async throws -> T {
         let original = generation
@@ -837,6 +843,7 @@ final class Client {
     func source(_ song: Song) -> URL? {
         if let demo = song.demoFile { return Bundle.main.url(forResource: demo, withExtension: "wav") }
         if let owner, let file = LocalMusic.existing(song, owner: owner) { return file }
+        if let owner, let file = ReplayCache.existing(owner: owner, song: song) { return file }
         routes.refreshIfNeeded()
         guard let endpoint = routes.current else { return nil }
         var query = endpoint.isHome ? [] : [URLQueryItem(name: "token", value: endpoint.token)]

@@ -257,6 +257,16 @@ impl Session {
         let t: serde_json::Value = self
             .cortex("ticket", json!({"track":track,"video":yt}))
             .ok()?;
+        self.store_ticket(&track, yt, base, &t)
+    }
+    fn store_ticket(
+        &self,
+        track: &str,
+        yt: &str,
+        base: &str,
+        t: &serde_json::Value,
+    ) -> Option<Url> {
+        let key = format!("{}:{base}:{track}:{yt}", self.owner);
         if t["yt"] != yt {
             return None;
         }
@@ -274,6 +284,38 @@ impl Session {
             self.route.save_ticket(key, url.clone());
         }
         Some(url)
+    }
+    pub(super) fn prime_tickets(&self, tracks: &[Identity]) {
+        let base = self.route.direct(&self.api.http).unwrap_or(CORTEX);
+        if base != HOME && base != CORTEX {
+            return;
+        }
+        let items: Vec<_> = tracks
+            .iter()
+            .filter_map(|t| {
+                let yt = t.yt.as_deref().filter(|v| valid_video(v))?;
+                let key = format!("{}:{base}:{}:{yt}", self.owner, t.id);
+                if self.route.cached_ticket(&key).is_some() {
+                    return None;
+                }
+                Some(json!({"track":t.id,"video":yt}))
+            })
+            .take(3)
+            .collect();
+        if items.len() < 2 {
+            return;
+        }
+        if let Ok(data) = self.cortex::<serde_json::Value>("tickets", json!({"items":items}))
+            && let Some(grants) = data["tickets"]
+                .as_array()
+                .filter(|g| g.len() == items.len())
+        {
+            for (item, grant) in items.iter().zip(grants) {
+                if let (Some(id), Some(video)) = (item["track"].as_str(), item["video"].as_str()) {
+                    self.store_ticket(id, video, base, grant);
+                }
+            }
+        }
     }
     pub fn stream_url(&self, track: &Identity) -> Result<Url> {
         let yt = track

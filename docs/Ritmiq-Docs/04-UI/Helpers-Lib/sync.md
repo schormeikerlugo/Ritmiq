@@ -3,7 +3,7 @@ tipo: modulo
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/lib/sync.js
 tags: [helper, sync, supabase, pull, push]
 ---
@@ -72,6 +72,8 @@ Aplica [[url-rewrite]] para que las portadas guardadas con IP loopback funcionen
 | Sin `onConflict` en upsert | Inserta duplicados si el track ya existe → error de PK violation. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — `pullTracks(owner)` y `pullListsAndContents(owner)` comparten lectura diferencial por perfil. Respaldo REST si falta la función [[20261231-library-delta-web]].
 - 2026-12-30: `pullTracks()` lee por páginas de 500 con orden estable y conserva `metadataEdited` al hidratar bibliotecas grandes.
 - 2026-12-11: el pull de playlists exige propietario; mapper compartido con Realtime y copias.
 - 2026-05-22: nivel medio.

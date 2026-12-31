@@ -39,5 +39,7 @@ El alta requiere Linux x86_64, Python 3, OpenSSL compatible con Ed25519, `system
 
 ## Notas / Changelog
 
+- 2026-12-31 — Electron 1.15.1: resultados de Cortex, caché temporal de AAC fragmentado, permisos en lote y [[20261231-library-delta-web]].
+
 - 2026-12-31 — Versión 1.14.0 firmada en la PC y publicada en Cortex. `createCortex().download({session,...})` solicita el permiso de cinco minutos por HTTPS en paralelo con la comprobación LAN; el JWT permanece fuera de la URL. Se comprobó el arranque en un perfil temporal, la firma y la actualización local. No se pudo comprobar el equipo Fedora.
 - 2026-12-30: versión 1.13.0 instalada en Arch Linux y Fedora. Verificados inicio, conservación de archivos, integridad SQLite y revisión de versiones desde el servicio de usuario.

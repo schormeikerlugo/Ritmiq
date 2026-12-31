@@ -23,7 +23,7 @@ import {
 } from '@ritmiq/server-core';
 import { CloudflaredManager, getStoredToken } from '@ritmiq/server-core/cloudflared';
 import { resolveDataDir, resolvePort } from './config.js';
-import { publishServerEndpoint, clearServerEndpoint, getOwnerAccessToken, fetchPrefetchTargets, fetchArtTargets } from './endpoint-registry.js';
+import { publishServerEndpoint, clearServerEndpoint, getOwnerAccessToken, fetchPrefetchTargets, fetchArtTargets, setCloudTransport } from './endpoint-registry.js';
 
 async function main() {
   const dataDir = resolveDataDir();
@@ -46,6 +46,7 @@ async function main() {
   let lan;
   try {
     lan = await startLanServer({ port, db, accessToken, catalogServer: true });
+    setCloudTransport(lan.cloudFetch);
   } catch (err) {
     console.error('[ritmiq-server] el LAN server no arrancó:', err?.message ?? err);
     process.exit(1);

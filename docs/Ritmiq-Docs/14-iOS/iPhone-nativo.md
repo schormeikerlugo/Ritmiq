@@ -3,7 +3,7 @@ tipo: guia
 capa: cliente
 plataforma: iOS
 estado: en-desarrollo
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: apps/ios/project.yml
 tags: [ios, swiftui, rust, avplayer]
 ---
@@ -230,6 +230,8 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+
+- 2026-12-31 — En código: el cliente consulta /v2/music por HTTPS y ReplayCache puede conservar 2 GiB de archivos temporales autorizados durante 7 días. La compilación con Xcode y la validación en iPhone quedan pendientes.
 - 2026-12-30: 1.13.0 (19). Ficha de artista, carrusel, editor, revisión previa y permisos de catálogo. Pruebas en `MusicMetadataTests` y `testArtistPanelAndSongEditor`.
 - 2026-12-30: validada la emisión de ambos perfiles con el iPhone registrado como destino explícito de `xcodebuild`.
 - 2026-12-30: renovación de firma para la app y Jam, comprobación del transporte y prueba remota con Tailscale.

@@ -190,6 +190,8 @@ Prácticamente todos los stores y hooks que realizan operaciones de red: [[libra
 
 ## Notas / Changelog
 
+- 2026-12-31 — La búsqueda rápida y completa pasa por `searchClient`. Se cancelan las sugerencias obsoletas, se agrupan búsquedas y se acota el respaldo.
+
 - 2026-12-31 — La búsqueda completa y la paginación de canciones priorizan Cortex; se conserva el respaldo anterior y las pestañas de otros tipos. Ver [[Cortex-v2]].
 - 2026-12-30: el adaptador Electron transmite el modo de servidor y confirma la entrega de Cortex antes de devolver la ruta de audio a la interfaz.
 - 2026-12-30: `rowToTrack` conserva `metadata_edited` como `metadataEdited` para distinguir correcciones personales.

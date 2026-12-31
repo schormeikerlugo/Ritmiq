@@ -549,4 +549,8 @@ Se introduce [[Cortex-v2]] con permisos breves de reproducción y metadatos púb
 
 El historial de cuentas aprobadas se copia a [[Cortex-v2]] por UUID, preservando la mayor duración registrada. Se conserva [[play_history]] para que los clientes antiguos y los disparadores de [[Racha]] y trofeos sigan recibiendo los eventos. Las compilaciones de PWA y Electron usan el modo mirror, con reintentos independientes por destino. Native conserva el modo de compatibilidad. Verificar la conciliación y la cobertura de dispositivos antes de activar la lectura exclusiva desde Cortex.
 
+## ADR-074 — Búsquedas concurrentes y protección de la reproducción (2026-12-31)
+
+Cortex separa las solicitudes de metadatos de la cola de audio. Los aciertos y duplicados comparten resultados; cada cuenta puede utilizar capacidad temporal cuando se satura la búsqueda interactiva. Las descargas por túnel comparten un límite mientras se reproduce. Los clientes preparan permisos en lote y solo guardan copias de reproducción completas. Supabase mantiene la sincronización de cambios y las funciones sociales. Cada publicación del servidor se compara con una medición anterior. Ver [[Cortex-Rendimiento-Beta36]] y [[20261231-library-delta-web]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

@@ -13,6 +13,8 @@ import { useSettingsStore, EQ_PRESETS } from '../../../stores/settings.js';
 import { EQ_BANDS } from '../../../lib/html-audio-backend.js';
 import { getSharedBackend } from '../../../lib/use-player.js';
 import { isDesktop } from '../../../lib/api.js';
+import { supabase } from '../../../lib/supabase.js';
+import { replaySize } from '../../../lib/replay.js';
 import { IS_TV } from '../../../lib/tv-nav.js';
 import { SettingsGroup } from '../SettingsGroup.jsx';
 import { SettingRow } from '../SettingRow.jsx';
@@ -183,6 +185,7 @@ export function PlaybackSection() {
         </div>
       )}
 
+      <ReplayStorage />
       {/* Toggle "Compartir resoluciones" — solo en Desktop. En PWA no
        * aplica porque el navegador no puede ejecutar yt-dlp: el usuario
        * PWA solo CONSUME del cache, no contribuye. Mostrarlo ahi seria
@@ -211,6 +214,20 @@ export function PlaybackSection() {
  * Polling cada 5s mientras el componente esta montado. Se desmonta
  * cuando el usuario sale de Settings → cero impacto en background.
  */
+function ReplayStorage() {
+  const [size,setSize]=useState(null);
+  const refresh=useCallback(async(clear=false)=>{
+    try {
+      const {data:{session}}=await supabase.auth.getSession();
+      if (session) setSize(await replaySize(session.user.id,clear));
+    }catch{setSize(null);}
+  },[]);
+  useEffect(()=>{void refresh();},[refresh]);
+  return <SettingRow label="Audio temporal"
+    description={`${size===null?'':(size/1048576).toFixed(1)+' MiB · '}Las copias de reproducción caducan en 7 días. Tus descargas se conservan.`}
+    control={<button type="button" disabled={!size} onClick={()=>refresh(true)}>Limpiar</button>}/>;
+}
+
 function PublishUrlCacheRow({ publishUrlCache, setPublishUrlCache }) {
   const [stats, setStats] = useState(null);
   const [testing, setTesting] = useState(false);

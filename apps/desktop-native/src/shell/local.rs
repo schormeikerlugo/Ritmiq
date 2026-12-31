@@ -296,7 +296,8 @@ impl Shell {
         };
         let path = path
             .filter(|p| p.is_file())
-            .or_else(|| self.preview_path(id));
+            .or_else(|| self.preview_path(id))
+            .or_else(|| self.replay_key(id).filter(|path| audio_cache::hit(path)));
         let Some(path) = path else {
             if self.preview(id, true) {
                 return;
@@ -307,7 +308,17 @@ impl Shell {
         self.open_source(id, transfers::Source::File(path));
     }
 
+    fn replay_key(&self, id: usize) -> Option<PathBuf> {
+        let catalog = self.catalog.borrow();
+        if !catalog.library.contains(&id) {
+            return None;
+        }
+        let track = catalog.cloud.tracks.get(&id)?;
+        let owner = self.cloud.session.borrow().as_ref()?.owner;
+        audio_cache::key(owner, track.id, track.yt.as_deref()?)
+    }
     pub(super) fn open_source(self: &Rc<Self>, id: usize, source: transfers::Source) {
+        let save = matches!(&source,transfers::Source::Stream(url) if url.query_pairs().any(|(key,_)|key=="sig"));
         let route = match &source {
             transfers::Source::Stream(url) if url.scheme() == "https" => "HTTPS",
             transfers::Source::Stream(_) => "LAN",
@@ -366,6 +377,9 @@ impl Shell {
                 return;
             }
         };
+        if save && let Some(path) = self.replay_key(id) {
+            audio_cache::capture(&engine, path);
+        }
         let latency = self.sound.latency.clone();
         let start = self.sound.started.get();
         engine.first_buffer(move || {

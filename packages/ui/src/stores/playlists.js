@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { api, isDesktop } from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import {
-  pullPlaylists, ensureFavorites, rowToPlaylist, pushPlaylist, deletePlaylistRemote,
+  pullListsAndContents, ensureFavorites, rowToPlaylist, pushPlaylist, deletePlaylistRemote,
   pullPlaylistContents, pushPlaylistTrack, removePlaylistTrackRemote,
   reorderPlaylistRemote, reorderPlaylistsRemote,
 } from '../lib/sync.js';
@@ -92,8 +92,7 @@ export const usePlaylistsStore = create((set, get) => ({
       // ── 2. PULL desde Supabase y refrescar cache ──
       let remote, contents;
       try {
-        remote = await pullPlaylists(userId);
-        contents = await pullPlaylistContents();
+        ({lists:remote,contents}=await pullListsAndContents(userId));
       } catch (e) {
         // Sin internet: nos quedamos con lo hidratado de Dexie.
         console.info('[playlists] sin red — usando cache local');

@@ -49,10 +49,24 @@ struct State {
     cache: Option<(Instant, Option<&'static str>)>,
     unavailable: std::collections::HashMap<&'static str, Instant>,
     tickets: std::collections::HashMap<String, (Instant, reqwest::Url)>,
+    fallback: std::collections::VecDeque<Instant>,
 }
 #[derive(Default)]
 pub(super) struct Route(Mutex<State>);
 impl Route {
+    pub fn allow_fallback(&self) -> bool {
+        let Ok(mut state) = self.0.lock() else {
+            return false;
+        };
+        state
+            .fallback
+            .retain(|t| t.elapsed() < Duration::from_secs(60));
+        if state.fallback.len() >= 6 {
+            return false;
+        }
+        state.fallback.push_back(Instant::now());
+        true
+    }
     pub fn can_query(&self, action: &'static str) -> bool {
         self.0.lock().is_ok_and(|s| {
             [action, "*"]
@@ -262,7 +276,7 @@ impl Shell {
         let clear = community::button("Limpiar caché", Icon::Trash2);
         self.click(&clear,move|s|{
             let weak=Rc::downgrade(s);let status=summary.clone();let epoch=s.cloud.epoch.get();
-            ui::confirm(&s.root,"Limpiar caché","Se eliminarán imágenes guardadas, incluidas las portadas sin conexión, y resultados en caché de este perfil. Se conservarán la música y las playlists.","Limpiar",move||{
+            ui::confirm(&s.root,"Limpiar caché","Se eliminarán el audio temporal, las portadas y las búsquedas de este perfil. Se conservarán las descargas personales y las playlists.","Limpiar",move||{
                 if let Some(s)=weak.upgrade().filter(|s|s.cloud.epoch.get()==epoch){
                     s.suggestions.reset();s.clear_search_cache();
                     s.manage_cache(&status,true,false);
@@ -281,6 +295,7 @@ impl Shell {
 
     fn manage_cache(self: &Rc<Self>, label: &gtk::Label, clear: bool, optimize: bool) {
         let art = self.cloud.art.borrow().clone();
+        let owner = self.cloud.session.borrow().as_ref().map(|api| api.owner);
         let status = label.downgrade();
         let search = self
             .cloud
@@ -290,11 +305,17 @@ impl Shell {
             .map_or(0, |db| db.search_bytes(&self.owner()));
         glib::spawn_future_local(async move {
             let info = art.storage(clear, optimize).await;
+            let audio = gtk::gio::spawn_blocking(move || {
+                owner.map_or(0, |id| audio_cache::manage(id, clear))
+            })
+            .await
+            .unwrap_or_default();
             if let Some(status) = status.upgrade() {
                 status.set_label(&format!(
-                    "{} · Búsquedas: {:.1} MiB",
+                    "{} · Búsquedas: {:.1} MiB · Audio temporal: {:.1} MiB",
                     info.as_deref().unwrap_or("Caché de imágenes no disponible"),
-                    search as f64 / 1048576.
+                    search as f64 / 1048576.,
+                    audio as f64 / 1048576.
                 ));
             }
         });

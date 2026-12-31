@@ -61,6 +61,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 
 ## Notas / Changelog
 
+- 2026-12-31 — Se incorporó `audio_cache.rs`: copias por cuenta, pista y vídeo a partir de la reproducción. Se eliminan tras siete días, al superar el límite o con limpieza explícita.
+
 - 2026-12-31 — Se reutilizan permisos de pista durante 240 s por sesión. La escucha temporal firmada requiere una copia existente. Las sugerencias priorizan el catálogo de Cortex. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Beta.12: El buscador y las importaciones de Spotify priorizan las pistas de YouTube Music. Véase [[Desktop-Native-Busqueda]].

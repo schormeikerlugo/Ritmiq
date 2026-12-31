@@ -21,6 +21,8 @@ tags: [arquitectura, build, deploy]
 
 ## Notas / Changelog
 
+- 2026-12-31 — El despliegue de Cortex verifica el respaldo y la salud del servicio. `apps/server/scripts/compare-routes.py` mide por versión y guarda resultados agregados. Ver [[Cortex-Rendimiento-Beta36]].
+
 - 2026-12-31 — Electron 1.14.0 y PWA publicados con `VITE_RITMIQ_HISTORY=mirror`. Para Vercel el proyecto ritmiq-desktop tiene la raíz en apps/desktop. En una copia de compilación limpia se incluyen ahí vercel.json, middleware.js y api/ de la raíz, y se usan los valores públicos de producción de Vite. El build filtra @ritmiq/pwa y omite scripts nativos de Electron. Verificar los recursos de la salida precompilada antes de promoverla a ritmiq.app. `.vercelignore` excluye entornos, claves y servicios privados.
 - 2026-12-30: Desktop 1.13.0, configuración pública mínima y distribución privada verificada con Cortex.
 

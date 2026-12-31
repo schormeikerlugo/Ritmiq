@@ -49,7 +49,7 @@ impl Shell {
         self.cloud.transfers.scheduled.take();
     }
 
-    // Resolve only the next authorized URL. Never fetch audio speculatively.
+    // Obtain short-lived grants in one call. Never fetch audio speculatively.
     pub(super) fn preload_next(self: &Rc<Self>, ms: u64) {
         let p = self.player.borrow();
         if !p.playing
@@ -74,6 +74,14 @@ impl Shell {
         let Some(track) = c.cloud.tracks.get(&next).cloned() else {
             return;
         };
+        let upcoming: Vec<_> = p
+            .tracks
+            .iter()
+            .skip(p.queue.index as usize + 1)
+            .take(3)
+            .filter(|id| !c.downloaded.contains(id))
+            .filter_map(|id| c.cloud.tracks.get(id).cloned())
+            .collect();
         let Some(api) = self.cloud.session.borrow().clone() else {
             return;
         };
@@ -82,6 +90,19 @@ impl Shell {
         glib::spawn_future_local(async move {
             let id = track.id;
             let url = gio::spawn_blocking(move || {
+                let upcoming: Vec<_> = upcoming
+                    .into_iter()
+                    .filter(|t| {
+                        !t.yt
+                            .as_deref()
+                            .and_then(|video| audio_cache::key(api.owner, t.id, video))
+                            .is_some_and(|path| audio_cache::hit(&path))
+                    })
+                    .collect();
+                if upcoming.first().is_none_or(|t| t.id != id) {
+                    return None;
+                }
+                api.prime_tickets(&upcoming);
                 crate::audio::Engine::supports_http()
                     .then(|| api.stream_url(&track).ok())
                     .flatten()

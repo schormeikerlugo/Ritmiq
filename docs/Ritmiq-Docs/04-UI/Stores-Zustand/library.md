@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-30
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/stores/library.js
 tags: [store, biblioteca, sync, offline-first, realtime]
 ---
@@ -180,6 +180,8 @@ applyRemote({ eventType, new: row, old }) {
 | `download()` con import estático de `downloads.js` | Ciclo de importación: `library.js` ↔ `downloads.js` → crash al cargar el módulo. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — La biblioteca valida la cuenta en `library_delta_web` antes de fusionar archivos locales. Ver [[20261231-library-delta-web]].
 - 2026-12-30: Desktop carga SQLite antes de la consulta remota y replica diferencias de título, artista, álbum, portada y edición conservando la descarga.
 - 2026-12-30: `updateMeta(trackId, patch, { action, version })` usa `music_edit` para la edición conectada. `applyReviewed(items)` y `applyRemote` refrescan la biblioteca y la cola conservando archivos y posición.
 - 2026-05-22: nivel pleno.

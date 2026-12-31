@@ -98,6 +98,7 @@ final class PlaybackProgress: ObservableObject {
 final class Player: ObservableObject {
     let client = Client()
     private var audio = AVQueuePlayer()
+    private var replayLoader: ReplayLoader?
     private var pulse = AudioPulse()
     private var outgoing: AVPlayer?
     private var fadeTask: Task<Void, Never>?
@@ -222,6 +223,7 @@ final class Player: ObservableObject {
     }
 
     private func replaceAudio(_ item: AVPlayerItem?) {
+        if item == nil { replayLoader?.cancel(); replayLoader = nil }
         pulse.replace(item)
         audio.replaceCurrentItem(with: item)
     }
@@ -537,7 +539,10 @@ final class Player: ObservableObject {
         problem = nil
         guard let song = queue.current, let url else { fail(); return }
         duration = song.duration_seconds ?? 0
-        let item = AVPlayerItem(url: url)
+        if !retry, jam?.room == nil, let owner = client.owner {
+            replayLoader = ReplayLoader(url: url, owner: owner, song: song)
+        }
+        let item = replayLoader?.item() ?? AVPlayerItem(url: url)
         observeItem(item)
         replaceAudio(item)
         if queue.seconds > 0 { audio.seek(to: CMTime(seconds: queue.seconds, preferredTimescale: 600)) }
@@ -555,6 +560,7 @@ final class Player: ObservableObject {
         }
     }
     private func streamFailed() {
+        if !retried, replayLoader != nil { load(retry: true); return }
         if !retried, playing, jam?.room == nil, let url = currentURL, !url.isFileURL,
            client.routes.connected, client.routes.retryAfterFailure(url) {
             load(retry: true)

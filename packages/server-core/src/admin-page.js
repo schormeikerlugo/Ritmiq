@@ -22,7 +22,31 @@ export const ADMIN_PAGE_HTML = String.raw`<!DOCTYPE html>
           --accent:#8b5cf6; --ok:#34d399; --okt:#052e1f; --danger:#f87171; --dangert:#2b0b0b; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  .wrap { max-width:880px; margin:0 auto; padding:24px 16px 80px; }
+  .wrap { max-width:960px; margin:0 auto; padding:24px 16px 80px; }
+  .monitor { border-top:2px solid #8b70f8; padding:20px; font-variant-numeric:tabular-nums; }
+  .monitor h2 { font-size:19px; }
+  .monitor strong,.monitor td,.monitor output {font-family:"JetBrains Mono",ui-monospace,monospace;}
+  .monitor h2:before { content:"";width:9px;height:9px;background:var(--ok);border-radius:50%;box-shadow:0 0 11px #34d39980; }
+  .monitor[data-stale] h2:before {background:#fbbf24;box-shadow:none}
+  .meters {display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0 12px;gap:14px;}
+  .meter {display:grid;gap:4px;padding-left:12px;border-left:2px solid #423460;color:var(--muted);font-size:12px;}
+  .meter strong {font-size:clamp(17px,2.4vw,25px);letter-spacing:-.045em;color:var(--text)}
+  .meter:first-child strong {color:#64e3bb}
+  .monitor table {width:100%;border-collapse:collapse;font-size:13px;margin:12px 0;}
+  .monitor th,.monitor td {padding:8px 3px;text-align:right;border-bottom:1px solid var(--line);}
+  .monitor th {font-size:12px;color:var(--muted);font-weight:500;}
+  .monitor th:first-child {text-align:left;}
+  .monitor td {font-size:12px;}
+  .monitor summary {color:#c4b5fd;font-size:14px;font-weight:600;}
+  .monitor .hint {margin:8px 0;}
+  .monitor meter {width:100%;height:10px;}
+  #allowance {color:#fbbf24}
+  @media(max-width:620px){
+    .meters{grid-template-columns:repeat(2,1fr)}
+    .monitor{padding:14px;}
+    .monitor td,.monitor th{font-size:11px;}
+    .monitor .sec-head{flex-wrap:wrap}
+  }
   header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; }
   h1 { font-size:22px; margin:0; display:flex; align-items:center; gap:10px; }
   h1 .logo { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#8b5cf6,#22d3ee); display:grid; place-items:center; font-weight:800; }
@@ -85,6 +109,24 @@ export const ADMIN_PAGE_HTML = String.raw`<!DOCTYPE html>
       <button class="link" id="logout">Salir</button>
     </header>
 
+    <section class="monitor" id="monitor" data-stale>
+      <div class="sec-head"><h2>Cortex · Rendimiento</h2><button class="ghost" id="measure">Actualizar</button></div>
+      <div id="sample" class="hint" role="status">Conectando con el servidor…</div>
+      <div id="meters" class="meters"></div>
+      <div id="server-load" class="hint"></div>
+      <table aria-label="Rendimiento por operación">
+        <thead><tr><th>Operación</th><th>Mediana</th><th>P95</th><th>Fallos</th><th>Total</th></tr></thead>
+        <tbody id="latency"></tbody>
+      </table>
+      <p class="hint">Tiempos internos en milisegundos · Últimas 256 muestras por operación. Totales desde el arranque.</p>
+      <details>
+        <summary>Capacidad y consumo de Supabase</summary>
+        <div id="capacity"></div>
+        <div id="cloud"></div>
+        <p id="allowance" role="status"></p>
+        <p class="hint">Estimación mensual de Cortex. Excluye llamadas directas de clientes y bytes sin tamaño declarado. Las cuotas del proyecto se verifican en Supabase.</p>
+      </details>
+    </section>
     <section id="sec-waiting">
       <div class="sec-head">
         <h2>Quieren entrar <span class="count" id="n-waiting">0</span></h2>
@@ -214,11 +256,59 @@ export const ADMIN_PAGE_HTML = String.raw`<!DOCTYPE html>
       '<button class="ghost" data-pin-no="' + esc(p.device_id) + '">Rechazar</button></div></div>').join('');
   }
 
+  let reading=false;
+  const fmt=(n,d=0)=>Number(n||0).toLocaleString('es',{maximumFractionDigits:d});
+  async function measure(){
+    if(reading||$('app').hidden||document.visibilityState!=='visible')return;
+    reading=true;
+    $('measure').disabled=true;
+    try {
+      const m=await api('metrics');
+      if($('app').hidden)return;
+      const s=m.current, c=m.cloud, pool=s.workers;
+      const hits=['ram','disk','stale'].reduce((n,k)=>n+(m['metadata.'+k]?.count||0),0);
+      const checks=hits+(m['metadata.miss']?.count||0);
+      $('meters').innerHTML=[
+        ['Salida · 10 s',fmt(s.mbps10s,3)+' Mbps'],
+        ['Cuentas · 60 s',fmt(s.accounts60s)],
+        ['Audio en espera',fmt(s.waiting)],
+        ['Caché de metadatos',checks?fmt(100*hits/checks,1)+' %':'—'],
+        ['Audio en curso',fmt(s.active.stream)],
+        ['Búsquedas activas',fmt(s.active.music)],
+        ['Descargas activas',fmt(s.active.download)],
+        ['Consultas agrupadas',fmt(m['metadata.joined']?.count)]
+      ].map(([label,val])=>'<div class="meter">'+label+'<strong>'+val+'</strong></div>').join('');
+      $('server-load').textContent='Proceso Node · CPU '+fmt(s.cpu,1)+' % de un núcleo · RAM '+fmt(s.rssMiB)+' MiB · '+
+        (s.traffic.limited?'Descargas remotas limitadas a '+fmt(s.traffic.backgroundMbps,2)+' Mbps':'Sin límite de fondo activo');
+      $('latency').innerHTML=[['music','Búsqueda'],['music.provider','Proveedor'],['ticket','Permiso'],['tickets','Lote de permisos'],
+        ['stream.firstWrite','Primer bloque'],['stream','Audio completo'],['audio.queue','Espera de audio'],['download','Descarga']]
+        .map(([key,title])=>{
+          const v=m[key];
+          return '<tr><th scope="row">'+title+'</th>'+[v?fmt(v.p50Ms,2):'—',v?fmt(v.p95Ms,2):'—',fmt(v?.errors),fmt(v?.count)]
+            .map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+        }).join('');
+      $('capacity').innerHTML=[['search','Búsquedas'],['quick','Sugerencias'],['browse','Discografías'],['registration','Altas'],['download','Archivos nuevos']]
+        .map(([key,title])=>{
+          const v=pool[key];
+          return '<p class="hint">'+title+' · '+fmt(v.active)+' / '+fmt(v.limit)+(v.burst?' + '+fmt(v.burst)+' de reserva':'')+' en curso · máximo '+fmt(v.peak)+' · '+fmt(v.busy)+' sin capacidad</p>';
+        }).join('');
+      $('cloud').innerHTML=[['Funciones',c.edge,c.edgeLimit],['Transferencia (MiB)',c.bytes/1048576,c.bytesLimit/1048576]]
+        .map(([title,n,max])=>'<p class="hint">'+title+' · '+fmt(n,2)+' / '+fmt(max,2)+'</p><meter aria-label="'+title+'" low="0.5" high="0.9" optimum="0" value="'+Math.min(1,n/max)+'"></meter>').join('');
+      $('allowance').textContent=c.alert?'Cortex ha alcanzado al menos el '+fmt(c.alert)+' % de una cuota configurada.':'';
+      $('monitor').removeAttribute('data-stale');
+      $('sample').textContent='Actualizado '+new Date().toLocaleTimeString('es')+' · '+fmt(c.requests)+' solicitudes a Supabase en '+c.month;
+    }catch{
+      $('monitor').setAttribute('data-stale','');
+      $('sample').textContent='Sin conexión. Se conserva la última medición disponible.';
+    }finally{reading=false;$('measure').disabled=false;}
+  }
+  $('measure').onclick=measure;
   async function load() {
     try {
       state = await api('overview');
       show('app');
       render();
+      void measure();
     } catch (e) { if (localStorage.getItem(KEY)) toast(e.message); }
   }
 

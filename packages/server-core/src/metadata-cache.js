@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { Busy } from './workload.js';
 
 const DAY = 86400_000;
 export function metadataCache(
@@ -25,7 +26,7 @@ export function metadataCache(
       report('joined');
       return pending.get(key);
     }
-    if (pending.size >= 16 || (cooldown.get(key) ?? 0) > now()) return Promise.reject(new Error('Busy'));
+    if (pending.size >= 128 || (cooldown.get(key) ?? 0) > now()) return Promise.reject(new Busy());
     const task = Promise.resolve().then(load).then((value) => {
       const empty = !value?.music?.length && !value?.albums?.length && !value?.items?.length;
       const saved = now(), expires = saved + (empty ? 900_000 : ttl);
@@ -39,6 +40,7 @@ export function metadataCache(
       cooldown.delete(key);
       return value;
     }).catch((err) => {
+      if (err instanceof Busy) throw err;
       if (cooldown.size >= 256) cooldown.delete(cooldown.keys().next().value);
       cooldown.set(key, now() + 15000);
       throw err;

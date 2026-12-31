@@ -3,7 +3,7 @@ tipo: store
 capa: ui
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-11
+ultima-revision: 2026-12-31
 archivo: packages/ui/src/stores/playlists.js
 tags: [store, playlists, favoritas, offline, sync, realtime, orden]
 ---
@@ -174,6 +174,8 @@ set((s) => {
 | `applyRemotePlaylistTrack` insertando al final | Tracks de otros dispositivos aparecen al final aunque se añadieran en el medio. |
 
 ## Notas / Changelog
+
+- 2026-12-31 — Se obtiene el contenido junto a las listas en la misma revisión. Se conserva el orden, la visibilidad y el origen de copias compartidas.
 - 2026-12-11: Favoritas única por cuenta, biblioteca filtrada por dueño y copia compartida sincronizada desde el resultado de `save_playlist_snapshot`.
 - 2026-05-22: nivel pleno.
 - 2026-06-13 (selección múltiple): añadidas acciones plurales `addTracks`, `removeTracks`, `toggleFavoriteMany` para operar sobre N tracks con **un solo `set` de estado y un único toast agregado** (en vez de N toasts y N renders al iterar las variantes singulares). Consumidas por [[PlaylistView]], [[Library]] (filtro Descargados) y [[SaveDialog]] (modo multi-track). Ver [[Decisiones-Tecnicas-ADR|ADR-030]].

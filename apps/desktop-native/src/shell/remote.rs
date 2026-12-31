@@ -290,11 +290,15 @@ impl Session {
         if !self.route.can_query(action) || self.realtime_url().is_err() {
             return Err(OFFLINE.into());
         }
-        let response = self
+        let mut req = self
             .api
             .http
             .post(format!("{CORTEX}/v2/{action}"))
-            .bearer_auth(self.token()?)
+            .bearer_auth(self.token()?);
+        if matches!(action, "music" | "art" | "recommendations") {
+            req = req.header("Accept-Encoding", "gzip");
+        }
+        let response = req
             .json(&body)
             .timeout(Duration::from_secs(match action {
                 "music" => 7,
@@ -303,6 +307,23 @@ impl Session {
             }))
             .send();
         match response {
+            Ok(r)
+                if r.status().is_success()
+                    && r.headers()
+                        .get("content-encoding")
+                        .is_some_and(|v| v == "gzip") =>
+            {
+                let mut bytes = Vec::new();
+                const LIMIT: u64 = 4 * 1024 * 1024;
+                flate2::read::GzDecoder::new(std::io::BufReader::new(r.take(LIMIT)))
+                    .take(LIMIT + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| OFFLINE)?;
+                if bytes.len() > LIMIT as usize {
+                    return Err(OFFLINE.into());
+                }
+                serde_json::from_slice(&bytes).map_err(|_| OFFLINE.into())
+            }
             Ok(r) if r.status().is_success() => decode(r),
             Ok(r) if r.status().as_u16() == 400 => Err("Consulta no disponible.".into()),
             reply => {

@@ -138,4 +138,6 @@ Una persona = una cuenta con sus dispositivos dentro. `GET /admin/api/overview` 
 
 ## Notas / Changelog
 
+- 2026-12-31 — El panel /admin incluye CPU y RAM de Node, tráfico reciente, cuentas activas, presión, tiempos, aciertos, errores y consumo parcial de Supabase. Se probó a 360 y 1.280 px.
+
 - 2026-12-31 — Al revocar o volver a aprobar un dispositivo se eliminan sus sesiones anteriores. La aprobación ya no transfiere cookies del administrador. Ver [[Cortex-v2]].

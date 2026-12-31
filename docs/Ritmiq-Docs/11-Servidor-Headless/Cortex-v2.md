@@ -54,6 +54,8 @@ El ensayo de Cortex se ejecutó en un contenedor separado, con cuentas sintétic
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.36 activa. `POST /v2/tickets` firma de una a cinco pistas. Búsqueda pública comprimida, índice FTS5, límites independientes y presupuesto compartido para descargas durante la reproducción remota. Ver [[Cortex-Rendimiento-Beta36]].
+
 - 2026-12-31 — `apps/server/scripts/sync-history.mjs` compara por cuenta y UUID las escuchas de usuarios aprobados. `--apply` crea una copia de SQLite, verifica su integridad, escribe en una transacción y comprueba el resultado de forma independiente. Se copiaron 4.858 registros de ocho cuentas con 304.438 s, conservando las 5.075 filas originales en la nube. Las 217 restantes pertenecían a cuentas sin autorización local. Con la cuenta de servicio se comprobó la consulta diferencial vacía, el acceso firmado de solo lectura y la decodificación de audio local por rangos. Se mantuvo la escritura de compatibilidad para [[Racha]].
 
 - 2026-12-31 — Beta.13–24: API, caché persistente, credenciales, mediciones y servicios por cuenta. ADR-072.

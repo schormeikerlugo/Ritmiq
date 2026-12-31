@@ -58,6 +58,8 @@ Controlado por `setSettingsSubview` de [[view]] store.
 
 ## Notas / Changelog
 
+- 2026-12-31 — Reproducción muestra el tamaño del audio temporal de la cuenta y permite vaciarlo sin eliminar descargas. En la web solo se guardan pistas de biblioteca AAC fragmentadas compatibles con MediaSource.
+
 - 2026-12-31 — En Acceso remoto se puede vincular una sesión personal local de Electron o guardarla en Cortex por HTTPS. Ver [[Cortex-v2]].
 - 2026-12-30: en Electron, `AboutInfoView` muestra la versión del paquete obtenida de `app:info`.
 - 2026-12-30: `MusicReview` en Biblioteca llama a `music_review`, `music_apply` y `music_decide` para vista previa, confirmación y propuestas según [[20261230-music-catalog]].

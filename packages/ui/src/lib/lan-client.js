@@ -84,6 +84,38 @@ const REFRESH_BUFFER_SEC = 30;
  * @param {string} lanBaseUrl  Base URL del LAN server (LAN o Tunnel).
  * @returns {Promise<string|null>}
  */
+function saveGrant(session,base,track,video,grant) {
+  const {exp,sig,yt,replay}=grant??{};
+  const now=Math.floor(Date.now()/1000);
+  if(yt!==video || !Number.isSafeInteger(exp)||exp<=now||exp>now+360||!/^[\w-]{43}$/.test(sig))return null;
+  const url=`${base}/stream/${encodeURIComponent(track)}?${new URLSearchParams({exp,sig,yt})}${replay==='aac'?'&replay=aac':''}`;
+  if(signedCache.size>=128)signedCache.delete(signedCache.keys().next().value);
+  signedCache.set(JSON.stringify([session.user.id,base,track,video]),{url,expiresAt:exp});
+  return url;
+}
+
+export async function primeTickets(tracks,base) {
+  if(base!=='https://ritmiq.org')return;
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!session)return;
+  const items=tracks.filter(t=>t?.ytId&&!t.isDownloaded&&/^[\da-f-]{36}$/i.test(t.id))
+    .map(t=>({track:t.id, video:t.ytId})).filter(({track,video})=>{
+      const grant=signedCache.get(JSON.stringify([session.user.id,base,track,video]));
+      return !grant || grant.expiresAt-Date.now()/1000<=REFRESH_BUFFER_SEC;
+    }).slice(0,3);
+  if(items.length<2)return;
+  try{
+    const response=await fetch(`${base}/v2/tickets`,{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(3500),
+      headers:{'Content-Type':'application/json',Authorization:`Bearer ${session.access_token}`},
+      body:JSON.stringify({items}),
+    });
+    if(!response.ok)return;
+    const {tickets}=await response.json();
+    if(tickets?.length===items.length)items.forEach(({track,video},i)=>saveGrant(session,base,track,video,tickets[i]));
+  }catch{ /* The ordinary single-track route remains available. */ }
+}
+
 export async function getSignedStreamUrl(trackId, lanBaseUrl, video) {
   if (!trackId || !lanBaseUrl) return null;
   const { data: { session } } = await supabase.auth.getSession();
@@ -105,13 +137,8 @@ export async function getSignedStreamUrl(trackId, lanBaseUrl, video) {
         body:JSON.stringify({track:trackId,video}),
       });
       if(r.ok){
-        const {exp,sig,yt}=await r.json();
-        if(yt===video && Number.isSafeInteger(exp) && exp>now && exp<=now+360 && /^[\w-]{43}$/.test(sig)){
-          const url=`${lanBaseUrl}/stream/${encodeURIComponent(trackId)}?${new URLSearchParams({exp,sig,yt})}`;
-          if (signedCache.size>=128) signedCache.delete(signedCache.keys().next().value);
-          signedCache.set(key,{url,expiresAt:exp});
-          return url;
-        }
+        const url=saveGrant(session,lanBaseUrl,trackId,video,await r.json());
+        if(url)return url;
       }
     }catch{ /* Existing deployments can still use sign-stream. */ }
   }
