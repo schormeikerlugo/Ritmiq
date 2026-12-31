@@ -1,0 +1,41 @@
+# Production on Cortex. The existing Compose project is named "server".
+# Place alongside a private .env and cortex.env (RITMIQ_COOKIES_KEY).
+# Ensure the local yt-dlp binary matches the release validated on this host.
+name: server
+services:
+  ritmiq-server:
+    image: ritmiq-server:beta24-22b47ea783
+    pull_policy: never
+    container_name: ritmiq-server
+    command: ["node", "src/index.js"]
+    network_mode: host
+    restart: unless-stopped
+    env_file:
+      - .env
+      - cortex.env
+    environment:
+      RITMIQ_DATA_DIR: /data
+      RITMIQ_PORT: "3939"
+      RITMIQ_ACCEPT_UNSIGNED_STREAMS: "false"
+      RITMIQ_REQUIRE_AUTH_FOR_PAIR: "true"
+      RITMIQ_PUBLISH_URL_CACHE: "false"
+      RITMIQ_LIBRARY_PREFETCH: "false"
+      RITMIQ_YTDLP_COOKIES_BROWSER: none
+      RITMIQ_YTDLP_COOKIES_FILE: ""
+    devices:
+      - /dev/dri:/dev/dri
+    group_add: ["992", "44"]
+    volumes:
+      - ritmiq-data:/data
+      - ./cortex-yt-dlp:/usr/local/bin/yt-dlp:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3939/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      start_interval: 2s
+      retries: 3
+volumes:
+  ritmiq-data:
+    external: true
+    name: server_ritmiq-data

@@ -11,6 +11,8 @@ out
 .vite
 
 # env
+apps/server/cortex.env
+apps/server/cortex-yt-dlp
 .env
 .env.local
 .env.production

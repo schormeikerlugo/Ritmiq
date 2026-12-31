@@ -148,6 +148,25 @@ Docker, por lo que la antigua opción noVNC requiere infraestructura aparte.
 Prueba física: `python3 -B apps/server/scripts/measure-cortex.py` utiliza SSH y
 un contenedor desechable con WAV de silencio, sin perfil ni volumen de producción.
 
+### Instalación activa en Cortex · 2026-12-31
+
+El manifiesto [deploy/cortex-compose.yml](deploy/cortex-compose.yml) corresponde al
+host actual. Se instaló como `docker-compose.yml` en su directorio de servicio.
+Usa la imagen local `ritmiq-server:beta24-22b47ea783`, el volumen externo
+`server_ritmiq-data`, `.env`, `cortex.env` privado y `cortex-yt-dlp` de solo
+lectura. La ejecución directa de Node evita cambiar el binario durante el arranque.
+Este manifiesto requiere esos recursos; para construir otra imagen se utiliza el
+Dockerfile del repositorio. La precarga masiva de bibliotecas está desactivada.
+
+El respaldo de `~/ritmiq-deploy/beta24-22b47ea783/before` contiene el manifiesto
+anterior, configuración y copia del volumen con SQLite consistente. Se comprobó
+su integridad en un contenedor desechable. Para revertir, comprobar que el
+servicio está inactivo, restaurar la configuración anterior y usar la imagen
+local `ritmiq-server:before-beta24-22b47ea783` con el mismo volumen. Conservar
+`cortex.env` para recuperar las vinculaciones cifradas. Restaurar los archivos de
+la copia solo ante daño de datos, después de preservar los cambios posteriores.
+No usar una versión sin control de acceso en un túnel público.
+
 ## Control de acceso y administración (Fase 3c)
 
 **Allowlist (`RITMIQ_ALLOWED_USERS`):** lista de cuentas Supabase de confianza,

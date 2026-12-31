@@ -77,6 +77,8 @@ Antes de reemplazar Electron hay que verificar GPU y audio físicos, cuentas rea
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.24: tras 15 s de estabilización y 20 s de muestra, Broadway: reposo 103,36 MiB PSS y 0 % de un núcleo; FLAC 186,18 MiB y 6,15 %; FLAC con ecualizador 186,58 MiB y 6,35 %. En Hyprland, sesión real detenida: 188,03 MiB y 0,2 %. La salida de sonido física y el arranque en frío por Internet quedan sin medir.
+
 - 2026-12-31 — Se ensayó la ruta de archivos de Cortex por SSH con 20 inicios de WAV: 8,35 ms de mediana y 9,42 ms p95 al primer PCM. Excluye la firma y la salida física. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. La revisión de interfaz posterior sustituye el acceso anterior, mantiene las pruebas de rendimiento históricas y acota la actividad de las partículas.
