@@ -54,6 +54,18 @@ struct State {
 #[derive(Default)]
 pub(super) struct Route(Mutex<State>);
 impl Route {
+    fn preferred(&self) -> &'static str {
+        let Ok(state) = self.0.lock() else {
+            return "…";
+        };
+        match state.cache.map(|(_, url)| url) {
+            Some(Some(PC)) => "Mi PC",
+            Some(Some(_)) => "LAN",
+            Some(None) => "Túnel HTTPS",
+            None if state.mode == 3 => "Túnel HTTPS",
+            None => "…",
+        }
+    }
     pub fn allow_fallback(&self) -> bool {
         let Ok(mut state) = self.0.lock() else {
             return false;
@@ -109,11 +121,25 @@ impl Route {
             state.unavailable.clear();
         }
     }
+    pub fn direct_failed(&self, base: &str) {
+        if let Ok(mut state) = self.0.lock()
+            && state
+                .cache
+                .is_some_and(|(_, selected)| selected == Some(base))
+        {
+            state.cache = Some((Instant::now(), None));
+        }
+    }
     pub fn direct(&self, http: &Client) -> Option<&'static str> {
         let mode = {
             let state = self.0.lock().ok()?;
             if let Some((at, url)) = state.cache
-                && at.elapsed() < Duration::from_secs(45)
+                && at.elapsed()
+                    < Duration::from_secs(if url == Some(cortex::HOME) || state.mode == 3 {
+                        45
+                    } else {
+                        8
+                    })
             {
                 return url;
             }
@@ -148,6 +174,81 @@ impl Route {
 }
 
 impl Shell {
+    pub(super) fn update_route_label(&self) {
+        let Some(widget) = self.cloud.transfers.route_label.upgrade() else {
+            return;
+        };
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        let (prefix, route) = if let Some(route) = self.transfer_route() {
+            ("Transferencia", route)
+        } else if let Some(route) = self.sound.route.get() {
+            ("Reproducción", route)
+        } else {
+            ("Ruta de audio prevista", api.route.preferred())
+        };
+        let title = match route {
+            "Túnel HTTPS" => "Túnel",
+            "Archivo local" | "Copia temporal" => "Local",
+            s => s,
+        };
+        if widget.text() != title {
+            widget.set_text(title);
+            if route == "LAN" {
+                widget.add_css_class("direct")
+            } else {
+                widget.remove_css_class("direct")
+            }
+        }
+        widget.set_tooltip_text(Some(&format!("{prefix}: {route}")));
+    }
+    fn refresh_route(self: &Rc<Self>) {
+        let Some(api) = self.cloud.session.borrow().clone() else {
+            return;
+        };
+        if api.realtime_url().is_err() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        glib::spawn_future_local(async move {
+            let _ = gtk::gio::spawn_blocking(move || api.route.direct(&api.api.http)).await;
+            if let Some(s) = weak.upgrade().filter(|s| s.cloud.epoch.get() == epoch) {
+                s.update_route_label();
+            }
+        });
+    }
+    pub(super) fn route_indicator(self: &Rc<Self>) {
+        let widget = label("…", "route-status");
+        widget.set_valign(Align::Center);
+        self.account_slot.append(&widget);
+        self.cloud.transfers.route_label.set(Some(&widget));
+        self.update_route_label();
+        self.refresh_route();
+        let weak = Rc::downgrade(self);
+        let indicator = widget.downgrade();
+        glib::timeout_add_seconds_local(15, move || {
+            let (Some(s), Some(widget)) = (weak.upgrade(), indicator.upgrade()) else {
+                return glib::ControlFlow::Break;
+            };
+            if widget.parent().is_none() {
+                return glib::ControlFlow::Break;
+            }
+            if widget.is_mapped() {
+                s.update_route_label();
+                if s.transfer_route().is_none()
+                    && widget
+                        .root()
+                        .and_downcast::<gtk::Window>()
+                        .is_some_and(|w| w.is_active())
+                {
+                    s.refresh_route();
+                }
+            }
+            glib::ControlFlow::Continue
+        });
+    }
     pub(super) fn connection_settings(self: &Rc<Self>, page: &gtk::Box) {
         page.append(&heading("Conexión", 2));
         let mode = self.option_value("audio-server").unwrap_or_default();
@@ -166,6 +267,7 @@ impl Shell {
                 api.route.set(mode);
             }
             s.save_option("audio-server", mode);
+            s.refresh_route();
             s.clear_preload();
             s.cloud.art.borrow().clear();
         });
@@ -382,4 +484,17 @@ fn https_mode_does_not_probe_lan() {
     assert!(route.direct(&remote::client().unwrap()).is_none());
     route.set("pc");
     assert!(route.0.lock().unwrap().cache.is_none());
+}
+#[test]
+fn failed_lan_selection_expires_before_successful_routes() {
+    let route = Route::default();
+    route.0.lock().unwrap().cache = Some((Instant::now(), Some(cortex::HOME)));
+    assert_eq!(route.preferred(), "LAN");
+    route.direct_failed(PC);
+    assert_eq!(route.preferred(), "LAN");
+    route.direct_failed(cortex::HOME);
+    assert_eq!(route.preferred(), "Túnel HTTPS");
+    assert_eq!(route.direct(&remote::client().unwrap()), None);
+    route.set("https");
+    assert_eq!(route.preferred(), "Túnel HTTPS");
 }

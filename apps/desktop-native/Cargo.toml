@@ -1,6 +1,6 @@
 [package]
 name = "ritmiq-native"
-version = "2.0.0-beta.36"
+version = "2.0.0-beta.37"
 edition = "2024"
 rust-version = "1.92"
 publish = false

@@ -101,12 +101,53 @@ impl Store {
           );
           CREATE TABLE IF NOT EXISTS deliveries(
             owner TEXT NOT NULL,track TEXT NOT NULL,receipt TEXT NOT NULL,PRIMARY KEY(owner,track)
+          );
+          CREATE TABLE IF NOT EXISTS download_issues(
+            owner TEXT NOT NULL,track TEXT NOT NULL,video TEXT NOT NULL,reason TEXT NOT NULL,
+            PRIMARY KEY(owner,track)
           );").map_err(|_|DB_ERROR)?;
         Ok(Self {
             db,
             dir,
             revision: 0,
         })
+    }
+
+    pub fn download_issue(
+        &self,
+        owner: Uuid,
+        track: Uuid,
+        video: &str,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let account = owner.to_string();
+        let track = track.to_string();
+        if let Some(reason) = reason {
+            self.db.execute(
+                "INSERT OR REPLACE INTO download_issues(owner,track,video,reason) VALUES(?,?,?,?)",
+                params![account, track, video, reason],
+            )
+        } else {
+            self.db.execute(
+                "DELETE FROM download_issues WHERE owner=? AND track=? AND video=?",
+                params![account, track, video],
+            )
+        }
+        .map(|_| ())
+        .map_err(|_| DB_ERROR.into())
+    }
+
+    pub fn download_issues(&self, owner: Uuid) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT track,video,reason FROM download_issues WHERE owner=? ORDER BY rowid")
+            .map_err(|_| DB_ERROR)?;
+        stmt.query_map([owner.to_string()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(|_| DB_ERROR)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|_| DB_ERROR.into())
     }
 
     pub fn read_search(&self, owner: &str, q: &str) -> Option<String> {

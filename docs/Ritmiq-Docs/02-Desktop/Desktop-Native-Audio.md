@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — La reproducción informa a la barra superior si su fuente es un archivo, una copia temporal, el PC local, Cortex LAN o el túnel. Durante una descarga tiene prioridad la ruta del archivo en curso.
+
 - 2026-12-31 — Medición de captura desde un servidor HTTP sintético y resultados de las pruebas por versión: [[Cortex-Rendimiento-Beta36]].
 
 - 2026-12-31 — `Engine::observe_source` permite copiar el flujo firmado en un canal acotado y guardar únicamente un MP4 completo. Un salto o un disco lento descartan el intento.

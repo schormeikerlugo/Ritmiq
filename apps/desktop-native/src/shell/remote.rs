@@ -339,6 +339,13 @@ impl Session {
         }
     }
     #[cfg(test)]
+    pub fn fixture_base(&self) -> Option<&str> {
+        self.api
+            .base
+            .starts_with("http://127.0.0.1:")
+            .then_some(&self.api.base)
+    }
+    #[cfg(test)]
     pub fn fixture(owner: Uuid) -> Self {
         Self::fixture_on(owner, 1)
     }

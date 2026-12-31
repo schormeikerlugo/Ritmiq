@@ -860,7 +860,7 @@ impl Shell {
                     match after{
                         search::After::Play if revision==s.player.borrow().revision=>s.play(ids,0),
                         search::After::Like=>{s.catalog.borrow_mut().add(FAVORITES,&ids);s.persist();s.page(false);s.update_transport();s.notify("Añadida a Favoritas.");}
-                        search::After::Download=>s.change_downloads(&ids),
+                        search::After::Download=>s.transfer_batch(&ids,false),
                         _=>s.notify("Guardado en tu biblioteca.")
                     }
                     return;

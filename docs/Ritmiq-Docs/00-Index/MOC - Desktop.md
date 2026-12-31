@@ -53,6 +53,8 @@ SORT file.folder, file.name ASC
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.37 de Native: [[Desktop-Native-Sincronizacion]] y [[Desktop-Native-Catalogo]] documentan la recuperación de descargas, rutas y pruebas en Fedora.
+
 - 2026-12-31 — Native Beta.36 y Electron 1.15.1: caché temporal, permisos en lote y búsqueda unificada. Ver [[Cortex-Rendimiento-Beta36]].
 
 - 2026-12-31 — Electron 1.14.0 publicado por el canal firmado de [[Desktop-Linux]]. La instalación en Arch quedó verificada. La laptop Fedora estaba sin conexión.

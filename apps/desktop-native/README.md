@@ -1,4 +1,30 @@
-# Ritmiq Native · 2.0.0-beta.36
+# Ritmiq Native · 2.0.0-beta.37
+
+### Descargas y conexión · Beta.37
+
+- Junto al avatar se indica la ruta de la transferencia, la reproducción o, en
+  reposo, la ruta prevista. El texto de ayuda distingue esos tres estados. Los
+  permisos siempre viajan por HTTPS aunque el archivo se reciba por LAN.
+- Si falla el transporte LAN se utiliza la firma de la misma pista por HTTPS.
+  Cuando no se encuentra Cortex en la red local, la selección automática vuelve
+  a comprobarlo tras 8 s en la siguiente decisión de ruta. Se conserva el modo
+  Solo HTTPS. No se interrumpe una transferencia que ya está en marcha.
+- Los lotes piden hasta tres permisos juntos. El progreso muestra pista, posición
+  en el lote, bytes recibidos y totales, velocidad media del archivo y tiempo
+  restante estimado. Los errores individuales se anotan por perfil en SQLite y
+  dejan continuar el lote. Cancelar, cerrar sesión o un error de almacenamiento
+  detienen la operación.
+- En **Descargas → Revisar** se puede reintentar una pista, descartar su aviso o
+  buscar otra versión por título y artista. La alternativa requiere confirmación
+  y se guarda por separado; no modifica la pista original ni sus playlists.
+  **Reintentar** omite las pistas disponibles. Los avisos se registran desde
+  Beta.37. Las versiones anteriores no mantenían una lista de fallos.
+
+Prueba de integración con un servidor local simulado, sin cuenta ni audio reales:
+
+```sh
+G_DEBUG=fatal-warnings RITMIQ_TRANSFER_CAPTURES=captures/transfer37 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_transfers -- --ignored --nocapture
+```
 
 ### Búsqueda y reproducción · Beta.25 a Beta.36
 

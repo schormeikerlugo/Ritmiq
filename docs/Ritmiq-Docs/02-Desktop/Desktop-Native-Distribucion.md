@@ -31,4 +31,6 @@ La base de [[Desktop-Native-Sincronizacion]] se copia con SQLite backup antes de
 
 ## Notas / Changelog
 
+- 2026-12-31 — Paquete firmado de Beta.37 instalado directamente en Fedora 44 y abierto en Hyprland. Se verificaron la base SQLite y el enlace de reversión a Beta.36. Esta instalación no activa el temporizador automático.
+
 - 2026-12-31 — Beta.1: pruebas sin publicación, con claves de prueba, paquetes alterados, copia de base, actualización y reversión. El canal real sigue pendiente de despliegue autorizado.

@@ -553,4 +553,8 @@ El historial de cuentas aprobadas se copia a [[Cortex-v2]] por UUID, preservando
 
 Cortex separa las solicitudes de metadatos de la cola de audio. Los aciertos y duplicados comparten resultados; cada cuenta puede utilizar capacidad temporal cuando se satura la búsqueda interactiva. Las descargas por túnel comparten un límite mientras se reproduce. Los clientes preparan permisos en lote y solo guardan copias de reproducción completas. Supabase mantiene la sincronización de cambios y las funciones sociales. Cada publicación del servidor se compara con una medición anterior. Ver [[Cortex-Rendimiento-Beta36]] y [[20261231-library-delta-web]].
 
+## ADR-075 — Recuperación por pista y selección de ruta en descargas (2026-12-31)
+
+Una pista no disponible deja un aviso en SQLite y el resto de la selección continúa. El reintento comprueba cuenta, identificador y vídeo, sin tocar las copias disponibles. La sustitución musical se ofrece como un alta explícita independiente. Los permisos se piden por HTTPS, mientras que los bytes de audio usan preferentemente la red local. Ante un fallo de transporte se reevalúa la red entre pistas y se muestra la ruta utilizada. Véase [[Desktop-Native-Sincronizacion]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

@@ -624,6 +624,38 @@ impl Session {
 }
 
 impl Shell {
+    pub(super) fn find_alternative(self: &Rc<Self>, title: &str, artist: &str, original: &str) {
+        let query = format!("{artist} {title}");
+        let original = original.to_owned();
+        self.social_task(move |api|{
+            let found=api.lookup(&query,true)?;
+            Ok(found.tracks.iter().filter(|t|t.yt_id!=original && found.primary(t))
+                .take(8).cloned().collect::<Vec<_>>())
+        },move |s,tracks|{
+            if tracks.is_empty(){s.notify("No se encontraron otras versiones de esta canción.");return}
+            let Some((win,body))=s.form_window("Otras versiones")else{return};
+            community::note(&body,"Elige una versión para guardarla por separado. La canción original y las playlists se conservan.");
+            let candidates=column(8);
+            let epoch=s.cloud.epoch.get();
+            for track in tracks{
+                let info=community::detail(Icon::Music,&track.title,&format!("{} · {}",track.artist.as_deref().unwrap_or_default(),quick_search::duration(track.duration_seconds)));
+                let add=ui::icon_button(Icon::Download,"Guardar y descargar esta versión");
+                let parent=win.downgrade();
+                s.click(&add,move|s|{
+                    if let Some(win)=parent.upgrade(){win.close()}
+                    if s.cloud.epoch.get()==epoch{
+                        s.import_then(None,vec![track.clone()],None,After::Download);
+                    }
+                });
+                info.append(&add);
+                candidates.append(&info);
+            }
+            let viewport=scroll("devices");
+            viewport.set_min_content_height(260);
+            viewport.set_child(Some(&candidates));
+            body.append(&viewport);win.present();
+        });
+    }
     // Break ties with local preferences only after evaluating the recording.
     // Keep these signals on this device and out of shared metadata.
     fn personalize(&self, found: &mut Results) {

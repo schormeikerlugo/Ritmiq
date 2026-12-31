@@ -61,6 +61,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 
 ## Notas / Changelog
 
+- 2026-12-31 — El diálogo de incidencias permite reintentar, descartar el aviso o solicitar otra versión. `find_alternative` excluye el vídeo fallido y propone hasta ocho pistas principales; confirmar el alta conserva el original. `isolated_transfers` comprueba tres transferencias simuladas con fallo intermedio y reintento selectivo.
+
 - 2026-12-31 — Se incorporó `audio_cache.rs`: copias por cuenta, pista y vídeo a partir de la reproducción. Se eliminan tras siete días, al superar el límite o con limpieza explícita.
 
 - 2026-12-31 — Se reutilizan permisos de pista durante 240 s por sesión. La escucha temporal firmada requiere una copia existente. Las sugerencias priorizan el catálogo de Cortex. Ver [[Cortex-v2]].

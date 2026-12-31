@@ -12,6 +12,49 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
+#[derive(Clone)]
+struct Pending {
+    track: Uuid,
+    video: String,
+    title: String,
+    artist: String,
+    reason: String,
+}
+
+#[derive(Default)]
+struct Batch {
+    completed: usize,
+    failed: usize,
+    stopped: Option<String>,
+}
+
+impl Batch {
+    fn finish(&mut self, result: &Result<()>) {
+        match result {
+            Ok(()) => self.completed += 1,
+            Err(message) => {
+                self.failed += 1;
+                if cortex::stops_batch(message) {
+                    self.stopped = Some(message.clone());
+                }
+            }
+        }
+    }
+    fn summary(&self, total: usize) -> String {
+        let mut message = format!("Descargas: {}/{} completadas.", self.completed, total);
+        if self.failed != 0 {
+            message.push_str(&format!(" {} fallidas. Revisa Descargas.", self.failed));
+        }
+        if let Some(reason) = &self.stopped {
+            message.push(' ');
+            message.push_str(reason);
+        } else if self.completed + self.failed < total {
+            message.push_str(" Lote cancelado.");
+        }
+        message
+    }
+}
+
 pub(super) enum Source {
     File(PathBuf),
     Stream(reqwest::Url),
@@ -23,6 +66,7 @@ enum Preview {
 
 #[derive(Default)]
 pub(super) struct Transfers {
+    pub(super) route_label: glib::WeakRef<gtk::Label>,
     warm: RefCell<Option<(Uuid, std::time::Instant, reqwest::Url)>>,
     scheduled: Cell<Option<(u64, usize)>>,
     queue: RefCell<Option<Arc<Progress>>>,
@@ -32,6 +76,17 @@ pub(super) struct Transfers {
 }
 
 impl Shell {
+    pub(super) fn transfer_route(&self) -> Option<&'static str> {
+        let transfers = &self.cloud.transfers;
+        for task in [&transfers.queue, &transfers.fetch] {
+            if let Some(active) = task.borrow().as_ref()
+                && let Some(route) = active.reading().route
+            {
+                return Some(route);
+            }
+        }
+        None
+    }
     pub(super) fn cancel_transfers(&self) {
         self.clear_preload();
         let t = &self.cloud.transfers;
@@ -262,7 +317,153 @@ impl Shell {
         });
     }
 
+    fn pending_downloads(&self) -> Vec<Pending> {
+        let Some(owner) = self.cloud.session.borrow().as_ref().map(|s| s.owner) else {
+            return vec![];
+        };
+        let Some(issues) = self
+            .cloud
+            .store
+            .borrow()
+            .as_ref()
+            .and_then(|db| db.download_issues(owner).ok())
+        else {
+            return vec![];
+        };
+        if issues.is_empty() {
+            return vec![];
+        }
+        let c = self.catalog.borrow();
+        let lookup: std::collections::HashMap<_, _> =
+            c.cloud.tracks.iter().map(|(i, t)| (t.id, *i)).collect();
+        issues
+            .into_iter()
+            .filter_map(|(id, video, reason)| {
+                let track = Uuid::parse_str(&id).ok()?;
+                let index = *lookup.get(&track)?;
+                let song = c.media.get(index)?;
+                if !c.library.contains(&index)
+                    || c.cloud.tracks.get(&index)?.yt.as_deref() != Some(&video)
+                    || song.path.as_ref().is_some_and(|p| p.is_file())
+                {
+                    return None;
+                }
+                Some(Pending {
+                    track,
+                    video,
+                    title: song.title.clone(),
+                    artist: song.artist.clone(),
+                    reason,
+                })
+            })
+            .collect()
+    }
+    fn retry_downloads(self: &Rc<Self>, only: Option<Uuid>) {
+        let failed = self
+            .pending_downloads()
+            .into_iter()
+            .filter(|item| only.is_none_or(|id| id == item.track))
+            .map(|p| p.track)
+            .collect::<std::collections::HashSet<_>>();
+        let ids = self
+            .catalog
+            .borrow()
+            .cloud
+            .tracks
+            .iter()
+            .filter_map(|(idx, t)| failed.contains(&t.id).then_some(*idx))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            self.notify("No quedan descargas pendientes.");
+            return;
+        }
+        self.transfer_batch(&ids, false);
+    }
+    pub(super) fn download_issues(self: &Rc<Self>, page: &gtk::Box) {
+        let failed = self.pending_downloads();
+        if failed.is_empty() {
+            return;
+        }
+        let bar = row(8);
+        bar.set_margin_top(12);
+        bar.append(&text(&format!("Fallidas: {}", failed.len()), "track-title"));
+        let review = community::button("Revisar", Icon::Info);
+        self.click(&review, |s| s.review_downloads());
+        bar.append(&review);
+        let retry = community::button("Reintentar", Icon::RefreshCw);
+        retry.set_sensitive(self.cloud.transfers.queue.borrow().is_none());
+        self.click(&retry, |s| s.retry_downloads(None));
+        bar.append(&retry);
+        page.append(&bar);
+    }
+    fn review_downloads(self: &Rc<Self>) {
+        let Some((win, body)) = self.form_window("Descargas fallidas") else {
+            return;
+        };
+        let pending = self.pending_downloads();
+        let parent = win.downgrade();
+        let list = virtual_rows(self, pending, move |s, item| {
+            let line = row(8);
+            let names = column(3);
+            names.set_hexpand(true);
+            names.append(&text(
+                &format!("{} · {}", item.title, item.artist),
+                "track-title",
+            ));
+            let reason = text(&item.reason, "secondary");
+            reason.set_tooltip_text(Some(&item.reason));
+            names.append(&reason);
+            line.append(&names);
+            for (action, icon, title) in [
+                (0, Icon::RefreshCw, "Reintentar esta canción"),
+                (1, Icon::Search, "Buscar otra versión"),
+                (2, Icon::X, "Quitar de la lista de fallos"),
+            ] {
+                let button = ui::icon_button(icon, title);
+                button.set_sensitive(action == 2 || s.cloud.transfers.queue.borrow().is_none());
+                let parent = parent.clone();
+                let item = item.clone();
+                let epoch = s.cloud.epoch.get();
+                s.click(&button, move |s| {
+                    if let Some(win) = parent.upgrade() {
+                        win.close();
+                    }
+                    if s.cloud.epoch.get() != epoch {
+                        return;
+                    }
+                    match action {
+                        0 => s.retry_downloads(Some(item.track)),
+                        1 => s.find_alternative(&item.title, &item.artist, &item.video),
+                        _ => {
+                            if let Some(owner) = s.cloud.session.borrow().as_ref().map(|a| a.owner)
+                                && let Some(db) = s.cloud.store.borrow().as_ref()
+                                && let Err(e) =
+                                    db.download_issue(owner, item.track, &item.video, None)
+                            {
+                                s.notify(&e);
+                            }
+                            s.page(false);
+                        }
+                    }
+                });
+                line.append(&button);
+            }
+            line.upcast()
+        });
+        community::note(
+            &body,
+            "Reintenta una canción o busca otra versión con la lupa. Quitar un aviso no elimina la canción.",
+        );
+        let viewport = scroll("devices");
+        viewport.set_min_content_height(260);
+        viewport.set_child(Some(&list));
+        body.append(&viewport);
+        win.present();
+    }
     pub(super) fn transfer_selection(self: &Rc<Self>, ids: &[usize]) {
+        self.transfer_batch(ids, true);
+    }
+    pub(super) fn transfer_batch(self: &Rc<Self>, ids: &[usize], allow_remove: bool) {
         let Some(session) = self.cloud.session.borrow().clone() else {
             return;
         };
@@ -293,6 +494,10 @@ impl Shell {
             .cloned()
             .collect::<Vec<_>>();
         if missing.is_empty() {
+            if !allow_remove {
+                self.notify("Las descargas ya están disponibles.");
+                return;
+            }
             let owned = targets
                 .into_iter()
                 .filter(|(id, _, path)| catalog.media[*id].path.as_ref() == Some(path))
@@ -340,85 +545,158 @@ impl Shell {
         }
         self.cloud.transfers.queue.replace(Some(progress.clone()));
         self.selection_mode(false);
+        let panel = row(14);
+        panel.set_halign(Align::Center);
+        panel.set_valign(Align::End);
+        panel.set_margin_bottom(98);
+        panel.add_css_class("transfer");
+        let details = column(5);
+        details.set_width_request(392);
+        let heading = text("Preparando descarga", "track-title");
+        let info = label("Solicitando permisos…", "secondary");
+        info.set_xalign(0.);
+        let gauge = gtk::ProgressBar::new();
+        details.append(&heading);
+        details.append(&info);
+        details.append(&gauge);
+        panel.append(&details);
         let cancel = gtk::Button::builder()
-            .halign(Align::Center)
-            .valign(Align::End)
-            .margin_bottom(98)
-            .css_classes(["transfer"])
-            .label("Preparando descarga · Cancelar")
+            .valign(Align::Center)
+            .css_classes(["subtle"])
+            .label("Cancelar")
             .build();
         let flag = progress.clone();
         cancel.connect_clicked(move |b| {
             flag.cancelled.store(true, Ordering::Relaxed);
+            b.set_sensitive(false);
             b.set_label("Cancelando…");
         });
-        self.root.add_overlay(&cancel);
+        panel.append(&cancel);
+        self.root.add_overlay(&panel);
         let epoch = self.cloud.epoch.get();
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let total = missing.len();
-            let mut completed = 0;
-            let mut failure = None;
-            for (id, track, path) in missing {
+            let mut batch = Batch::default();
+            let owner = session.owner;
+            for (index, (id, track, path)) in missing.iter().enumerate() {
                 if progress.check().is_err() {
                     break;
                 }
-                progress.percent.store(0, Ordering::Relaxed);
+                let position = index + 1;
+                progress.begin(None);
+                let Some(shell) = weak.upgrade() else { break };
+                if shell.cloud.epoch.get() != epoch {
+                    break;
+                }
+                let Some(title) = shell
+                    .catalog
+                    .borrow()
+                    .media
+                    .get(*id)
+                    .map(|t| t.title.clone())
+                else {
+                    batch.stopped =
+                        Some("La biblioteca cambió. Vuelve a seleccionar las canciones.".into());
+                    break;
+                };
+                drop(shell);
+                heading.set_text(&format!("{position}/{total} · {title}"));
+                info.set_text(&progress.reading().label());
+                gauge.set_fraction(0.);
                 let p = progress.clone();
                 let timer = glib::timeout_add_local(
                     Duration::from_millis(180),
                     glib::clone!(
                         #[weak]
-                        cancel,
+                        heading,
+                        #[weak]
+                        info,
+                        #[weak]
+                        gauge,
+                        #[strong]
+                        weak,
                         #[upgrade_or]
                         glib::ControlFlow::Break,
                         move || {
                             if p.check().is_ok() {
-                                cancel.set_label(&format!(
-                                    "Descarga {}/{} · {} % · Cancelar",
-                                    completed + 1,
-                                    total,
-                                    p.percent.load(Ordering::Relaxed)
+                                let sample = p.reading();
+                                let fraction = sample.fraction();
+                                heading.set_text(&format!(
+                                    "{position}/{total} · {:.0} % · {title}",
+                                    fraction * 100.
                                 ));
+                                info.set_text(&sample.label());
+                                gauge.set_fraction(fraction);
+                                if let Some(s) = weak.upgrade() {
+                                    s.update_route_label();
+                                }
                             }
                             glib::ControlFlow::Continue
                         }
                     ),
                 );
-                let (session, progress) = (session.clone(), progress.clone());
+                let api = session.clone();
                 let folder = path.parent().unwrap().to_path_buf();
                 let remote = track.clone();
                 let worker = progress.clone();
-                let result =
-                    gio::spawn_blocking(move || session.transfer(&remote, &folder, true, &worker))
-                        .await;
+                let group: Vec<_> = if index % 3 == 0 {
+                    missing[index..]
+                        .iter()
+                        .take(3)
+                        .map(|(_, t, _)| t.clone())
+                        .collect()
+                } else {
+                    vec![]
+                };
+                let result = gio::spawn_blocking(move || {
+                    worker.check()?;
+                    if group.len() > 1 {
+                        api.prime_tickets(&group);
+                    }
+                    worker.check()?;
+                    api.transfer(&remote, &folder, true, &worker)
+                })
+                .await;
                 timer.remove();
                 let Some(s) = weak.upgrade() else { return };
                 if s.cloud.epoch.get() != epoch || progress.check().is_err() {
                     break;
                 }
                 let result = match result {
-                    Ok(Ok(t)) => s.publish_download(id, track.id, path, t),
+                    Ok(Ok(t)) => s.publish_download(*id, track.id, path.clone(), t),
                     Ok(Err(e)) => Err(e),
                     Err(_) => Err("No se pudo completar la descarga.".into()),
                 };
-                match result {
-                    Ok(()) => {
-                        completed += 1;
-                        s.retry_receipts();
-                    }
-                    Err(e) => {
-                        failure = Some(e);
-                        break;
-                    }
+                batch.finish(&result);
+                if let Some(db) = s.cloud.store.borrow().as_ref()
+                    && let Some(video) = track.yt.as_deref()
+                    && let Err(err) = db.download_issue(
+                        owner,
+                        track.id,
+                        video,
+                        result.as_ref().err().map(String::as_str),
+                    )
+                {
+                    batch.stopped = Some(err);
+                }
+                if result.is_ok() {
+                    s.retry_receipts();
+                }
+                if batch.stopped.is_some() {
+                    break;
+                }
+                if position < total && result.as_ref().is_err_and(|e| cortex::should_pause(e)) {
+                    glib::timeout_future(Duration::from_secs(2)).await;
                 }
             }
             if let Some(s) = weak.upgrade() {
-                s.root.remove_overlay(&cancel);
+                s.root.remove_overlay(&panel);
                 if s.cloud.epoch.get() != epoch {
                     return;
                 }
                 s.cloud.transfers.queue.take();
+                s.update_route_label();
                 s.retry_receipts();
                 if !matches!(
                     *s.view.borrow(),
@@ -426,12 +704,7 @@ impl Shell {
                 ) {
                     s.page(false);
                 }
-                let info = failure.as_deref().unwrap_or(if completed == total {
-                    "Completadas."
-                } else {
-                    "Canceladas."
-                });
-                s.notify(&format!("Descargas: {completed}/{total}. {info}"));
+                s.notify(&batch.summary(total));
             }
         });
     }
@@ -464,5 +737,178 @@ impl Shell {
             return Err(e);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "Private GTK display, mock Cortex responses and disposable profile"]
+    fn isolated_transfers() {
+        use super::super::community::capture;
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            time::Instant,
+        };
+        assert_eq!(std::env::var("GDK_BACKEND").as_deref(), Ok("broadway"));
+        gtk::init().unwrap();
+        let _fonts = assets::Fonts::load().unwrap();
+        theme::install().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let owner = Uuid::new_v4();
+        let s = Shell::local();
+        let mut db = store::Store::open(temp.path().into()).unwrap();
+        db.load(&owner.to_string()).unwrap();
+        s.cloud.store.replace(Some(db));
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        s.cloud
+            .session
+            .replace(Some(remote::Session::fixture_on(owner, port)));
+        let mut c = Catalog::default();
+        for id in 0..3 {
+            c.library.insert(id);
+            c.downloaded.remove(&id);
+            c.media[id].path = None;
+            c.cloud.tracks.insert(
+                id,
+                sync::Identity {
+                    id: Uuid::new_v4(),
+                    yt: Some(format!("demo{id:07}")),
+                    cover_url: None,
+                    metadata_edited: false,
+                },
+            );
+        }
+        s.catalog.replace(c);
+        s.account();
+        s.view.replace(View::Downloads);
+        s.show_page();
+        s.root.set_size_request(940, 680);
+        let win = gtk::Window::builder()
+            .decorated(false)
+            .child(&s.root)
+            .build();
+        win.present();
+        capture::settle(&s.root);
+        let save = |name: &str| {
+            if let Some(folder) = std::env::var_os("RITMIQ_TRANSFER_CAPTURES") {
+                let dir = PathBuf::from(folder);
+                std::fs::create_dir_all(&dir).unwrap();
+                capture::snapshot(&s.root, dir.join(name)).unwrap();
+            }
+        };
+        let (ready, release) = std::sync::mpsc::channel();
+        let task = std::thread::spawn(move || {
+            for (step, id) in [0, 1, 2, 1].into_iter().enumerate() {
+                let (mut client, _) = server.accept().unwrap();
+                let mut buf = [0; 4096];
+                let len = client.read(&mut buf).unwrap();
+                let first = String::from_utf8_lossy(&buf[..len]);
+                assert!(first.contains(&format!("yt=demo{id:07}&confirm=1")));
+                if step == 1 {
+                    let body = r#"{"error":"video_unavailable"}"#;
+                    write!(client,"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+                } else {
+                    write!(client,"HTTP/1.1 200 OK\r\nContent-Type: audio/mp4\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n").unwrap();
+                    let mut data = vec![0; 524288];
+                    data[..12].copy_from_slice(b"\0\0\0\x10ftypM4A ");
+                    client.write_all(&data).unwrap();
+                    if step == 0 {
+                        release.recv_timeout(Duration::from_secs(12)).unwrap();
+                    }
+                    client.write_all(&data).unwrap();
+                }
+            }
+        });
+        let until = |ready: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !ready() {
+                assert!(Instant::now() < deadline, "Tiempo de espera agotado");
+                glib::MainContext::default()
+                    .block_on(glib::timeout_future(Duration::from_millis(12)));
+            }
+        };
+        s.transfer_batch(&[0, 1, 2], false);
+        until(&|| {
+            s.cloud
+                .transfers
+                .queue
+                .borrow()
+                .as_ref()
+                .is_some_and(|p| p.reading().fraction() >= 0.5)
+        });
+        glib::MainContext::default().block_on(glib::timeout_future(Duration::from_millis(450)));
+        capture::settle(&s.root);
+        capture::settle(&s.root);
+        assert_eq!(s.transfer_route(), Some("Mi PC"));
+        save("progress.png");
+        ready.send(()).unwrap();
+        until(&|| s.cloud.transfers.queue.borrow().is_none());
+        assert!(s.catalog.borrow().downloaded.contains(&2));
+        assert_eq!(s.pending_downloads().len(), 1);
+        assert_eq!(s.pending_downloads()[0].video, "demo0000001");
+        capture::settle(&s.root);
+        save("failed.png");
+        s.review_downloads();
+        capture::settle(&s.root);
+        for w in gtk::Window::list_toplevels() {
+            if let Some(dialog) = w.downcast_ref::<gtk::Window>()
+                && dialog.title().as_deref() == Some("Descargas fallidas")
+            {
+                dialog.close();
+            }
+        }
+        s.retry_downloads(None);
+        until(&|| s.cloud.transfers.queue.borrow().is_none());
+        assert!(s.pending_downloads().is_empty());
+        assert!((0..3).all(|id| s.catalog.borrow().downloaded.contains(&id)));
+        task.join().unwrap();
+        win.close();
+    }
+    #[test]
+    fn failure_does_not_consume_the_rest_of_a_batch() {
+        let mut batch = Batch::default();
+        for result in [Ok(()), Err("Indisponible".to_string()), Ok(())] {
+            batch.finish(&result);
+            assert!(batch.stopped.is_none());
+        }
+        assert_eq!((batch.completed, batch.failed), (2, 1));
+        assert!(batch.summary(3).contains("2/3"));
+        assert!(!batch.summary(3).contains("cancelado"));
+        assert!(batch.summary(5).contains("cancelado"));
+        batch.finish(&Err(remote::LOGIN.to_owned()));
+        assert!(batch.stopped.is_some());
+    }
+
+    #[test]
+    fn issues_survive_restart_and_belong_only_to_the_profile_and_video() {
+        let root = tempfile::tempdir().unwrap();
+        let owner = Uuid::new_v4();
+        let track = Uuid::new_v4();
+        let open = || store::Store::open(root.path().to_owned()).unwrap();
+        let db = open();
+        db.download_issue(owner, track, "demo0000000", Some("No disponible"))
+            .unwrap();
+        db.download_issue(owner, track, "demo0000000", Some("Reintento fallido"))
+            .unwrap();
+        drop(db);
+        let db = open();
+        assert!(db.download_issues(Uuid::new_v4()).unwrap().is_empty());
+        db.download_issue(owner, track, "demo0000001", None)
+            .unwrap();
+        assert_eq!(
+            db.download_issues(owner).unwrap(),
+            vec![(
+                track.to_string(),
+                "demo0000000".into(),
+                "Reintento fallido".into()
+            )]
+        );
+        db.download_issue(owner, track, "demo0000000", None)
+            .unwrap();
+        assert!(db.download_issues(owner).unwrap().is_empty());
     }
 }

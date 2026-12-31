@@ -45,6 +45,7 @@ impl Shell {
             subtitle.set_wrap(true);
             subtitle.set_margin_top(6);
             page.append(&subtitle);
+            self.download_issues(page);
         }
 
         let results = column(8);

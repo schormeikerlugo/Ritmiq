@@ -11,8 +11,11 @@ use serde_json::json;
 use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
-    time::Duration,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -34,13 +37,112 @@ pub(super) fn health(http: &reqwest::blocking::Client, base: &str) -> bool {
 const MAX: u64 = 512 * 1024 * 1024;
 const INVALID: &str = "Cortex devolvió un audio incompleto o no válido.";
 const IO: &str = "No se pudo guardar la descarga. Comprueba el espacio disponible.";
+const UNAVAILABLE: &str = "Esta versión ya no está disponible.";
+const BUSY: &str = "Cortex está ocupado. Reintenta más tarde.";
+const DENIED: &str = "No se pudo autorizar la descarga.";
+const NETWORK: &str = "No se pudo contactar con Cortex.";
+
+fn response_error(status: u16, body: &[u8]) -> &'static str {
+    let message = String::from_utf8_lossy(body).to_lowercase();
+    if matches!(status, 404 | 410)
+        || message.contains("video_unavailable")
+        || message.contains("ya no está disponible")
+        || message.contains("video privado")
+        || message.contains("video unavailable")
+    {
+        UNAVAILABLE
+    } else {
+        match status {
+            401 | 403 => DENIED,
+            429 | 503 => BUSY,
+            500..=599 => "Cortex no pudo preparar esta versión.",
+            _ => INVALID,
+        }
+    }
+}
+
+pub(super) fn stops_batch(message: &str) -> bool {
+    matches!(message, IO | super::remote::LOGIN)
+}
+pub(super) fn should_pause(message: &str) -> bool {
+    matches!(message, BUSY | NETWORK)
+}
 
 #[derive(Default)]
 pub(super) struct Progress {
     pub cancelled: AtomicBool,
-    pub percent: AtomicUsize,
+    transfer: Mutex<Reading>,
+}
+#[derive(Clone, Copy, Default)]
+pub(super) struct Reading {
+    pub route: Option<&'static str>,
+    bytes: u64,
+    total: u64,
+    start: Option<Instant>,
+}
+
+pub(super) fn transport(url: &Url) -> &'static str {
+    match (url.scheme(), url.host_str()) {
+        ("http", Some("127.0.0.1")) => "Mi PC",
+        ("http", Some("192.168.50.10")) => "LAN",
+        _ => "Túnel HTTPS",
+    }
+}
+
+impl Reading {
+    pub fn fraction(&self) -> f64 {
+        if self.total == 0 {
+            0.
+        } else {
+            self.bytes as f64 / self.total as f64
+        }
+    }
+    pub fn label(&self) -> String {
+        let route = self.route.unwrap_or("Preparando");
+        let Some(start) = self.start else {
+            return if self.route.is_some() {
+                format!("{route} · Esperando el audio…")
+            } else {
+                "Solicitando permisos…".into()
+            };
+        };
+        let mib = 1048576.;
+        let amount = format!(
+            "{:.1} de {:.1} MiB",
+            self.bytes as f64 / mib,
+            self.total as f64 / mib
+        );
+        let seconds = start.elapsed().as_secs_f64();
+        if seconds < 0.25 || self.bytes == 0 {
+            return format!("{route} · {amount}");
+        }
+        let speed = self.bytes as f64 / seconds;
+        let eta = (self.total.saturating_sub(self.bytes) as f64 / speed).ceil() as u64;
+        let rate = if speed < mib {
+            format!("{:.0} KiB/s", speed / 1024.)
+        } else {
+            format!("{:.1} MiB/s", speed / mib)
+        };
+        let remaining = if eta > 0 {
+            format!("~{}:{:02}", eta / 60, eta % 60)
+        } else {
+            "Verificando".into()
+        };
+        format!("{route} · {amount} · {rate} · {remaining}")
+    }
 }
 impl Progress {
+    pub fn begin(&self, route: Option<&'static str>) {
+        if let Ok(mut r) = self.transfer.lock() {
+            *r = Reading {
+                route,
+                ..Default::default()
+            };
+        }
+    }
+    pub fn reading(&self) -> Reading {
+        self.transfer.lock().map(|r| *r).unwrap_or_default()
+    }
     pub fn check(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Relaxed) {
             Err("Transferencia cancelada.".into())
@@ -77,8 +179,13 @@ fn receive(mut response: Response, dir: &Path, progress: &Progress) -> Result<Tr
         .trim()
         .to_ascii_lowercase();
     let size = response.content_length().unwrap_or_default();
-    if response.status() != 200
-        || !(12..=MAX).contains(&size)
+    if response.status() != 200 {
+        let status = response.status().as_u16();
+        let mut message = Vec::new();
+        let _ = response.take(4096).read_to_end(&mut message);
+        return Err(response_error(status, &message).into());
+    }
+    if !(12..=MAX).contains(&size)
         || !matches!(
             mime.as_str(),
             "audio/mp4" | "video/mp4" | "audio/m4a" | "audio/x-m4a"
@@ -98,6 +205,10 @@ fn receive(mut response: Response, dir: &Path, progress: &Progress) -> Result<Tr
         .tempfile_in(dir)
         .map_err(|_| IO)?;
     let mut bytes = 0u64;
+    if let Ok(mut r) = progress.transfer.lock() {
+        r.total = size;
+        r.start = Some(Instant::now());
+    }
     let mut chunk = [0; 65536];
     loop {
         progress.check()?;
@@ -110,9 +221,9 @@ fn receive(mut response: Response, dir: &Path, progress: &Progress) -> Result<Tr
             return Err(INVALID.into());
         }
         file.write_all(&chunk[..n]).map_err(|_| IO)?;
-        progress
-            .percent
-            .store((bytes * 99 / size) as usize, Ordering::Relaxed);
+        if let Ok(mut r) = progress.transfer.lock() {
+            r.bytes = bytes;
+        }
     }
     if bytes != size {
         return Err(INVALID.into());
@@ -286,6 +397,9 @@ impl Session {
         Some(url)
     }
     pub(super) fn prime_tickets(&self, tracks: &[Identity]) {
+        if self.realtime_url().is_err() {
+            return;
+        }
         let base = self.route.direct(&self.api.http).unwrap_or(CORTEX);
         if base != HOME && base != CORTEX {
             return;
@@ -353,6 +467,7 @@ impl Session {
             .ok_or("La pista no tiene audio en Cortex.")?;
         let get = |mut url: Url| {
             progress.check()?;
+            progress.begin(Some(transport(&url)));
             if keep {
                 url.query_pairs_mut().append_pair("confirm", "1");
             }
@@ -362,26 +477,43 @@ impl Session {
                 .get(url)
                 .timeout(Duration::from_secs(120))
                 .send()
-                .map_err(|_| "No se pudo contactar con Cortex.")?;
+                .map_err(|_| NETWORK)?;
             receive(response, dir, progress)
         };
+        #[cfg(test)]
+        if let Some(base) = self.fixture_base() {
+            return get(Url::parse(&format!("{base}/download/{}?yt={yt}", track.id)).unwrap());
+        }
         let direct = self.route.direct(&self.api.http);
         if direct.is_none_or(|base| base == HOME)
             && let Some(mut url) = self.ticket(track.id, yt, direct.unwrap_or(CORTEX))
         {
             url.set_path(&format!("/download/{}", track.id));
-            match get(url) {
+            match get(url.clone()) {
                 Ok(t) => return Ok(t),
-                Err(e) if e == IO => return Err(e),
-                Err(_) => progress.check()?,
+                Err(e) if e == NETWORK || e == INVALID => {
+                    progress.check()?;
+                    if direct == Some(HOME) {
+                        self.route.direct_failed(HOME);
+                        // Keep the existing per-track grant on a transport failover.
+                        // The grant is never forwarded to an arbitrary origin.
+                        let mut secure = Url::parse(CORTEX).map_err(|_| INVALID)?;
+                        secure.set_path(url.path());
+                        secure.set_query(url.query());
+                        return get(secure);
+                    }
+                    return Err(e);
+                }
+                Err(e) if e == DENIED => progress.check()?,
+                Err(e) => return Err(e),
             }
-        } else if let Some(base) = direct {
+        } else if let Some(base) = direct.filter(|base| *base != HOME) {
             let url = Url::parse(&format!("{base}/download/{}?yt={yt}", track.id))
                 .map_err(|_| INVALID)?;
             match get(url) {
                 Ok(t) => return Ok(t),
                 Err(e) if e == IO => return Err(e),
-                Err(_) => {}
+                Err(_) => self.route.direct_failed(base),
             }
         }
         progress.check()?;
@@ -412,6 +544,41 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_preserves_unavailable_without_leaking_server_details() {
+        assert_eq!(
+            response_error(
+                502,
+                br#"{"error":"No se pudo procesar: video_unavailable"}"#
+            ),
+            UNAVAILABLE
+        );
+        assert_eq!(response_error(404, b"details"), UNAVAILABLE);
+        assert_eq!(response_error(403, b""), DENIED);
+        assert_eq!(response_error(503, b""), BUSY);
+        assert!(!stops_batch(UNAVAILABLE));
+        assert!(stops_batch(IO));
+        assert!(!response_error(502, b"private log").contains("private"));
+    }
+    #[test]
+    fn transfer_status_uses_current_request_and_resets_rate_on_failover() {
+        let p = Progress::default();
+        p.begin(Some(transport(&Url::parse(HOME).unwrap())));
+        assert!(p.reading().label().contains("LAN"));
+        let sample = Reading {
+            route: Some("LAN"),
+            bytes: 1048576,
+            total: 2097152,
+            start: Some(Instant::now() - Duration::from_secs(2)),
+        };
+        assert_eq!(sample.fraction(), 0.5);
+        assert!(sample.label().contains("KiB/s"));
+        assert!(sample.label().contains("1.0 de 2.0 MiB"));
+        p.begin(Some(transport(&Url::parse(CORTEX).unwrap())));
+        assert!(p.reading().label().starts_with("Túnel HTTPS"));
+        assert_eq!(p.reading().fraction(), 0.);
+        assert!(!p.reading().label().contains("MiB/s"));
+    }
     #[test]
     fn dash_only_repairs_complete_audio_fragments() {
         fn boxed(tag: &[u8; 4], data: Vec<u8>) -> Vec<u8> {

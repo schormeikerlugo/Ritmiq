@@ -107,6 +107,8 @@ Las portadas habituales se revalidan tras 90 días y las miniaturas de vídeo tr
 
 ## Notas / Changelog
 
+- 2026-12-31 — Nuevo indicador de ruta junto al avatar y panel de transferencia con progreso, tamaño, velocidad media y estimación por pista. La acción Cancelar permanece separada.
+
 - 2026-12-31 — Almacenamiento muestra y elimina audio temporal separado de descargas personales, con un máximo de 5 GiB y 7 días por perfil.
 
 - 2026-12-31 — El dibujo de la onda de acceso en Cairo descansa tras 2,4 s; en GPU conserva su animación. Las carátulas habituales se renuevan tras 90 días. Cuenta de YouTube permite elegir el llavero local o Cortex por HTTPS. Ver [[Cortex-v2]].

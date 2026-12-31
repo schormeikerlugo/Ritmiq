@@ -62,6 +62,8 @@ Al mapear la ventana, `opaque_window` comprueba la presencia de Hyprland y llama
 
 ## Notas / Changelog
 
+- 2026-12-31 — La barra superior identifica la ruta de audio y el panel de transferencia se superpone sin sustituir el reproductor. Verificado en GTK aislado a 940 × 680.
+
 - 2026-12-31 — Beta.12: View::MusicAlbum permite abrir canciones en orden y volver a la pestaña anterior. Véase [[Desktop-Native-Busqueda]].
 
 - 2026-12-31 — Beta.7: [[Desktop-Native-Busqueda]]. Se puede seleccionar una sugerencia con flechas e Intro. Al volver se recupera la pestaña de búsqueda.

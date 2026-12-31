@@ -58,6 +58,8 @@ Quedan por comprobar las operaciones con cuentas reales, la coordinación de aud
 
 ## Notas / Changelog
 
+- 2026-12-31 — Guardar y descargar usa `transfer_batch` con eliminación desactivada, también si se selecciona una alternativa que ya se encuentra en disco.
+
 - 2026-12-31 — El registro de canciones nuevas incorpora las filas devueltas por el servidor, sin volver a leer todas las listas después del alta. Ver [[Cortex-v2]].
 
 - 2026-12-31 — Beta.12: Se conserva la referencia al último avatar público de la cuenta para mostrarlo durante el inicio. Véase [[Desktop-Native-Busqueda]].

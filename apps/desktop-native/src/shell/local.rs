@@ -4,6 +4,7 @@ use gtk::gio;
 use std::{path::PathBuf, time::Duration};
 
 pub(super) struct Sound {
+    pub(super) route: Cell<Option<&'static str>>,
     started: Cell<std::time::Instant>,
     pub(super) latency: std::sync::Arc<std::sync::Mutex<Option<(&'static str, u128)>>>,
     pub(super) engine: RefCell<Option<Engine>>,
@@ -38,6 +39,7 @@ impl Sound {
             .build();
         root.add_overlay(&notice);
         Self {
+            route: Cell::default(),
             started: Cell::new(std::time::Instant::now()),
             latency: Default::default(),
             engine: RefCell::default(),
@@ -54,6 +56,7 @@ impl Sound {
     }
 
     fn unload(&self) {
+        self.route.set(None);
         self.stop_fade();
         self.epoch.set(self.epoch.get().wrapping_add(1));
         self.engine.take();
@@ -320,8 +323,7 @@ impl Shell {
     pub(super) fn open_source(self: &Rc<Self>, id: usize, source: transfers::Source) {
         let save = matches!(&source,transfers::Source::Stream(url) if url.query_pairs().any(|(key,_)|key=="sig"));
         let route = match &source {
-            transfers::Source::Stream(url) if url.scheme() == "https" => "HTTPS",
-            transfers::Source::Stream(_) => "LAN",
+            transfers::Source::Stream(url) => cortex::transport(url),
             transfers::Source::File(_) if self.catalog.borrow().media[id].path.is_none() => {
                 "Copia temporal"
             }
@@ -405,6 +407,8 @@ impl Shell {
             return;
         }
         self.sound.engine.replace(Some(engine));
+        self.sound.route.set(Some(route));
+        self.update_route_label();
         if !remote && self.player.borrow().queue.position_ms > 0 && !self.preparing() {
             let ms = self.player.borrow().queue.position_ms;
             if !self.seek_audio(ms) {

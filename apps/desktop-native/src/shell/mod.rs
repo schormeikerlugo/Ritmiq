@@ -446,6 +446,9 @@ impl Shell {
             self.account_slot.append(&account);
             return;
         }
+        if self.connected() && !self.demo {
+            self.route_indicator();
+        }
         let avatar = self.avatar(36);
         let profile = gtk::Overlay::new();
         profile.set_size_request(36, 36);
