@@ -9,6 +9,8 @@ use std::collections::HashMap;
 
 #[derive(Default)]
 pub(super) struct Stats {
+    pub recent: history::Recent,
+    rollover: RefCell<Option<glib::SourceId>>,
     data: RefCell<Option<Summary>>,
     period: Cell<usize>,
     busy: Cell<bool>,
@@ -16,6 +18,10 @@ pub(super) struct Stats {
 }
 impl Stats {
     pub fn reset(&self) {
+        self.recent.reset();
+        if let Some(source) = self.rollover.take() {
+            source.remove();
+        }
         self.data.take();
         self.error.take();
         self.period.set(0);
@@ -25,6 +31,8 @@ impl Stats {
 #[derive(Default, Deserialize)]
 struct Streak {
     current_streak: u32,
+    #[serde(default)]
+    longest_streak: u32,
     last_played_date: Option<String>,
 }
 #[derive(Deserialize)]
@@ -37,6 +45,12 @@ struct Play {
 }
 #[derive(Default)]
 struct Summary {
+    today: String,
+    zone: String,
+    previous: bool,
+    longest: u32,
+    awards: Option<highlights::Awards>,
+    offer: Option<highlights::Offer>,
     resume: Vec<String>,
     top_month: Vec<(String, usize)>,
     unique_tracks: usize,
@@ -73,6 +87,10 @@ fn summarize(
     let date = today.format("%F").unwrap();
     let yesterday = today.add_days(-1).unwrap().format("%F").unwrap();
     let last = streak.last_played_date.as_deref().unwrap_or_default();
+    summary.today = date.to_string();
+    summary.zone = today.timezone().identifier().to_string();
+    summary.previous = !last.is_empty() || streak.longest_streak > 0;
+    summary.longest = streak.longest_streak;
     if last == date.as_str() || last == yesterday.as_str() {
         summary.days = streak.current_streak;
     }
@@ -180,7 +198,10 @@ impl Session {
             "rest/v1/user_streaks",
             &[
                 ("user_id", user.clone()),
-                ("select", "current_streak,last_played_date".into()),
+                (
+                    "select",
+                    "current_streak,longest_streak,last_played_date".into(),
+                ),
             ],
         )?;
         let mut plays = Vec::new();
@@ -208,19 +229,44 @@ impl Session {
                 return Err("Elige un período más corto.".into());
             }
         }
-        Ok(summarize(
+        let mut summary = summarize(
             &today,
             &period,
             &month,
             streaks.into_iter().next().unwrap_or_default(),
             plays,
-        ))
+        );
+        if summary.previous && summary.days == 0 {
+            summary.offer = self.offer();
+        }
+        summary.awards = self.awards().ok();
+        Ok(summary)
     }
 }
 impl Shell {
     #[cfg(test)]
     pub(super) fn mock_history(&self) {
+        self.stats.recent.fixture();
         self.stats.data.replace(Some(Summary {
+            today: "2026-12-31".into(),
+            zone: "UTC".into(),
+            previous: true,
+            longest: 24,
+            offer: None,
+            awards: Some(highlights::Awards {
+                streak: [14, 7, 3]
+                    .map(|value| highlights::Prize {
+                        value,
+                        achieved_at: "2026-12-22".into(),
+                    })
+                    .into(),
+                hours: [10, 1]
+                    .map(|value| highlights::Prize {
+                        value,
+                        achieved_at: "2026-12-12".into(),
+                    })
+                    .into(),
+            }),
             month: 383,
             days: 17,
             fulfilled: true,
@@ -279,6 +325,8 @@ impl Shell {
             s.stats.busy.set(false);
             match result {
                 Ok(Ok(data)) => {
+                    s.schedule_rollover(&data.zone);
+                    s.celebrate_today(&data.today, data.days, data.fulfilled, data.awards.as_ref());
                     s.stats.data.replace(Some(data));
                     s.stats.period.set(range);
                 }
@@ -293,17 +341,51 @@ impl Shell {
             }
         });
     }
+    pub(super) fn profile_zone(&self) -> TimeZone {
+        let data = self.stats.data.borrow();
+        TimeZone::new(Some(data.as_ref().map_or("UTC", |d| d.zone.as_str())))
+    }
+    fn schedule_rollover(self: &Rc<Self>, zone: &str) {
+        let tz = TimeZone::new(Some(zone));
+        let Ok(now) = DateTime::now(&tz) else { return };
+        let Ok(next) = DateTime::new(&tz, now.year(), now.month(), now.day_of_month(), 0, 0, 0.)
+            .and_then(|d| d.add_days(1))
+        else {
+            return;
+        };
+        if let Some(old) = self.stats.rollover.take() {
+            old.remove();
+        }
+        let weak = Rc::downgrade(self);
+        let epoch = self.cloud.epoch.get();
+        let timer = glib::timeout_add_seconds_local_once(
+            (next.to_unix() - now.to_unix() + 1).clamp(1, 93000) as u32,
+            move || {
+                if let Some(s) = weak.upgrade()
+                    && epoch == s.cloud.epoch.get()
+                {
+                    s.stats.rollover.take();
+                    s.load_stats(s.stats.period.get());
+                }
+            },
+        );
+        self.stats.rollover.replace(Some(timer));
+    }
     pub(super) fn account_metrics(self: &Rc<Self>, page: &gtk::Box) {
         if let Some(data) = self.stats.data.borrow().as_ref() {
             let month = Metric::Month {
                 minutes: data.month,
             }
             .button();
-            let streak = Metric::Streak {
-                days: data.days,
-                fulfilled: data.fulfilled,
-            }
-            .button();
+            let streak = activity::streak_button(
+                data.days,
+                data.fulfilled,
+                data.previous,
+                data.offer
+                    .as_ref()
+                    .is_some_and(highlights::Offer::available),
+                &TimeZone::new(Some(&data.zone)),
+            );
             self.link(&month, View::Stats);
             self.link(&streak, View::Stats);
             if self.layout.get().center < 540 {
@@ -311,6 +393,9 @@ impl Shell {
                 page.append(&streak);
             } else {
                 page.append(&activity::pair(&month, &streak));
+            }
+            if let Some(offer) = data.offer.as_ref() {
+                self.repair_banner(page, offer);
             }
         } else {
             let button = community::button("Tu actividad", Icon::TrendingUp);
@@ -349,6 +434,9 @@ impl Shell {
             s.page(false);
         });
         reload.set_sensitive(!self.stats.busy.get());
+        let history = community::button("Historial", Icon::Clock);
+        self.link(&history, View::History);
+        line.append(&history);
         line.append(&reload);
         page.append(&line);
         let selector = row(4);
@@ -483,6 +571,12 @@ impl Shell {
                 ));
                 page.append(&heat);
             }
+            if let Some(awards) = data.awards.as_ref() {
+                self.awards_section(page, awards);
+                if data.longest > 0 {
+                    community::note(page, &format!("Tu mejor racha: {} días", data.longest));
+                }
+            }
             let catalog = self.catalog.borrow();
             let songs: Vec<_> = data
                 .tracks
@@ -527,6 +621,7 @@ mod tests {
             &today,
             Streak {
                 current_streak: 8,
+                longest_streak: 8,
                 last_played_date: Some("2026-12-01".into()),
             },
             plays.into(),

@@ -163,6 +163,16 @@ struct Presence {
     title: Option<String>,
     artist: Option<String>,
 }
+#[derive(Deserialize)]
+pub(super) struct Notice {
+    pub id: Uuid,
+    pub actor_id: Option<Uuid>,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub data: Value,
+    pub created_at: String,
+    pub read_at: Option<String>,
+}
 #[derive(Default)]
 pub(super) struct Community {
     pub friends: Vec<Person>,
@@ -171,6 +181,7 @@ pub(super) struct Community {
     pub listening: HashMap<Uuid, String>,
     pub items: Vec<Item>,
     pub invites: Vec<Invitation>,
+    pub notices: Vec<Notice>,
 }
 impl Community {
     pub fn name(&self, id: &Uuid) -> &str {
@@ -300,6 +311,15 @@ impl Session {
                 ("expires_at", format!("gt.{}", now())),
             ],
         )?;
+        let notices: Vec<Notice> = self.get(
+            "rest/v1/notifications",
+            &[
+                ("select", "id,actor_id,type,data,created_at,read_at".into()),
+                ("user_id", eq(owner)),
+                ("order", "created_at.desc".into()),
+                ("limit", "50".into()),
+            ],
+        )?;
         let mut people: HashMap<_, _> = friends.iter().map(|p| (p.user_id, p.clone())).collect();
         let listening = presence
             .into_iter()
@@ -322,6 +342,7 @@ impl Session {
             })
             .chain(items.iter().map(|i| i.sender_id))
             .chain(invites.iter().map(|i| i.sender_id))
+            .chain(notices.iter().filter_map(|n| n.actor_id))
             .filter(|id| !people.contains_key(id))
             .collect();
         people.extend(self.people(needed)?);
@@ -332,6 +353,7 @@ impl Session {
             listening,
             items,
             invites,
+            notices,
         })
     }
     pub fn find_people(&self, query: &str) -> Result<Vec<Person>> {
@@ -359,6 +381,9 @@ impl Session {
             Action::Cancel(id)=>self.mutate::<Value>(Method::DELETE,"friendships",&[("id",eq(id)),("requester",eq(owner)),("status","eq.pending".into())],Value::Null)?["id"]==json!(id),
             Action::Remove(id)=>self.mutate::<Value>(Method::DELETE,"friendships",&[("status","eq.accepted".into()),("or",format!("(and(requester.eq.{owner},addressee.eq.{id}),and(requester.eq.{id},addressee.eq.{owner}))"))],Value::Null)?["id"].is_string(),
             Action::Read(id)=>self.mark_shared(id,false)?,
+            Action::ReadNotice(id)=>self.mutate::<Value>(Method::PATCH,"notifications",&[
+                ("id",eq(id)),("user_id",eq(owner)),("read_at","is.null".into()),("select","id".into())
+            ],json!({"read_at":now()}))?["id"]==json!(id),
             Action::Share(mut body,id,message)=>{
                 body["receiverId"]=json!(id);
                 if !message.trim().is_empty(){body["message"]=json!(message.trim());}
@@ -395,6 +420,7 @@ pub(super) enum Action {
     Cancel(Uuid),
     Remove(Uuid),
     Read(Uuid),
+    ReadNotice(Uuid),
     Share(Value, Uuid, String),
     Invite(Uuid, Uuid),
     Answer(Uuid, bool),
@@ -477,6 +503,10 @@ mod tests {
                     json!([{"user_id":blocked,"title":"Descartar"},{"user_id":other,"title":"Prueba"}]),
                 ),
                 (
+                    "GET /rest/v1/notifications",
+                    json!([{"id":request,"actor_id":other,"type":"playlist_pulled","data":{"playlistName":"Lista"},"created_at":"2026-12-30T00:00:00Z"}]),
+                ),
+                (
                     "GET /functions/v1/search-users",
                     json!({"users":[{"userId":me},{"userId":other,"displayName":"Luna","friendshipStatus":"accepted"},{"userId":blocked,"friendshipStatus":"blocked"}]}),
                 ),
@@ -490,11 +520,13 @@ mod tests {
                     json!([{"user_id":me,"username":"alex","show_activity":false}]),
                 ),
                 ("POST /functions/v1/send-share", json!({"item":{"id":item}})),
+                ("PATCH /rest/v1/notifications", json!([{"id":request}])),
             ],
         );
         let d = api.community().unwrap();
         assert_eq!(d.listening.len(), 1);
         assert_eq!(d.items[0].tracks().len(), 1);
+        assert_eq!(d.notices.len(), 1);
         assert_eq!(d.name(&other), "luna");
         let people = api.find_people("@luna").unwrap();
         assert_eq!(people.len(), 1);
@@ -513,11 +545,14 @@ mod tests {
             "Hola".into(),
         ))
         .unwrap();
+        api.send_action(Action::ReadNotice(request)).unwrap();
         let calls = server.join().unwrap();
         assert!(calls[2].0.contains(&format!("receiver_id=eq.{me}")));
-        assert!(calls[7].0.contains(&format!("receiver_id=eq.{me}")));
-        assert_eq!(calls[8].1["username"], "alex");
-        assert_eq!(calls[9].1["receiverId"], json!(other));
+        assert!(calls[8].0.contains(&format!("receiver_id=eq.{me}")));
+        assert_eq!(calls[9].1["username"], "alex");
+        assert_eq!(calls[10].1["receiverId"], json!(other));
+        assert!(calls[11].0.contains(&format!("user_id=eq.{me}")));
+        assert!(calls[11].0.contains("read_at=is.null"));
     }
     #[test]
     fn local_paths_never_go_to_a_friend() {

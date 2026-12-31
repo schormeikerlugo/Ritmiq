@@ -4,7 +4,7 @@ use gtk::gio;
 use std::{path::PathBuf, time::Duration};
 
 pub(super) struct Sound {
-    engine: RefCell<Option<Engine>>,
+    pub(super) engine: RefCell<Option<Engine>>,
     epoch: Cell<u64>,
     request: Cell<u64>,
     settings: Cell<Settings>,
@@ -77,6 +77,8 @@ impl Shell {
         });
     }
     pub fn shutdown(&self) {
+        self.listening.invalidate_notice();
+        self.listening.stop();
         self.stop_clock();
         self.sound
             .request
@@ -273,6 +275,8 @@ impl Shell {
     }
 
     pub(super) fn load_audio(self: &Rc<Self>) {
+        self.listening.invalidate_notice();
+        self.listening.stop();
         self.sound.unload();
         let (id, _, playing) = self.position();
         let Some(id) = id.filter(|_| playing) else {
@@ -343,6 +347,7 @@ impl Shell {
             return;
         }
         self.sound.engine.replace(Some(engine));
+        self.sync_visualizer();
         if !self.preparing() {
             self.sync_fade();
         }
@@ -371,6 +376,7 @@ impl Shell {
         } else {
             self.sync_fade();
         }
+        self.sync_visualizer();
     }
 
     pub(super) fn poll_audio(&self) {
@@ -415,6 +421,7 @@ impl Shell {
                     && let Some(id) = p.current()
                 {
                     self.catalog.borrow_mut().media[id].plays += 1;
+                    self.track_notification(id);
                 }
             }
         }
@@ -503,6 +510,7 @@ impl Shell {
         line.append(&label("s", "secondary"));
         content.append(&line);
         let enabled = ui::switch("Ecualizador");
+        enabled.add_css_class("equalizer-toggle");
         enabled.set_active(cfg.enabled);
         let head = views::setting_row("Ecualizador", "Ajusta los graves, medios y agudos");
         head.append(&enabled);

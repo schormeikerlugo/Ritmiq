@@ -5,20 +5,34 @@ impl Shell {
     pub(super) fn dialog_view(&self) -> bool {
         matches!(
             *self.view.borrow(),
-            View::Jam | View::ShareTrack(_) | View::ShareList(_) | View::Help
+            View::Jam
+                | View::ShareTrack(_)
+                | View::ShareList(_)
+                | View::Help
+                | View::Welcome(_)
+                | View::Award { .. }
         )
     }
 
     fn show_dialog(self: &Rc<Self>, content: &gtk::Box, reset: bool) {
         let overlay = gtk::Overlay::new();
         overlay.set_child(Some(content));
-        let close = ui::icon_button(Icon::X, "Cerrar");
+        let close = if matches!(*self.view.borrow(), View::Welcome(_)) {
+            let skip = gtk::Button::with_label("SALTAR");
+            skip.add_css_class("skip-guide");
+            name(&skip, "Saltar tutorial");
+            skip
+        } else {
+            ui::icon_button(Icon::X, "Cerrar")
+        };
         close.set_halign(Align::End);
         close.set_valign(Align::Start);
         close.add_css_class("dismiss");
         self.click(&close, |s| s.back());
         overlay.add_overlay(&close);
         let width = match *self.view.borrow() {
+            View::Welcome(_) => 420,
+            View::Award { .. } => 440,
             View::Jam => 480,
             View::Help => 460,
             _ => 410,
@@ -26,6 +40,8 @@ impl Shell {
         self.modal_body.set_width_request(width);
         self.modal_body
             .update_property(&[Property::Label(match *self.view.borrow() {
+                View::Welcome(_) => "Guía de Ritmiq",
+                View::Award { .. } => "Trofeo conseguido",
                 View::Jam => "Jam",
                 View::Help => "Atajos de teclado",
                 _ => "Compartir con amigo",
@@ -39,7 +55,17 @@ impl Shell {
         self.frame.add_css_class("dimmed");
         self.modal.set_visible(true);
         if reset {
-            close.grab_focus();
+            if matches!(*self.view.borrow(), View::Welcome(_) | View::Award { .. }) {
+                if let Some(last) = content.last_child() {
+                    if last.has_css_class("guide-next") {
+                        last.grab_focus();
+                    } else if let Some(next) = last.last_child() {
+                        next.grab_focus();
+                    }
+                }
+            } else {
+                close.grab_focus();
+            }
         }
     }
 
@@ -59,6 +85,8 @@ impl Shell {
             self.selection_bar.take();
         }
         match view {
+            View::Welcome(step) => self.welcome(&content, step),
+            View::Award { hours, value } => self.award_page(&content, hours, value),
             View::Account => self.account_page(&content),
             View::Jam => self.jam_page(&content),
             View::Friends | View::Profile if !self.demo => self.social_page(&content, &view),
@@ -83,6 +111,7 @@ impl Shell {
             View::EditList(id, tracks) => self.edit_list(&content, id, tracks),
             View::AddSongs(id) => self.add_songs(&content, id),
             View::Stats if self.connected() => self.stats_page(&content),
+            View::History => self.history_page(&content),
             View::Stats => {
                 content.append(&heading("Tu actividad", 1));
                 if self.demo {
@@ -257,6 +286,7 @@ impl Shell {
         content.append(&line);
         if !self.demo {
             self.audio_settings(content);
+            self.listening_preferences(content);
             content.append(&heading("Almacenamiento", 2));
             let catalog = self.catalog.borrow();
             let bytes: u64 = catalog
@@ -287,6 +317,10 @@ impl Shell {
             }
             content.append(&line);
         }
+        content.append(&heading("Ayuda", 2));
+        let guide = setting_link("Guía de Ritmiq", "Conoce el reproductor en seis pasos");
+        self.link(&guide, View::Welcome(0));
+        content.append(&guide);
         let help = ui::button(
             "Atajos de teclado",
             Some(Icon::Info),

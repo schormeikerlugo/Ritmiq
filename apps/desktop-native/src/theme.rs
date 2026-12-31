@@ -28,7 +28,8 @@ pub fn install() -> Result<(), String> {
         include_str!("activity.css"),
         include_str!("shell/style.css"),
         include_str!("shell/catalog.css"),
-        include_str!("shell/desktop.css")
+        include_str!("shell/desktop.css"),
+        include_str!("shell/experience.css")
     ));
     if !errors.borrow().is_empty() {
         return Err(errors.borrow().join("\n"));

@@ -135,10 +135,19 @@ fn exchange(
         (format!("realtime:jam:{id}"), filters.to_vec())
     } else {
         let owner = api.owner;
-        let filters = ["friendships", "presence", "jam_invites", "shared_items"].map(|table| {
+        let filters = [
+            "friendships",
+            "presence",
+            "jam_invites",
+            "shared_items",
+            "notifications",
+        ]
+        .map(|table| {
             let mut field = json!({"event":"*","schema":"public","table":table});
             if matches!(table, "shared_items" | "jam_invites") {
                 field["filter"] = json!(format!("receiver_id=eq.{owner}"));
+            } else if table == "notifications" {
+                field["filter"] = json!(format!("user_id=eq.{owner}"));
             }
             field
         });

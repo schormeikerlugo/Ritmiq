@@ -10,6 +10,7 @@ tags: [moc, desktop]
 # MOC — Desktop
 
 - Producción: `apps/desktop/` (Electron 1.13.0).
+- [[Desktop-Native-Experiencia]] — 2.0.0-alpha.10: guía, racha, trofeos, historial, letras y espectro de audio.
 - [[Desktop-Native-Interfaz]] — revisión de estilos y animaciones de 2.0.0-alpha.9, acceso e Inicio con cuenta.
 - [[Desktop-Native-Rendimiento]] — fase 8: arranque, CPU, memoria y comparación de las dos implementaciones.
 - [[Desktop-Native-Social]] — fase 7: Amigos, perfil, compartir, Jam, TV, actividad y ajustes.

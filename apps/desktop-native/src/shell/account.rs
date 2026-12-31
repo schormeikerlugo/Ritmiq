@@ -227,6 +227,7 @@ impl Shell {
             let owner = store.remembered();
             self.catalog.replace(guest);
             self.cloud.store.replace(Some(store));
+            self.load_listening_options();
             Ok(owner)
         };
         match init() {
@@ -293,8 +294,14 @@ impl Shell {
         self.social.reset();
         self.cloud.access.reset();
         self.stats.reset();
+        if let Some(toast) = self.daily.upgrade()
+            && toast.parent().is_some()
+        {
+            self.root.remove_overlay(&toast);
+        }
         self.cloud.art.take();
         self.cloud.session.replace(session);
+        self.load_listening_options();
         self.account();
         self.catalog.replace(catalog);
         self.history.borrow_mut().clear();
@@ -358,6 +365,9 @@ impl Shell {
                         s.notify("Llavero no disponible. La sesión solo durará hasta cerrar.");
                     }
                     s.enter(session, vec![]);
+                    if s.connected() && s.option_value("welcome-v1").is_none() {
+                        s.navigate(View::Welcome(0));
+                    }
                 }
                 error => {
                     s.cloud.status.replace(
@@ -455,6 +465,9 @@ impl Shell {
                     | View::Profile
                     | View::Friends
                     | View::Jam
+                    | View::Welcome(_)
+                    | View::History
+                    | View::Award { .. }
                     | View::ShareTrack(_)
                     | View::ShareList(_)
             ) {

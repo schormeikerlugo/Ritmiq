@@ -56,6 +56,8 @@ En Fedora también coincidieron las cinco zonas en los cuatro casos de Inicio di
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. View::Welcome y View::Award son diálogos; View::History muestra eventos filtrados. El panel de letras permite saltos por marca temporal.
+
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. El acceso ocupa toda la ventana. Inicio, diálogos y barra superior se adaptan al perfil real.
 
 - 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `virtual_rows` conserva la relación entre posición y pista con GtkListView. La cola larga conserva el orden de las canciones ya reproducidas y los controles por entrada.

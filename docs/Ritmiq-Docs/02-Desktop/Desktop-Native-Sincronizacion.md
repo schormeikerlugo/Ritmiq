@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. Store::preference y set_preference guardan opciones de la instalación y avisos vistos por perfil. La lectura de datos de actividad no publica escuchas.
+
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. List conserva cover_url y el cliente de Supabase ofrece registro y recuperación bajo solicitud del usuario.
 
 - 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `open_initial` y `enter` preparan GStreamer fuera del hilo GTK cuando se dispone de una biblioteca o de una cuenta.

@@ -162,6 +162,7 @@ pub enum Event {
 
 pub struct Engine {
     pipeline: gst::Element,
+    output: gst::Element,
     equalizer: Option<gst::ChildProxy>,
     _watch: gst::bus::BusWatchGuard,
 }
@@ -239,6 +240,7 @@ impl Engine {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             pipeline,
+            output: sink.clone(),
             equalizer,
             _watch: watch,
         })
@@ -253,6 +255,9 @@ impl Engine {
             })
             .map(|_| ())
             .map_err(|_| "No se pudo cambiar el estado de reproducción".into())
+    }
+    pub(crate) fn analyzer(&self) -> Option<crate::spectrum::Analyzer> {
+        crate::spectrum::Analyzer::attach(self.output.static_pad("sink")?)
     }
     pub fn position(&self) -> Option<u64> {
         self.pipeline

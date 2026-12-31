@@ -5,7 +5,10 @@ use gtk::{glib, prelude::*};
 use ritmiq_native::{
     assets::Fonts,
     audio,
-    shell::{Shell, model::View},
+    shell::{
+        Shell,
+        model::{Panel, View},
+    },
     theme,
 };
 use std::{
@@ -76,13 +79,33 @@ fn main() -> Result<(), Box<dyn Error>> {
     settle(&s.root);
     assert_eq!(s.position().1, paused);
     snapshot(&s.root, output.join("files.png"))?;
+    s.toggle_panel(Panel::Lyrics);
+    until(&s, || {
+        controls::<gtk::Button>(&s.detail)
+            .iter()
+            .filter(|b| b.has_css_class("lyric-line"))
+            .count()
+            == 3
+    });
+    let lines = controls::<gtk::Button>(&s.detail)
+        .into_iter()
+        .filter(|b| b.has_css_class("lyric-line"))
+        .collect::<Vec<_>>();
+    lines[2].emit_clicked();
+    assert!(lines[2].has_css_class("active-line"));
+    settle(&s.root);
+    snapshot(&s.root, output.join("timed-lyrics.png"))?;
+    s.toggle_panel(Panel::Lyrics);
     s.seek(2);
     settle(&s.root);
     assert_eq!(s.position().1, 2);
     s.navigate(View::Settings);
-    let eq = controls::<gtk::Switch>(&s.main);
-    assert!(eq[0].is_sensitive());
-    eq[0].set_active(true);
+    let eq = controls::<gtk::Switch>(&s.main)
+        .into_iter()
+        .find(|t| t.has_css_class("equalizer-toggle"))
+        .unwrap();
+    assert!(eq.is_sensitive());
+    eq.set_active(true);
     let preset = controls::<gtk::DropDown>(&s.main);
     preset[0].set_selected(3);
     let bands = controls::<gtk::Scale>(&s.main);
@@ -96,7 +119,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     s.mute();
     s.mute();
     s.set_volume(40);
+    s.navigate(View::Home);
+    s.toggle_panel(Panel::Artist);
+    let toggle = controls::<gtk::Switch>(&s.detail)
+        .into_iter()
+        .find(|v| v.has_css_class("spectrum-toggle"))
+        .unwrap();
+    toggle.set_active(true);
+    s.seek(0);
     s.toggle_play();
+    let spectrum = controls::<gtk::DrawingArea>(&s.detail)
+        .into_iter()
+        .find(|a| a.has_css_class("spectrum"))
+        .unwrap();
+    until(&s, || spectrum.has_css_class("receiving"));
+    settle(&s.root);
+    snapshot(&s.root, output.join("spectrum.png"))?;
+    s.toggle_play();
+    assert!(!spectrum.has_css_class("receiving"));
+    s.toggle_play();
+    s.toggle_panel(Panel::Artist);
+    assert!(!spectrum.is_mapped());
+    println!("Letra LRC, salto de línea, espectro PCM y pausa: OK");
     for (i, path) in inputs.iter().enumerate() {
         until(&s, || {
             s.position().0 == Some(i) && s.position().1 >= 1 && s.position().2

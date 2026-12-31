@@ -296,21 +296,28 @@ impl Shell {
         let tab = self.social.tab.get();
         let weak = Rc::downgrade(self);
         let compact = self.layout.get().center < 620;
+        const ORDER: [usize; 5] = [0, 4, 1, 2, 3];
+        let unread = data.notices.iter().filter(|n| n.read_at.is_none()).count();
+        let feed = if unread > 0 {
+            format!("Actividad · {unread}")
+        } else {
+            "Actividad".into()
+        };
         let tabs = ui::segments(
             &[
                 ("Amigos", Icon::Users),
+                (&feed, Icon::Bell),
                 (
                     if compact { "Peticiones" } else { "Solicitudes" },
                     Icon::UserPlus,
                 ),
                 ("Buscar", Icon::Search),
                 (if compact { "Bandeja" } else { "Compartido" }, Icon::Inbox),
-                ("Actividad", Icon::Bell),
             ],
-            tab,
+            ORDER.iter().position(|&i| i == tab).unwrap_or_default(),
             move |i| {
                 if let Some(s) = weak.upgrade() {
-                    s.social.tab.set(i);
+                    s.social.tab.set(ORDER[i]);
                     s.page(true);
                 }
             },
@@ -327,8 +334,50 @@ impl Shell {
             2 => self.find_page(page),
             3 => self.inbox_page(page, data),
             4 => {
-                if data.listening.is_empty() {
+                if data.notices.is_empty() && data.listening.is_empty() {
                     note(page, "Ningún amigo está escuchando música ahora.");
+                }
+                for n in &data.notices {
+                    let who = n.actor_id.as_ref().map_or("Ritmiq", |id| data.name(id));
+                    let title = if n.kind == "playlist_pulled" {
+                        let list = n.data["playlistName"].as_str().unwrap_or("tu playlist");
+                        format!("{who} guardó {list}")
+                    } else {
+                        format!("Actividad de {who}")
+                    };
+                    let date = glib::DateTime::from_iso8601(&n.created_at, None)
+                        .and_then(|d| d.to_local())
+                        .and_then(|d| d.format("%d/%m/%Y · %H:%M"))
+                        .map_or_else(|_| String::new(), Into::into);
+                    let line = detail(Icon::Bell, &title, &date);
+                    line.set_tooltip_text(Some(&title));
+                    if let Some(key) = n.data["playlistId"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        && let Some((&index, _)) = self
+                            .catalog
+                            .borrow()
+                            .lists
+                            .iter()
+                            .find(|(_, l)| l.key == key)
+                    {
+                        let open = ui::icon_button(Icon::ListMusic, "Abrir playlist");
+                        self.link(&open, View::Playlist(index));
+                        line.append(&open);
+                    }
+                    if n.read_at.is_none() {
+                        line.add_css_class("unread");
+                        self.action(
+                            &line,
+                            Icon::Check,
+                            "Marcar aviso como leído",
+                            Action::ReadNotice(n.id),
+                        );
+                    }
+                    page.append(&line);
+                }
+                if !data.listening.is_empty() {
+                    page.append(&heading("Escuchando ahora", 2));
                 }
                 for p in &data.friends {
                     if let Some(active) = data.listening.get(&p.user_id) {
@@ -770,6 +819,7 @@ impl Shell {
         d.friends.push(p.clone());
         d.people.insert(friend, p.clone());
         d.listening.insert(friend, "Horizonte · Jardín Azul".into());
+        d.notices.push(serde_json::from_value(json!({"id":Uuid::new_v4(),"actor_id":friend,"type":"playlist_pulled","data":{"playlistName":"Ruta nocturna"},"created_at":"2026-12-30T12:15:00Z"})).unwrap());
         for (username, display) in [
             ("mara", "Mara Sol"),
             ("nico", "Nico Vera"),
@@ -835,7 +885,34 @@ impl Shell {
                 ("jam", View::Jam, Theme::Dark),
                 ("settings", View::Settings, Theme::Dark),
                 ("stats", View::Stats, Theme::Dark),
+                ("history", View::History, Theme::Dark),
                 ("share", View::ShareTrack(0), Theme::Dark),
+                ("guide", View::Welcome(0), Theme::Dark),
+                ("guide-friends", View::Welcome(3), Theme::Light),
+                (
+                    "trophy",
+                    View::Award {
+                        hours: false,
+                        value: 14,
+                    },
+                    Theme::Dark,
+                ),
+                (
+                    "hours",
+                    View::Award {
+                        hours: true,
+                        value: 10,
+                    },
+                    Theme::Light,
+                ),
+                (
+                    "legend",
+                    View::Award {
+                        hours: false,
+                        value: 365,
+                    },
+                    Theme::Dark,
+                ),
             ] {
                 self.navigate(view);
                 theme::set(&self.root, mode);
@@ -854,10 +931,25 @@ impl Shell {
                 View::Jam,
                 View::ShareTrack(0),
                 View::ShareList(1),
+                View::Welcome(0),
+                View::Award {
+                    hours: true,
+                    value: 50,
+                },
                 View::Settings,
                 View::Stats,
             ] {
                 self.navigate(view.clone());
+                if view == View::Welcome(0) {
+                    for i in 1..6 {
+                        self.view.replace(View::Welcome(i));
+                        self.page(false);
+                        assert!(self.modal.is_visible());
+                    }
+                    self.back();
+                    assert_eq!(self.option_value("welcome-v1").as_deref(), Some("done"));
+                    continue;
+                }
                 if view == View::Friends {
                     for i in 0..5 {
                         self.social.tab.set(i);

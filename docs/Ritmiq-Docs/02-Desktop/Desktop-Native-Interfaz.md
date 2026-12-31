@@ -72,4 +72,6 @@ Los brillos naranja y morado de Inicio permanecen visibles. Para evitar repintad
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. La guía, los trofeos, los avisos especiales y el visualizador pendientes de alpha.9 se integran en esta revisión.
+
 - 2026-12-31 — 2.0.0-alpha.9: revisión visual de acceso, Inicio, controles de música, diálogos, perfil, actividad y ajustes.

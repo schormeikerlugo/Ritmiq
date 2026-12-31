@@ -5,6 +5,7 @@ pub mod audio;
 pub mod components;
 pub mod gallery;
 pub mod shell;
+mod spectrum;
 pub mod theme;
 
 pub mod layout {

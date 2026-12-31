@@ -147,8 +147,11 @@ fn queue_entries(tracks: &[usize], current: usize) -> Vec<QueueEntry> {
 
 impl Shell {
     pub(super) fn draw_panels(self: &Rc<Self>) {
+        self.listening.detach();
         let layout = self.layout.get();
         self.lyrics.borrow_mut().clear();
+        self.lyric_times.take();
+        self.lyric_active.take();
         clear(&self.queue);
         clear(&self.detail);
         self.queue
@@ -274,10 +277,7 @@ impl Shell {
         let list = column(12);
         list.add_css_class("panel-body");
         if lyrics && !self.demo {
-            list.append(&label(
-                "Letra no disponible para este archivo.",
-                "secondary",
-            ));
+            self.load_lyrics(id, &list);
         } else if lyrics {
             for i in 0..track.seconds.div_ceil(3) as usize {
                 let caption = format!(
@@ -293,9 +293,13 @@ impl Shell {
                     .build();
                 self.click(&button, move |s| s.seek((i * 3) as u64));
                 self.lyrics.borrow_mut().push(button.clone());
+                self.lyric_times.borrow_mut().push(i as u64 * 3000);
                 list.append(&button);
             }
         } else {
+            if !self.demo {
+                self.now_playing(&list, id);
+            }
             list.append(&label("ACERCA DEL ARTISTA", "eyebrow"));
             let hero = gtk::Overlay::builder()
                 .height_request(200)

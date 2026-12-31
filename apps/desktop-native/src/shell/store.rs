@@ -29,6 +29,22 @@ pub(super) fn private_dir(path: &Path) -> Result<()> {
 }
 
 impl Store {
+    pub fn preference(&self, key: &str) -> Option<String> {
+        self.db
+            .query_row("SELECT value FROM preferences WHERE key=?", [key], |r| {
+                r.get(0)
+            })
+            .ok()
+    }
+    pub fn set_preference(&self, key: &str, value: &str) -> Result<()> {
+        self.db
+            .execute(
+                "INSERT OR REPLACE INTO preferences(key,value) VALUES(?,?)",
+                params![key, value],
+            )
+            .map(|_| ())
+            .map_err(|_| DB_ERROR.into())
+    }
     pub fn appearance(&self) -> Option<(String, bool, i32, i32)> {
         let data: String = self
             .db

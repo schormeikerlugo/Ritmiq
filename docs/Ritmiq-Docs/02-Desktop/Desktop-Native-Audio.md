@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Alpha.10: [[Desktop-Native-Experiencia]]. La sonda de Engine analiza PCM solo mientras está activo el visualizador. El recorrido de calibración incluye una letra LRC y el estado de pausa.
+
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. La curva de seis bandas responde a los deslizadores y a los preajustes; el reproductor indica preparación y carga de portadas.
 
 - 2026-12-31 — Fase 8: [[Desktop-Native-Rendimiento]]. `audio::init()` comparte el resultado de la inicialización con OnceLock. `Engine::open` lo comprueba antes de crear la salida. Los perfiles vacíos difieren el escaneo de complementos.

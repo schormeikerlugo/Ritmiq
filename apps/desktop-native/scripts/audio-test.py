@@ -151,6 +151,8 @@ def run(output, seconds):
             file = root / f"señal local.{ext}"
             tone(file, codec)
             files.append(file)
+        files[0].with_suffix(".lrc").write_text(
+            "[00:00.00]Inicio de calibración\n[00:01.00]Segundo uno\n[00:02.00]Segundo dos\n")
         dash = root / "fragmentado.m4a"
         tone(dash, "aac", extra=("-movflags", "frag_keyframe+empty_moov+default_base_moof",
                                 "-frag_duration", "500000"))

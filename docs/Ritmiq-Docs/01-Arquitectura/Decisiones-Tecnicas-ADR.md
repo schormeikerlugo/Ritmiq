@@ -499,4 +499,10 @@ El cliente nativo comparte la composición de Inicio entre los datos de muestra 
 
 La onda del acceso usa un reloj de fotogramas y una textura de fondo precalculada. Los brillos de actividad permanecen visibles y los pulsos se limitan en el tiempo para evitar un redibujado continuo en monitores de alta frecuencia. Correspondencias y límites en [[Desktop-Native-Interfaz]].
 
+## ADR-064 — Actividad y análisis de audio en la interfaz nativa (2026-12-31)
+
+El cliente consulta los hitos ya reconocidos por Supabase. Los avisos vistos se registran en las preferencias locales del perfil. La recuperación de racha requiere confirmación y una oferta vigente. La guía y la preferencia del visualizador se guardan por instalación.
+
+El visualizador analiza el PCM del sink de GStreamer mientras se reproduce y el panel está visible. La FFT se procesa fuera del hilo de sonido. Las letras se leen desde un documento LRC local o la tabla autenticada del catálogo. Véase [[Desktop-Native-Experiencia]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

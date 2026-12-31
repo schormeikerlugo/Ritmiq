@@ -199,6 +199,7 @@ impl Shell {
     }
 
     pub fn stop_clock(&self) {
+        self.listening.stop();
         if let Some(id) = self.clock.take() {
             id.remove();
         }
@@ -572,7 +573,10 @@ impl Shell {
                 bar.metadata.set_child(Some(&info));
                 name(
                     &bar.metadata,
-                    &format!("Ver artista de {}", self.catalog.borrow().media[id].title),
+                    &format!(
+                        "Ahora suena: {} · Ver artista y visualizador",
+                        self.catalog.borrow().media[id].title
+                    ),
                 );
             } else {
                 let info = row(12);
@@ -592,7 +596,7 @@ impl Shell {
         }
         let has = current.is_some();
         bar.metadata.set_sensitive(has);
-        bar.lyrics.set_sensitive(has && self.demo);
+        bar.lyrics.set_sensitive(has);
         bar.seek
             .set_sensitive(has && p.duration() > 0 && (self.demo || self.sound.loaded()));
         bar.favorite.set_visible(has);
@@ -720,16 +724,7 @@ impl Shell {
             }
         }
         self.updating.set(false);
-        let lyrics = self.lyrics.borrow();
-        let line = (p.position() / 3) as usize;
-        for (i, b) in lyrics.iter().enumerate() {
-            if i == line && !b.has_css_class("active-line") {
-                b.add_css_class("active-line");
-                self.center_line(b);
-            } else if i != line {
-                b.remove_css_class("active-line");
-            }
-        }
+        self.highlight_lyric(p.queue.position_ms);
     }
 
     pub(super) fn center_line(&self, b: &gtk::Button) {

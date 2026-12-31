@@ -78,7 +78,7 @@ impl Metric {
             Self::Streak {
                 fulfilled: true, ..
             } => (Icon::Flame.filled(20), &["", "", "", ""][..]),
-            Self::Streak { .. } => (Icon::Flame.image(20), &[][..]),
+            Self::Streak { .. } => (Icon::Flame.image(20), &["", "", "", ""][..]),
         };
         icon.add_css_class("glyph");
         let core = row(0);
@@ -99,6 +99,10 @@ impl Metric {
     }
 
     pub fn button(self) -> gtk::Button {
+        self.widgets().0
+    }
+
+    fn widgets(self) -> (gtk::Button, gtk::Label, gtk::Label) {
         let (title, count, unit, subtitle) = self.text();
         let content = row(12);
         content.append(&self.badge());
@@ -111,11 +115,12 @@ impl Metric {
         let suffix = label(unit, "unit");
         suffix.set_valign(Align::BaselineCenter);
         value.append(&suffix);
-        text.append(&label(title, "metric-title"));
+        let heading = label(title, "metric-title");
+        text.append(&heading);
         text.append(&value);
-        if !subtitle.is_empty() {
-            text.append(&label(&subtitle, "metric-detail"));
-        }
+        let detail = label(&subtitle, "metric-detail");
+        detail.set_visible(!subtitle.is_empty());
+        text.append(&detail);
         content.append(&text);
         let kind = match self {
             Self::Month { .. } => "month",
@@ -145,8 +150,133 @@ impl Metric {
         button.update_property(&[Property::Label(&format!(
             "{title}: {count} {unit} {subtitle}"
         ))]);
-        button
+        (button, heading, detail)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StreakState {
+    New,
+    Complete,
+    Calm,
+    Danger,
+    Urgent,
+    LastHour,
+    Paused,
+    Broken,
+}
+
+impl StreakState {
+    pub fn at(complete: bool, days: u32, previous: bool, repair: bool, hour: i32) -> Self {
+        if complete {
+            Self::Complete
+        } else if repair {
+            Self::Paused
+        } else if days == 0 {
+            if previous { Self::Broken } else { Self::New }
+        } else {
+            match hour {
+                0..=11 => Self::Calm,
+                12..=17 => Self::Danger,
+                18..=22 => Self::Urgent,
+                _ => Self::LastHour,
+            }
+        }
+    }
+}
+
+pub(crate) fn streak_button(
+    days: u32,
+    complete: bool,
+    previous: bool,
+    repair: bool,
+    tz: &glib::TimeZone,
+) -> gtk::Button {
+    use StreakState::*;
+    let (b, title, detail) = Metric::Streak {
+        days,
+        fulfilled: complete,
+    }
+    .widgets();
+    let zone = tz.clone();
+    let update = move |b: &gtk::Button| {
+        let Ok(now) = glib::DateTime::now(&zone) else {
+            return false;
+        };
+        let state = StreakState::at(complete, days, previous, repair, now.hour());
+        let minutes = (24 - now.hour()) * 60 - now.minute();
+        let (class, caption, sub) = match state {
+            Complete => return false,
+            New => ("inactive", "EMPIEZA TU RACHA".into(), "escucha hoy".into()),
+            Broken => (
+                "broken",
+                "RACHA INTERRUMPIDA".into(),
+                "vuelve a empezar".into(),
+            ),
+            Paused => (
+                "paused-streak",
+                "RACHA EN PAUSA".into(),
+                "puedes recuperarla".into(),
+            ),
+            Calm => ("calm", "MANTÉN TU RACHA".into(), "escucha hoy".into()),
+            Danger => (
+                "danger-streak",
+                format!("TE QUEDAN {} H", (minutes + 59) / 60),
+                "escucha hoy".into(),
+            ),
+            Urgent => (
+                "urgent",
+                format!("¡QUEDAN {} H {} MIN!", minutes / 60, minutes % 60),
+                "escucha hoy".into(),
+            ),
+            LastHour => (
+                "last-hour",
+                "TU RACHA SE APAGA".into(),
+                format!(
+                    "{:02}:{:02} restantes",
+                    59 - now.minute(),
+                    59 - now.second()
+                ),
+            ),
+        };
+        if !b.has_css_class(class) {
+            for old in [
+                "inactive",
+                "calm",
+                "danger-streak",
+                "urgent",
+                "last-hour",
+                "broken",
+                "paused-streak",
+            ] {
+                b.remove_css_class(old);
+            }
+            b.add_css_class(class);
+            animate_badge(b);
+        }
+        if title.text() != caption.as_str() || detail.text() != sub.as_str() {
+            title.set_label(&caption);
+            detail.set_label(&sub);
+            b.update_property(&[Property::Label(&format!("{caption}: {days} días · {sub}"))]);
+        }
+        matches!(state, LastHour)
+    };
+    let fast = std::cell::Cell::new(update(&b));
+    if days > 0 && !complete {
+        let weak = b.downgrade();
+        let mut ticks = 0;
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(b) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            ticks += 1;
+            if b.is_mapped() && (fast.get() || ticks % 60 == 0) {
+                fast.set(update(&b));
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+    b
 }
 
 pub fn pair(month: &gtk::Button, streak: &gtk::Button) -> gtk::Box {
@@ -160,6 +290,25 @@ pub fn pair(month: &gtk::Button, streak: &gtk::Button) -> gtk::Box {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn status_at_hour_boundaries() {
+        use StreakState::*;
+        for (h, state) in [
+            (0, Calm),
+            (11, Calm),
+            (12, Danger),
+            (17, Danger),
+            (18, Urgent),
+            (22, Urgent),
+            (23, LastHour),
+        ] {
+            assert_eq!(StreakState::at(false, 9, true, false, h), state);
+            assert_eq!(StreakState::at(true, 9, true, false, h), Complete);
+        }
+        assert_eq!(StreakState::at(false, 0, false, false, 8), New);
+        assert_eq!(StreakState::at(false, 0, true, true, 22), Paused);
+        assert_eq!(StreakState::at(false, 0, true, false, 8), Broken);
+    }
     #[test]
     fn metric_labels() {
         assert_eq!(

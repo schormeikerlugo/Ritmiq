@@ -7,10 +7,14 @@ mod collection;
 mod community;
 mod cortex;
 mod discovery;
+mod highlights;
+mod history;
 mod jam;
 mod library;
+mod listening;
 mod live;
 mod local;
+mod lyrics;
 pub mod model;
 mod mpris;
 mod panels;
@@ -44,7 +48,9 @@ pub struct Shell {
     social: social::Social,
     jam: jam::Jam,
     stats: stats::Stats,
+    daily: glib::WeakRef<gtk::Button>,
     sound: local::Sound,
+    listening: listening::Listening,
     mpris: RefCell<Option<mpris::Server>>,
     pub root: gtk::Overlay,
     frame: gtk::Box,
@@ -80,6 +86,8 @@ pub struct Shell {
     playlist_play: glib::WeakRef<gtk::Button>,
     song_ids: RefCell<Vec<usize>>,
     lyrics: RefCell<Vec<gtk::Button>>,
+    lyric_times: RefCell<Vec<u64>>,
+    lyric_active: Cell<Option<usize>>,
 }
 
 fn clear(container: &gtk::Box) {
@@ -238,8 +246,10 @@ impl Shell {
             social: Default::default(),
             jam: Default::default(),
             stats: Default::default(),
+            daily: Default::default(),
             cloud: account::Cloud::default(),
             sound,
+            listening: Default::default(),
             mpris: RefCell::default(),
             root,
             frame,
@@ -278,6 +288,8 @@ impl Shell {
             playlist_play: Default::default(),
             song_ids: RefCell::default(),
             lyrics: RefCell::default(),
+            lyric_times: Default::default(),
+            lyric_active: Default::default(),
             covers: Default::default(),
         });
         if !demo {
@@ -293,6 +305,17 @@ impl Shell {
         });
         backdrop.add_controller(outside);
         shell.events(&sizing, &hint);
+        let weak = Rc::downgrade(&shell);
+        let motion = Cell::new(shell.root.has_css_class("motion"));
+        shell.root.connect_css_classes_notify(move |root| {
+            let active = root.has_css_class("motion");
+            if motion.replace(active) != active
+                && let Some(s) = weak.upgrade()
+            {
+                s.listening.stop();
+                s.sync_visualizer();
+            }
+        });
         shell.reflow(1280, 840, true);
         shell
     }
@@ -420,11 +443,12 @@ impl Shell {
         for (caption, view, icon) in [
             ("Mi perfil", View::Profile, Icon::User),
             ("Tu actividad", View::Stats, Icon::TrendingUp),
+            ("Historial", View::History, Icon::Clock),
             ("Cuenta y sincronización", View::Account, Icon::Cloud),
             ("Ajustes", View::Settings, Icon::Settings),
             ("Atajos de teclado", View::Help, Icon::Info),
         ] {
-            if self.demo && view == View::Account {
+            if self.demo && matches!(view, View::Account | View::History) {
                 continue;
             }
             let line = row(10);
@@ -626,6 +650,9 @@ impl Shell {
     }
 
     pub fn back(self: &Rc<Self>) {
+        if matches!(*self.view.borrow(), View::Welcome(_)) {
+            self.save_option("welcome-v1", "done");
+        }
         let (view, browse) = self.history.borrow_mut().pop().unwrap_or_default();
         self.browser.replace(browse);
         self.view.replace(view);
@@ -717,6 +744,9 @@ impl Shell {
                 | View::Profile
                 | View::Friends
                 | View::Jam
+                | View::Welcome(_)
+                | View::History
+                | View::Award { .. }
                 | View::ShareTrack(_)
                 | View::ShareList(_)
         );

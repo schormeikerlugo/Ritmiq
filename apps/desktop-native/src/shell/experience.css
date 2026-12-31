@@ -1,0 +1,102 @@
+/* Onboarding and achievements use the modal surface shared with Jam. */
+.shell .page.guide, .shell .page.award { padding:32px 32px 24px; }
+.shell .guide-title { font-size:24px; font-weight:700; letter-spacing:-.02em; }
+.shell .guide-copy { color:var(--color-text-2); font-size:14px; min-height:46px; }
+.shell .guide-symbol { border-radius:50%; padding:20px; color:var(--color-accent-hover); background:var(--color-accent-soft); }
+.shell button.skip-guide { font-size:12px; color:var(--muted-on-surface); letter-spacing:.8px; padding:4px 8px; }
+.shell button.skip-guide:hover { color:var(--color-text-1); }
+.shell button.step-dot { background:var(--color-bg-3); border-radius:50%; min-width:9px; min-height:9px; }
+.shell button.step-dot:hover { background:var(--color-text-3); }
+.shell button.step-dot.selected { background:var(--color-accent); transform:scale(1.16); }
+.shell button.guide-next { min-width:198px; border-radius:999px; margin-top:4px; }
+.shell.motion .guide > box:first-child, .shell.motion .guide-title, .shell.motion .guide-copy {
+  animation:page-in 220ms var(--ease-emphasized);
+}
+.shell .spark { --prize:#ff983d; --tint:rgba(255,131,48,.15); }
+.shell .bloom { --prize:#51cebf; --tint:rgba(42,205,172,.15); }
+.shell .fanfare { --prize:#ffcf53; --tint:rgba(255,190,53,.17); }
+.shell .legend { --prize:#d38cff; --tint:rgba(183,94,255,.19); }
+.shell .hours { --prize:#aa8fff; --tint:rgba(124,92,255,.2); }
+.shell.light .spark { --prize:#ad4510; }
+.shell.light .bloom { --prize:#007268; }
+.shell.light .fanfare { --prize:#885600; }
+.shell.light .legend { --prize:#8830bb; }
+.shell.light .hours { --prize:#6742de; }
+.shell button.trophy {
+  min-width:132px; border-radius:12px; background:var(--color-bg-1);
+  border:1px solid var(--color-border); padding:12px 16px;
+}
+.shell button.trophy:hover { background:var(--tint); border-color:var(--prize); }
+.shell .award { background:radial-gradient(circle at 50% 25%,var(--tint),transparent 58%); }
+.shell .medal, .shell .medal-small {
+  color:var(--prize); background:var(--tint); padding:20px;
+  border-radius:50%; box-shadow:0 0 24px var(--tint);
+}
+.shell .medal-small { padding:9px; }
+.shell .award .eyebrow, .shell .award .celebrate { color:var(--prize); }
+.shell.motion .award .medal { animation:prize-pop 650ms var(--ease-spring); }
+.shell.motion .award .celebrate { animation:prize-star 1700ms var(--ease-emphasized) 2; }
+.shell.motion .award .phase-1 { animation-delay:160ms; }
+.shell.motion .award .phase-2 { animation-delay:320ms; }
+.shell.motion .legend .medal { animation:prize-spin 850ms var(--ease-emphasized); }
+@keyframes prize-pop {
+  from { opacity:0; transform:scale(.5) translateY(9px); }
+  to { opacity:1; transform:scale(1) translateY(0); }
+}
+@keyframes prize-spin {
+  from { opacity:0; transform:rotate(-30deg) scale(.5); }
+  65% { opacity:1; transform:rotate(6deg) scale(1.14); }
+  to { transform:rotate(0) scale(1); }
+}
+@keyframes prize-star {
+  0% { opacity:.15; transform:translateY(12px) scale(.4); }
+  45% { opacity:1; transform:translateY(-5px) scale(1.24); }
+  100% { opacity:1; transform:translateY(0) scale(1); }
+}
+.shell .repair .person-icon, .shell button.daily image { color:#fb923c; background:rgba(249,115,22,.12); }
+.shell button.daily {
+  background:var(--color-surface); border:1px solid rgba(249,115,22,.38);
+  box-shadow:var(--shadow-lg); border-radius:16px; padding:8px 18px;
+}
+.shell.motion button.daily { animation:page-in 320ms var(--ease-emphasized); }
+.shell .metric.calm .badge { color:#f89a50; background:rgba(249,115,22,.12); }
+.shell .metric.danger-streak .badge, .shell .metric.urgent .badge {
+  background:rgba(97,179,255,.13); color:#80caff; box-shadow:0 0 14px rgba(90,145,255,.25);
+}
+.shell .metric.urgent .glyph, .shell .metric.last-hour .glyph { color:#ff865c; }
+.shell .metric.last-hour .badge { background:rgba(255,80,40,.14); box-shadow:0 0 15px rgba(255,80,40,.25); }
+.shell .last-hour .metric-detail { color:var(--color-danger); font-family:var(--font-mono); }
+.shell .paused-streak .badge { background:var(--color-accent-soft); color:var(--color-accent-hover); }
+.shell .metric.broken .badge { background:var(--color-bg-2); color:var(--muted-on-surface); }
+.shell .metric:not(.fulfilled):not(.month) .particle {
+  min-width:3px; min-height:4px; font-size:1px; border-radius:50%; background:currentColor;
+}
+.shell.motion .metric.burst.calm .particle { animation:warm-spark 2300ms ease-out 2; }
+.shell.motion .metric.burst.danger-streak .particle,
+.shell.motion .metric.burst.urgent .particle,
+.shell.motion .metric.burst.last-hour .particle,
+.shell.motion .metric.burst.broken .particle { animation:cool-fall 2100ms ease-in 2; }
+.shell.motion .metric.burst.urgent .glyph, .shell.motion .metric.burst.last-hour .glyph { animation:flame-bright 850ms ease-in-out 5; }
+.shell.motion .metric.burst:not(.month):not(.fulfilled) .p0 { --x:-5px; }
+.shell.motion .metric.burst:not(.month):not(.fulfilled) .p1 { --x:5px; animation-delay:410ms; }
+.shell.motion .metric.burst:not(.month):not(.fulfilled) .p2 { --x:-2px; animation-delay:840ms; }
+.shell.motion .metric.burst:not(.month):not(.fulfilled) .p3 { --x:7px; animation-delay:1200ms; }
+@keyframes cool-fall {
+  from { opacity:0; transform:translate(0,-8px); }
+  35% { opacity:.9; }
+  to { opacity:0; transform:translate(var(--x),23px); }
+}
+.shell .now-track { background:var(--color-bg-2); padding:12px; border-radius:12px; }
+.shell .spectrum { color:var(--color-accent); padding:10px 12px; background:var(--color-bg-0); border-radius:12px; }
+.shell .spectrum.receiving { color:var(--color-accent-hover); }
+.shell .person-row.unread { border-color:var(--color-accent-soft); background:var(--color-accent-soft); }
+.shell.motion .spectrum { animation:fade-in 180ms var(--ease-standard); }
+.shell.motion .lyric-line { transition:color 180ms var(--ease-standard), background-color 120ms var(--ease-standard); }
+.shell .lyric-line:focus-visible { color:var(--color-text-1); }
+.shell.motion .active-line .lyric { animation:fade-in 200ms var(--ease-emphasized); }
+.shell .history-results { min-height:128px; }
+.shell .history-filters dropdown > button { border-radius:999px; background:var(--color-bg-2); padding:0 12px; min-height:34px; font-size:13px; }
+.shell button.history-entry { padding:8px; border-radius:8px; min-height:44px; }
+.shell button.history-entry:hover { background:var(--color-bg-2); }
+.shell .history-entry .track-title { font-size:14px; }
+.shell .history-entry .secondary { font-size:13px; }

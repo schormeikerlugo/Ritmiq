@@ -1,10 +1,22 @@
-# Ritmiq Native · 2.0.0-alpha.9
+# Ritmiq Native · 2.0.0-alpha.10
 
 Cliente para Linux en Rust y GTK4, en paralelo a Electron 1.13.0. Reproduce archivos locales y canciones de tu biblioteca con GStreamer y PipeWire. La sesión de Supabase y la base SQLite nativa son independientes de Electron.
 
 [Acceso](samples/login.png) · [Tema claro](samples/login-light.png) · [Amigos](samples/friends.png) · [Perfil](samples/profile.png) · [Jam](samples/jam.png)
 
 [Inicio con cuenta](samples/account-home.png) · [Ajustes](samples/settings.png) · [Actividad](samples/stats.png) · [Compartir](samples/share.png)
+
+[Bienvenida](samples/guide.png) · [Historial](samples/history.png) · [Trofeo de racha](samples/trophy.png) · [Horas](samples/hours.png) · [Visualizador](samples/spectrum.png) · [Letra sincronizada](samples/timed-lyrics.png)
+
+### Novedades de alpha.10
+
+- **Ajustes → Guía de Ritmiq** abre el recorrido de seis pasos. Aparece al iniciar sesión manualmente por primera vez en este equipo. Puedes avanzar, volver, elegir un paso o saltar la guía. Restaurar una sesión guardada conserva el acceso directo a Inicio.
+- **Tu actividad → Historial** consulta hasta 500 escuchas de la cuenta. Filtra por texto, período y artista. Las canciones que siguen en tu biblioteca se pueden reproducir desde la lista.
+- **Tu actividad → Trofeos** reúne las rachas y horas reconocidas por el servidor. Pulsa una tarjeta para repetir su celebración. Al actualizar la actividad, los hitos de hoy tienen prioridad sobre el aviso diario. Las marcas de visualización se guardan por cuenta en este equipo.
+- **Inicio** adapta el indicador de racha a la hora del perfil y muestra la cuenta atrás de la última hora. Cuando Supabase ofrece una recuperación, se indican el coste, los intentos restantes y el plazo. Antes de gastar intentos se pide confirmación y se vuelve a consultar la oferta.
+- **Amigos → Actividad** muestra las novedades de playlists y la presencia de amigos. Puedes marcar un aviso como leído. **Ajustes → Avisos de canción** habilita avisos silenciosos del escritorio al cambiar de pista en segundo plano. Requiere un servicio de notificaciones compatible con `org.freedesktop.Notifications`.
+- Pulsa la **portada del reproductor** y activa el interruptor de **Ahora suena** para mostrar el espectro de audio. También está en Ajustes. Se calculan 48 barras a partir de la señal PCM. Al pausar u ocultar el panel se retiran el temporizador y la captura. El visualizador y los avisos vienen desactivados.
+- El **botón de letra** abre el panel sincronizado. Busca primero un archivo `.lrc` junto al audio con el mismo nombre base y luego la letra de la pista en la cuenta. Pulsa una línea para ir a su instante. Si no está disponible puedes volver a buscarla desde el panel.
 
 ### Interfaz de escritorio
 
@@ -59,7 +71,7 @@ Para compilar con acceso a la nube, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_
 ### Audio local
 
 - Usa **Ctrl+O**, el botón de carpeta o arrastra archivos a la ventana. Una nueva selección sustituye la cola y añade las pistas a la biblioteca del perfil. Desde **Biblioteca → Canciones** puedes crear playlists, buscar, encolar, seleccionar varias canciones y marcar favoritas. Al quitar canciones se conserva el archivo original.
-- Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Las portadas incrustadas y las letras locales no se importan en esta versión.
+- Se leen título, artista, álbum y duración en segundo plano. Si faltan etiquetas se muestra el nombre de archivo. La duración del motor prevalece una vez iniciada la reproducción. Se admiten letras LRC externas. Las portadas incrustadas siguen pendientes.
 - En **Ajustes → Reproducción** puedes activar el ecualizador de seis bandas (60, 170, 400, 1000, 3500 y 10000 Hz), usar siete perfiles o ajustar ganancias de −12 a +12 dB. La entrada gradual de 0 a 8 segundos aumenta el volumen al comenzar una pista. El cambio automático al finalizar abre una nueva pista; puede haber una pausa corta entre archivos. No se mezclan dos pistas.
 - El ecualizador y la entrada gradual se guardan al cerrar normalmente, en `$XDG_CONFIG_HOME/ritmiq-native/audio.ini` (por defecto `~/.config/ritmiq-native/audio.ini`). Los archivos se referencian por ruta; si los mueves, tendrás que volver a abrirlos.
 - En el bus D-Bus de la sesión se anuncia `org.mpris.MediaPlayer2.ritmiq_native`. Prueba `playerctl -p ritmiq_native play-pause`, `next`, `previous`, `position 30`, `volume 0.6`, `shuffle On`, `loop Playlist` o `stop`. Se publican etiquetas, posición y duración. La interfaz no admite abrir archivos ni URL por D-Bus.
@@ -111,7 +123,8 @@ Las pruebas normales usan SQLite temporal, cuentas ficticias y servidores HTTP y
 cargo test --locked
 cargo build --locked --example sync
 G_DEBUG=fatal-warnings python3 -B scripts/headless.py target/debug/examples/sync captures/sync
-RITMIQ_SOCIAL_CAPTURES=captures/social9 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+RITMIQ_SOCIAL_CAPTURES=captures/social10 cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py"' isolated_account -- --ignored
+RITMIQ_TEST_NOTICES=isolated cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py dbus-run-session --"' isolated_notices -- --ignored
 cargo build --locked --release
 python3 -B scripts/headless.py --wayland dbus-run-session -- python3 -B scripts/check-motion.py target/release/ritmiq-native captures/motion9
 ```
@@ -247,8 +260,8 @@ La prueba gráfica recorrió el final de la cola, buscó y añadió la última c
 
 | Área | Estado y verificación pendiente |
 | --- | --- |
-| Interfaz | Comprobar escalado fraccional, los estados de actividad especiales y las celebraciones de hitos. La revisión de estilos cubre las vistas disponibles en GTK; quedan diferencias en las animaciones y el contenido de algunas vistas. |
-| Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras sincronizadas, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
+| Interfaz | Comprobar escalado fraccional y avisos en el servicio de escritorio de cada equipo. Las celebraciones y la guía están adaptadas a GTK; quedan diferencias en las animaciones y el contenido de algunas vistas. |
+| Reproducción | Validar salida física, Bluetooth, consumo con GPU, letras de la cuenta, fotos y portadas reales. La pista remota requiere una copia temporal completa. |
 | Catálogo | Faltan búsqueda externa, importación de Spotify y edición global con permisos, vista previa y aprobación. Verificar descargas y conflictos entre dos equipos autorizados. |
 | Actividad y social | Faltan publicación del historial y presencia propios, avatar, moderación y traspaso de Jam. Validar dos participantes y un televisor físico. |
 | Distribución | Faltan paquete nativo actualizable, verificación de firma, prueba de reversión y migración definitiva. El tamaño del ejecutable no mide el instalador con dependencias. |
