@@ -146,6 +146,32 @@ final class NavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["mini.open"].label.contains("La canción"))
     }
 
+    @MainActor func testArtistPanelAndSongEditor() {
+        let app = launch(scroll: true, lyrics: true)
+        app.buttons["Probar con tres pistas locales"].tap()
+        app.buttons["tab.Library"].tap()
+        app.buttons["Reproducir Recorrido"].tap()
+        app.buttons["mini.open"].tap()
+        app.buttons["player.transport"].tap()
+        app.buttons["Opciones de Pista 1"].firstMatch.tap()
+        app.buttons["Editar canción"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Editar canción"].waitForExistence(timeout: 4))
+        capture("Editor113", app)
+        app.buttons["Cancelar"].firstMatch.tap()
+        let artist = app.buttons["Ver artista: Ritmiq"]
+        XCTAssertTrue(app.buttons["player.transport"].waitForExistence(timeout: 4))
+        let start = app.coordinate(withNormalizedOffset: .init(dx: 0.53, dy: 0.86))
+        start.press(forDuration: 0.12, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.53, dy: 0.17)))
+        XCTAssertTrue(artist.waitForExistence(timeout: 5))
+        let heading = app.staticTexts["TUS CANCIONES DE RITMIQ"]
+        if !heading.isHittable { app.swipeUp() }
+        XCTAssertTrue(heading.isHittable)
+        capture("Artista113", app)
+        artist.tap()
+        XCTAssertTrue(app.buttons["Guardar discografía"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mini.open"].label.contains("Pista 1"))
+    }
+
     @MainActor func testCoverSwipeAndKaraoke() {
         let app = launch(scroll: true, lyrics: true)
         app.buttons["Probar con tres pistas locales"].tap()

@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-23
+ultima-revision: 2026-12-30
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -436,5 +436,9 @@ La cola Rust decide la pista siguiente. AVQueuePlayer prepara las transiciones l
 ## ADR-052 — Acceso doméstico y descargas en iPhone (2026-12-23)
 
 En [[iPhone-nativo]], el servidor 24/7 tiene una ruta privada y una pública. El acceso doméstico no necesita un segundo emparejamiento. La app conserva el token del servidor para el destino HTTPS y limita el uso de la ruta HTTP a los servicios de música compatibles. La selección responde a cambios de red. Para descargar, la app resuelve la ruta antes de crear tareas, usa el índice de caché para ordenar el trabajo y conserva una cola local por cuenta. Esta separación permite cambiar de conexión y retomar el lote sin volver a transferir archivos ya verificados.
+
+## ADR-053 — Correcciones personales y catálogo de música (2026-12-30)
+
+La cuenta controla su copia de [[tracks]]. Una corrección global requiere autorización del administrador o de la primera cuenta con descarga confirmada por Cortex y por el cliente. La identidad de edición permanece privada. Las pistas históricas sin comprobante quedan reservadas para el administrador. Una publicación se aplica a nuevas incorporaciones y se propone en la revisión de las ya guardadas. El usuario decide antes de modificar su biblioteca; las ediciones posteriores conservan el primer original para restaurarlo. Identificadores, archivos de audio, playlists y escuchas se mantienen. Véase [[20261230-music-catalog]].
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

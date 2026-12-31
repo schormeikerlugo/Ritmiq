@@ -18,6 +18,7 @@ import { Bonjour } from 'bonjour-service';
 import { dataSubdir } from './host.js';
 import { getStreamUrl, getMetadata, search, downloadAudio, isNativeM4aUrl } from '@ritmiq/yt/ytdlp';
 import { normalizeDashFile } from './dash-duration.js';
+import { attachDelivery, catalogWorker } from './music-catalog.js';
 import { translateYtdlpError } from '@ritmiq/yt';
 import { resolveStreamUrlInnertube } from '@ritmiq/yt/innertube';
 import {
@@ -514,6 +515,7 @@ const ALLOWED_ORIGINS = [
  *   verificar JWT de usuarios vía JWKS. Default: env VITE_SUPABASE_URL.
  * @param {string} [opts.supabaseJwtSecret] Secreto HS256 legacy (opcional).
  * @param {boolean} [opts.requireAuthForPair] Exigir JWT válido en /pair.
+ * @param {boolean} [opts.catalogServer] Procesar correcciones en el servidor 24/7.
  */
 export async function startLanServer({
   port,
@@ -522,6 +524,7 @@ export async function startLanServer({
   supabaseUrl,
   supabaseJwtSecret,
   requireAuthForPair,
+  catalogServer = false,
 }) {
   const ytBinary = getYtDlpPath();
   const cookiesFromBrowser = detectCookiesBrowser();
@@ -648,6 +651,27 @@ export async function startLanServer({
     } catch { /* sin whisper-cli: solo subtítulos de YouTube */ }
   }
   const lyricsSync = createLyricsSync({ db, ytOpts, publish: publishTrackLyrics, whisper });
+  async function catalogRequest(path, body) {
+    if (!supabaseUserJwt) throw new Error('sin sesión de servicio');
+    const r = await fetch(`${supaUrl}/${path}`, {
+      method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(20000),
+      headers: { 'Content-Type': 'application/json', apikey: process.env.VITE_SUPABASE_ANON_KEY ?? process.env.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${supabaseUserJwt}` },
+      body: body && JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`catálogo HTTP ${r.status}`);
+    const text = await r.text();
+    return text ? JSON.parse(text) : null;
+  }
+  const rpc = (name, body) => catalogRequest(`rest/v1/rpc/${name}`, body);
+  const syncCatalog = catalogWorker({ rpc, art, lyrics: lyricsSync, lookup: t =>
+    catalogRequest(`functions/v1/lyrics?${new URLSearchParams({
+      title: t.title, artist: t.artist, duration: String(t.durationSeconds ?? 0),
+    })}`) });
+  const catalogTimer = catalogServer ? setInterval(() => {
+    if (supabaseUserJwt) syncCatalog().catch(() => console.warn('[catalog] Reintentando correcciones pendientes en un minuto.'));
+  }, 60000) : null;
+  catalogTimer?.unref();
   if (cookiesFromBrowser && !cookiesFileEnv) {
     // Background — no bloquear el arranque del LAN server. Cuando termine,
     // mutamos `ytOpts` para que los próximos plays vayan por la vía rápida.
@@ -1380,7 +1404,7 @@ export async function startLanServer({
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type, Authorization');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length, X-Ritmiq-Delivery');
 
       if (req.method === 'OPTIONS') {
         res.writeHead(204).end();
@@ -2229,6 +2253,9 @@ export async function startLanServer({
           return;
         }
 
+        if (catalogServer && supabaseUserJwt && url.searchParams.get('confirm') === '1') {
+          attachDelivery(req, res, trackId, ytId, payload => rpc('music_delivered', payload));
+        }
         // Hit en cache compartido — servimos archivo y listo.
         const cached = findSharedAudio(db, ytId);
         if (cached) {
@@ -2416,6 +2443,7 @@ export async function startLanServer({
     artStats: () => ({ ...art.stats, pending: art.pending() }),
     artRepublish: (limit) => art.republish(limit),
     stop: async () => {
+      if (catalogTimer) clearInterval(catalogTimer);
       try { advert?.stop?.(); } catch {}
       try { bonjour?.destroy(); } catch {}
       await new Promise((r) => server.close(r));

@@ -109,6 +109,7 @@ struct Art: View {
     var square = true
     var vinyl: Bool? = nil
     var fade = false
+    var alignTop = false
     @Environment(\.motion) private var motion
     @State private var artwork: UIImage?
     @ViewBuilder private var backdrop: some View {
@@ -117,7 +118,7 @@ struct Art: View {
     }
     var body: some View {
         backdrop
-            .overlay {
+            .overlay(alignment: alignTop ? .top : .center) {
                 if let artwork, let vinyl {
                     Vinyl(image: artwork, spinning: vinyl && motion.loops && motion.vinyl)
                 } else if let artwork { Image(uiImage: artwork).resizable().scaledToFill() }

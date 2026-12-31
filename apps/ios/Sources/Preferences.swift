@@ -10,6 +10,7 @@ enum PreferencePage: String {
     case account = "Cuenta y seguridad", privacy = "Privacidad y avisos", effects = "Efectos y vibración"
     case audio = "Reproducción y sonido", equalizer = "Ecualizador", storage = "Descargas y sincronización"
     case network = "Servidor de reproducción", diagnostics = "Diagnóstico"
+    case musicReview = "Revisar información musical"
     case activity = "Mi actividad", about = "Acerca de Ritmiq"
     var symbol: String {
         switch self {
@@ -20,6 +21,7 @@ enum PreferencePage: String {
         case .equalizer: "slider.vertical.3"
         case .storage: "arrow.down.circle"
         case .network: "network"
+        case .musicReview: "text.magnifyingglass"
         case .diagnostics: "waveform.path.ecg"
         case .activity: "chart.bar"
         case .about: "info.circle"
@@ -76,6 +78,7 @@ struct PreferenceDetail: View {
                 case .equalizer: EqualizerPreferences()
                 case .storage: StoragePreferences()
                 case .network: NetworkPreferences()
+                case .musicReview: MusicReview()
                 case .diagnostics: DiagnosticPreferences()
                 case .activity: PeriodActivity()
                 case .privacy:

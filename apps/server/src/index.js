@@ -44,7 +44,7 @@ async function main() {
 
   let lan;
   try {
-    lan = await startLanServer({ port, db, accessToken });
+    lan = await startLanServer({ port, db, accessToken, catalogServer: true });
   } catch (err) {
     console.error('[ritmiq-server] el LAN server no arrancó:', err?.message ?? err);
     process.exit(1);

@@ -8,6 +8,16 @@ struct Song: Codable, Identifiable, Hashable {
     let yt_id: String?
     let duration_seconds: Double?
     var demoFile: String? = nil
+    var album: String? = nil
+    var metadata_edited: Bool? = nil
+    var officialCover: String? = nil
+    var portrait: String? = nil
+    var hasCustomCover: Bool {
+        guard let cover_url, let host = URL(string: cover_url)?.host?.lowercased() else { return false }
+        return !["ytimg.com", "ggpht.com", "googleusercontent.com"].contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+    var artwork: String? { hasCustomCover ? cover_url : officialCover ?? cover_url }
+    var lyricKey: String { [identity, title, artist ?? "", metadata_edited == true ? "edited" : ""].joined(separator: "\u{1f}") }
     var temporary: Bool { id.hasPrefix("yt:") }
     var identity: String { yt_id.map { "yt:" + $0 } ?? id }
     func matches(_ query: String) -> Bool {
@@ -60,6 +70,17 @@ struct Playlist: Codable, Identifiable, Hashable {
     }
 }
 
+enum ArtistName {
+    static func display(_ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = trimmed.replacingOccurrences(of: #"(?i)(\s+-\s*topic|vevo)$"#, with: "", options: .regularExpression)
+        return clean.isEmpty ? trimmed : clean
+    }
+    static func key(_ value: String) -> String {
+        display(value).folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "es"))
+    }
+}
+
 struct Library {
     let songs: [Song]
     let playlists: [Playlist]
@@ -68,6 +89,11 @@ struct Library {
     let favorites: Set<String>
     let artists: [String: [Song]]
     let artistOrder: [String: Int]
+    private let artistGroups: [String: String]
+    func songsBy(_ artist: String) -> [Song] {
+        guard let label = artistGroups[ArtistName.key(artist)] else { return [] }
+        return artists[label] ?? []
+    }
 
     func saved(_ song: Song) -> Song? {
         lookup[song.id] ?? song.yt_id.flatMap { byVideo[$0] }
@@ -84,10 +110,16 @@ struct Library {
         byVideo = Dictionary(songs.compactMap { song in song.yt_id.map { ($0, song) } },
                              uniquingKeysWith: { first, _ in first })
         favorites = Set(playlists.first(where: \.is_favorites)?.playlist_tracks.map(\.track_id) ?? [])
-        artists = Dictionary(grouping: songs.filter { $0.artist?.isEmpty == false }, by: { $0.artist ?? "" })
-        artistOrder = Dictionary(songs.enumerated().compactMap { index, song in
-            song.artist.map { ($0, index) }
-        }, uniquingKeysWith: min)
+        var labels = [String:String](), groups = [String:[Song]](), order = [String:Int]()
+        for (index, song) in songs.enumerated() {
+            guard let raw = song.artist, !raw.isEmpty else { continue }
+            let key = ArtistName.key(raw)
+            let label = labels[key] ?? ArtistName.display(raw)
+            labels[key] = label
+            groups[label, default: []].append(song)
+            if order[label] == nil { order[label] = index }
+        }
+        artistGroups = labels; artists = groups; artistOrder = order
     }
 
     static var demo: Library {
@@ -212,6 +244,7 @@ final class Client {
               url.scheme == "https", url.host != nil else { return nil }
         return url
     }
+    var artworkServer: URL? { base("VITE_SERVER_URL") }
     private func send(_ path: String, params: [String: String] = [:], body: [String: Any]? = nil,
                       jwt: String? = nil, server: Bool = false, method: String? = nil,
                       prefer: String = "return=representation", rows: [[String: Any]]? = nil) async throws -> Data {
@@ -307,7 +340,7 @@ final class Client {
     }
     func connect(email: String? = nil, password: String = "") async throws -> Library {
         let session = try await authenticate(email: email, password: password)
-        let songs: [Song] = try await rows("tracks", fields: "id,title,artist,cover_url,yt_id,duration_seconds",
+        let songs: [Song] = try await rows("tracks", fields: "id,title,artist,album,cover_url,yt_id,duration_seconds,metadata_edited",
                                            order: "created_at.desc,id", session: session)
         let playlists: [Playlist] = try await rows("playlists",
             fields: "id,name,cover_url,is_favorites,playlist_tracks(track_id,position)",
@@ -692,7 +725,7 @@ final class Client {
     }
     func lyrics(_ song: Song) async throws -> Lyrics {
         let session = try await authenticate()
-        if let yt = song.yt_id {
+        if song.metadata_edited != true, let yt = song.yt_id {
             let rows: [Lyrics]? = try? await request("rest/v1/track_lyrics",
                 params: ["yt_id": "eq.\(yt)", "status": "eq.found", "select": "synced", "limit": "1"],
                 jwt: session.access_token)
@@ -792,8 +825,10 @@ final class Client {
     func downloadRequest(_ song: Song) throws -> URLRequest {
         guard let endpoint = routes.current,
               !song.temporary, let yt = LocalMusic.key(song) else { throw ClientError.download }
+        var params = [URLQueryItem(name: "yt", value: yt)]
+        if UUID(uuidString: song.id) != nil { params.append(.init(name: "confirm", value: "1")) }
         let url = endpoint.url.appending(path: "download").appending(component: song.id)
-            .appending(queryItems: [.init(name: "yt", value: yt)])
+            .appending(queryItems: params)
         var request = URLRequest(url: url)
         request.allowsCellularAccess = !UserDefaults.standard.bool(forKey: "ritmiq.wifiOnly")
         endpoint.authorize(&request)

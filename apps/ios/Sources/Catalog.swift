@@ -109,8 +109,40 @@ final class Catalog: ObservableObject {
     }
     func loadPersonalization() async {
         guard !demo, owner == client.owner else { return }
+        async let pictures: Void = loadArtwork()
         if let result = try? await client.profile(), result.id == owner { profile = result }
         await loadHistory()
+        await pictures
+    }
+
+    private func loadArtwork() async {
+        guard let art: [String:MusicArtwork] = try? await client.liveRows("rpc/music_art", owner: owner, body: [:]),
+              !Task.isCancelled, owner == client.owner else { return }
+        let server = client.artworkServer
+        let songs = library.songs.map { song in
+            song.yt_id.flatMap { art[$0] }?.decorate(song, server: server) ?? song
+        }
+        if songs != library.songs {
+            library = Library(songs: songs, playlists: library.playlists)
+            cache()
+        }
+    }
+
+    func replaceMetadata(_ songs: [Song]) {
+        guard demo || client.owner == owner else { return }
+        guard songs.contains(where: { song in
+            guard let old = library.lookup[song.id] else { return false }
+            return old.title != song.title || old.artist != song.artist || old.album != song.album ||
+                old.cover_url != song.cover_url || old.metadata_edited != song.metadata_edited
+        }) else { return }
+        let changes = Dictionary(songs.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        library = Library(songs: library.songs.map { changes[$0.id] ?? $0 }, playlists: library.playlists)
+        mixes = []
+        mixSeed = nil
+        cache()
+        if !demo {
+            Task { await loadArtwork(); await loadHistory() }
+        }
     }
     private var historyVersion = 0
     private func loadHistory() async {

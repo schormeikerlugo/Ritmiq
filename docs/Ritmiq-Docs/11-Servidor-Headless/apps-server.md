@@ -3,12 +3,15 @@ tipo: aplicacion
 capa: servidor
 plataforma: servidor
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-30
 archivo: apps/server/src/index.js
 tags: [ servidor, headless, docker, systemd, cli ]
 ---
 
 # `apps/server` — Bootstrap headless
+
+## Notas / Changelog
+- 2026-12-30: `startLanServer({ catalogServer: true })` activa los comprobantes y la revisión de metadatos cada minuto mediante la cuenta de servicio.
 
 > Servicio Node 24/7 que arranca el LAN server ([[server-core]]) fuera de
 > Electron. Solo contiene el **bootstrap del entorno headless** + una CLI de

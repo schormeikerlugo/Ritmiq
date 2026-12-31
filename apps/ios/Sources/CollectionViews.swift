@@ -148,7 +148,7 @@ struct ArtistRow: View {
     var body: some View {
         NavigationLink(value: Destination.artist(artist)) {
             HStack(spacing: 12) {
-                Art(url: catalog.library.artists[artist]?.first?.cover_url, icon: "User").frame(width: 56, height: 56).clipShape(Circle())
+                Art(url: catalog.library.artists[artist]?.compactMap(\.portrait).first, icon: "User").frame(width: 56, height: 56).clipShape(Circle())
                 VStack(alignment: .leading, spacing: 5) {
                     Text(artist).font(.body.weight(.medium)).lineLimit(1)
                     Text("Artista").font(.system(size: 13)).foregroundStyle(RQ.muted)
@@ -198,7 +198,7 @@ struct PlaylistView: View {
 
     var body: some View {
         let visible = songs.filter { $0.matches(query) }
-        let cover = playlist.cover_url ?? songs.first?.cover_url
+        let cover = playlist.cover_url ?? songs.first?.artwork
         let downloadable = songs.filter { $0.yt_id != nil }
         let pending = downloadable.filter { !downloads.contains($0) && !downloads.pending($0) }
         let currentList = player.queue.current != nil && player.queue.songs.elementsEqual(visible, by: { $0.identity == $1.identity })
@@ -309,7 +309,7 @@ struct PlaylistView: View {
                 Group {
                     if ordering {
                         HStack(spacing: 12) {
-                            Art(url: song.cover_url).frame(width: 44, height: 44)
+                            Art(url: song.artwork).frame(width: 44, height: 44)
                             SongDetails(title: song.title, artist: song.artist, duration: song.duration_seconds,
                                         active: player.queue.current?.identity == song.identity)
                         }.padding(.leading, 8).padding(.vertical, 8)

@@ -231,7 +231,7 @@ async function artistPhoto(name) {
   const j = await getJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=5`);
   const best = (j.data ?? [])
     .map((a) => ({ a, s: similarity(name, a.name) }))
-    .filter((x) => x.s >= 0.85)
+    .filter((x) => norm(name) && norm(x.a.name) === norm(name))
     .sort((x, y) => y.s - x.s || (y.a.nb_fan ?? 0) - (x.a.nb_fan ?? 0))[0];
   return deezerImg(best?.a.picture_xl) ?? null;
 }
@@ -332,7 +332,7 @@ export function createArtResolver({ db, dir, publish, log = console.log }) {
     ON CONFLICT(yt_id) DO UPDATE SET status=excluded.status, source=excluded.source,
       score=excluded.score, matched_title=excluded.matched_title, matched_artist=excluded.matched_artist,
       album=excluded.album, cover_url=excluded.cover_url, cover_small_url=excluded.cover_small_url,
-      artist_image_url=excluded.artist_image_url, has_files=excluded.has_files, checked_at=excluded.checked_at`);
+      artist_image_url=excluded.artist_image_url, has_files=excluded.has_files, checked_at=excluded.checked_at, published=0`);
 
   // Dos colas: lo que piden las apps (`fast`, la que suena delante) siempre
   // antes que la pasada automática de bibliotecas (`slow`).
@@ -348,7 +348,7 @@ export function createArtResolver({ db, dir, publish, log = console.log }) {
   const isFresh = (row) => row && (row.status === 'found'
     || Date.now() - Date.parse(row.checked_at) < RETRY_NONE_MS);
 
-  async function resolveOne(track) {
+  async function resolveOne(track, rechecking = false) {
     const ytId = track.ytId;
     const { query, candidates } = await findCandidates(track);
     const now = new Date().toISOString();
@@ -371,7 +371,7 @@ export function createArtResolver({ db, dir, publish, log = console.log }) {
     if (best) {
       // Foto del artista: la del candidato Deezer si es el mismo artista; si
       // no, búsqueda propia del artista.
-      let artistImage = candidates.find((c) => c.artistImage && similarity(c.artist, best.artist) >= 0.85)?.artistImage ?? null;
+      let artistImage = candidates.find((c) => c.artistImage && norm(c.artist) && norm(c.artist) === norm(best.artist))?.artistImage ?? null;
       if (!artistImage) { try { artistImage = await artistPhoto(best.artist); } catch {} }
       row = {
         yt_id: ytId, status: 'found', source: best.source, score: Math.round(best.score * 1000) / 1000,
@@ -404,8 +404,9 @@ export function createArtResolver({ db, dir, publish, log = console.log }) {
     stats.resolved++;
     log(`[art] ${ytId} "${track.title}" → ${row.status}${row.status === 'found' ? ` (${row.source} ${row.score} "${row.matched_artist} – ${row.matched_title}")` : ''}`);
     if (publish) {
-      publish(row).then(() => markPublished.run(ytId))
-        .catch((e) => log(`[art] publicar ${ytId} falló: ${e?.message ?? e}`));
+      const delivery = publish(row).then(() => markPublished.run(ytId));
+      if (rechecking) await delivery;
+      else delivery.catch((e) => log(`[art] publicar ${ytId} falló: ${e?.message ?? e}`));
     }
     return row;
   }
@@ -432,6 +433,12 @@ export function createArtResolver({ db, dir, publish, log = console.log }) {
 
   return {
     stats,
+    async recheck(track) {
+      if (running) throw new Error('portadas ocupadas');
+      running = true;
+      try { await resolveOne(track, true); }
+      finally { running = false; void pump(); }
+    },
     /** Fila cacheada (o undefined). */
     get(ytId) { return getRow.get(ytId); },
     /**

@@ -72,7 +72,7 @@ struct ListeningSummary {
             if counts[song.identity] == nil { top.append(song) }
             counts[song.identity, default: 0] += 1
             if let artist = song.artist, !artist.isEmpty {
-                artistCounts[artist, default: 0] += 1
+                artistCounts[ArtistName.display(artist), default: 0] += 1
             }
         }
         top = Array(top.sorted { counts[$0.identity, default: 0] > counts[$1.identity, default: 0] }.prefix(12))
@@ -140,7 +140,7 @@ struct HomeScreen: View {
                                 ForEach(catalog.summary.artists, id: \.self) { artist in
                                     NavigationLink(value: Destination.artist(artist)) {
                                         VStack {
-                                            Art(url: library.artists[artist]?.first?.cover_url, icon: "User", pixels: 420)
+                                            Art(url: library.artists[artist]?.compactMap(\.portrait).first, icon: "User", pixels: 420)
                                                 .frame(width: 132, height: 132).clipShape(Circle())
                                             Text(artist).font(.subheadline.bold()).lineLimit(1)
                                         }.frame(width: 132)
@@ -217,7 +217,7 @@ struct Shelf: View {
                                 else { player.start(songs, at: i) }
                             } label: {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    Art(url: song.cover_url, pixels: 420).frame(width: 132, height: 132)
+                                    Art(url: song.artwork, pixels: 420).frame(width: 132, height: 132)
                                         .overlay(alignment: .bottomTrailing) {
                                             let playing = resume && player.playing && player.queue.current?.identity == song.identity
                                             Icon(playing ? "Pause" : "Play", 14, filled: true).foregroundStyle(.white)

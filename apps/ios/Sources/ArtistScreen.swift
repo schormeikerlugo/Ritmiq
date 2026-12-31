@@ -14,12 +14,12 @@ struct ArtistScreen: View {
     @State private var saving: Task<Void, Never>?
 
     var body: some View {
-        let local = catalog.library.artists[artist] ?? []
+        let local = catalog.library.songsBy(artist)
         let top = DiscoveryTrack.playable(profile?.topTracks ?? [], artist: artist, library: catalog.library)
         let songs = top.isEmpty ? local : top
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-                header(profile?.image ?? local.first?.cover_url)
+                header(profile?.image ?? local.compactMap(\.portrait).first)
                 VStack(alignment: .leading, spacing: 18) {
                     if failed {
                         Button("Reintentar carga del perfil", systemImage: "arrow.clockwise") { retry += 1 }
@@ -47,6 +47,7 @@ struct ArtistScreen: View {
                         SectionTitle(title: "Acerca de")
                         Text(bio).font(.subheadline).lineSpacing(4).foregroundStyle(RQ.muted).lineLimit(expanded ? nil : 4)
                         if bio.count > 160 { Button(expanded ? "Ver menos" : "Leer más") { expanded.toggle() } }
+                        BioSource(value: profile?.bioUrl)
                     }
                     if !local.isEmpty {
                         SectionTitle(title: "En tu biblioteca")
@@ -75,7 +76,7 @@ struct ArtistScreen: View {
 
     private func header(_ image: String?) -> some View {
         ZStack(alignment: .bottomLeading) {
-            Art(url: image, icon: "User", pixels: 960, radius: 0, colorful: image == nil, square: false)
+            Art(url: image, icon: "User", pixels: 960, radius: 0, colorful: image == nil, square: false, alignTop: true)
                 .frame(maxWidth: .infinity).frame(height: 254).clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: 8) {

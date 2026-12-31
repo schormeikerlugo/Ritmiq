@@ -31,6 +31,7 @@ struct MusicTabs: View {
     @State private var tab = MusicTab.home
     @State private var path: [Destination] = []
     @State private var expanded = false
+    @State private var requestedArtist: String?
     @State private var filter = "Playlists"
     @State private var search = ""
     let signOut: () -> Void
@@ -122,8 +123,16 @@ struct MusicTabs: View {
             if !expanded { CelebrationLayer(store: catalog.streaks) }
         }
         .modifier(JamPresenter(store: catalog.jam, enabled: !expanded))
-        .fullScreenCover(isPresented: $expanded) {
-            NowPlaying().overlay(alignment: .top) { SocialBanner() }
+        .fullScreenCover(isPresented: $expanded, onDismiss: {
+            if let artist = requestedArtist {
+                requestedArtist = nil
+                path.append(.artist(artist))
+            }
+        }) {
+            NowPlaying(openArtist: { artist in
+                requestedArtist = artist
+                expanded = false
+            }).overlay(alignment: .top) { SocialBanner() }
                 .modifier(JamPresenter(store: catalog.jam, enabled: true))
                 .overlay { CelebrationLayer(store: catalog.streaks) }.catalogFeedback()
                 .playerDestination(playerTransition, zoom: !motion.reduced)
@@ -133,6 +142,7 @@ struct MusicTabs: View {
         }
         .catalogFeedback(enabled: !expanded)
         .onChange(of: player.queue.current == nil) { _, empty in if empty { expanded = false } }
+        .onReceive(catalog.$library) { library in player.reconcileMetadata(library) }
         .task { if !catalog.working { await catalog.loadPersonalization() } }
         .onChange(of: phase, initial: true) { _, value in
             player.updateRemoteClock(visible: value == .active)

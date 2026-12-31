@@ -185,7 +185,7 @@ export function createLyricsSync({ db, ytOpts, publish, whisper = null, log = co
 
   const isFresh = (job) => job && (job.status === 'found' || Date.now() - Date.parse(job.checked_at) < RETRY_NONE_MS);
 
-  async function processOne(t) {
+  async function processOne(t, rechecking = false) {
     const known = t.lrc?.synced ? lrcText(t.lrc.synced) : (t.lrc?.plain ?? '');
     let result = null;
 
@@ -217,7 +217,10 @@ export function createLyricsSync({ db, ytOpts, publish, whisper = null, log = co
     log(`[lyrics] ${t.ytId} "${t.title}" → ${row.status}${row.source ? ` (${row.source}, conf ${row.confidence})` : ''}`);
     if (publish) {
       try { await publish(row); markPublished.run(row.yt_id); }
-      catch (e) { log(`[lyrics] publicar ${t.ytId} falló: ${e?.message ?? e}`); }
+      catch (e) {
+        if (rechecking) throw e;
+        log(`[lyrics] publicar ${t.ytId} falló: ${e?.message ?? e}`);
+      }
     }
   }
 
@@ -238,6 +241,12 @@ export function createLyricsSync({ db, ytOpts, publish, whisper = null, log = co
 
   return {
     stats,
+    async recheck(track) {
+      if (running) throw new Error('sincronización ocupada');
+      running = true;
+      try { await processOne(track, true); }
+      finally { running = false; void pump(); }
+    },
     /** @param {{ ytId: string, title?: string, artist?: string, durationSeconds?: number|null, lrc?: { synced?: string|null, plain?: string|null, duration?: number|null } }} t */
     enqueue(t) {
       if (!t?.ytId || queue.has(t.ytId) || isFresh(getJob.get(t.ytId))) return false;

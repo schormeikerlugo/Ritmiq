@@ -62,9 +62,9 @@ struct DownloadRow: View {
     var body: some View {
         let phase = downloads.phase(song)
         HStack(spacing: 12) {
-            Art(url: song.cover_url).frame(width: 44, height: 44)
+            Art(url: (catalog.library.saved(song) ?? song).artwork).frame(width: 44, height: 44)
             VStack(alignment: .leading, spacing: 4) {
-                Text(song.title).font(.body.weight(.medium)).lineLimit(2)
+                Text(catalog.library.saved(song)?.title ?? song.title).font(.body.weight(.medium)).lineLimit(2)
                 HStack(spacing: 6) {
                     DownloadMark(phase: phase)
                     Text(phase.label).font(.footnote.monospacedDigit()).foregroundStyle(RQ.muted)

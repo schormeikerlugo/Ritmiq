@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: server-core
 estado: estable
-ultima-revision: 2026-11-05
+ultima-revision: 2026-12-30
 archivo: packages/server-core/src/art-resolver.js
 tags: [portadas, servidor, cache, itunes, deezer]
 ---
@@ -43,4 +43,5 @@ Cada 10 min: republica lo pendiente y encola hasta 150 canciones de `get_art_tar
 Ver [[track-art]] (`useTrackCover`, `useArtistImage`, `TrackImg`) y `stores/art.js`.
 
 ## Notas / Changelog
+- 2026-12-30: `artistPhoto` exige igualdad del nombre normalizado y `recheck(track)` vuelve a identificar una corrección autorizada, publica y confirma el resultado.
 - 2026-11-05: creación.

@@ -76,6 +76,7 @@ final class LiveSocial {
     private var nextPresence: (song: Song?, position: Double)?
     private var publishedUntil: String?
     private var pending = Set<String>()
+    private var updatedSongs = [String: Song]()
     private var bannerTimer: Task<Void, Never>?
 
     func activate(_ catalog: Catalog) {
@@ -85,6 +86,7 @@ final class LiveSocial {
         let socket = LiveChannel(client: catalog.client, owner: owner, name: "ios-social:\(owner)", subscriptions: [
             .init(table: "presence"), .init(table: "friendships"),
             .init(table: "profiles", filter: "user_id=eq.\(owner)", event: "UPDATE"),
+            .init(table: "tracks", filter: "user_id=eq.\(owner)", event: "UPDATE"),
             .init(table: "shared_items", filter: "receiver_id=eq.\(owner)"),
             .init(table: "jam_invites", filter: "receiver_id=eq.\(owner)"),
             .init(table: "notifications", filter: "user_id=eq.\(owner)")
@@ -96,6 +98,13 @@ final class LiveSocial {
         socket.change = { [weak self] table, type, record in
             guard let self else { return }
             if table == "presence", record["user_id"] as? String == owner { return }
+            if table == "tracks" {
+                guard record["user_id"] as? String == owner, self.catalog?.owner == owner,
+                      let bytes = try? JSONSerialization.data(withJSONObject: record),
+                      let song = try? JSONDecoder().decode(Song.self, from: bytes),
+                      let previous = self.catalog?.library.lookup[song.id], previous.yt_id == song.yt_id else { return }
+                updatedSongs[song.id] = song
+            }
             if type == "INSERT" {
                 switch table {
                 case "friendships" where record["addressee"] as? String == owner: show("Nueva solicitud de amistad")
@@ -136,6 +145,10 @@ final class LiveSocial {
                 let tables = pending
                 pending.removeAll()
                 let all = tables.contains("all")
+                if tables.contains("tracks") {
+                    if catalog.working { pending.insert("tracks") }
+                    else { catalog.replaceMetadata(Array(updatedSongs.values)); updatedSongs.removeAll() }
+                }
                 if all || tables.contains("profiles") { await catalog.refreshPrivacy() }
                 if all || !tables.isDisjoint(with: ["notifications", "jam_invites"]) { await catalog.loadFeed() }
                 if !tables.isDisjoint(with: ["friendships", "shared_items"]) || (all && catalog.socialLoaded) {
@@ -186,6 +199,7 @@ final class LiveSocial {
         }
     }
     func stop() {
+        updatedSongs.removeAll()
         channel?.stop()
         channel = nil
         ticking?.cancel()

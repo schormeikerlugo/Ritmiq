@@ -38,6 +38,7 @@ extension Client {
 }
 
 struct ArtistProfile: Decodable {
+    struct Similar: Decodable { let name: String; let image: String? }
     struct Album: Decodable, Hashable {
         let title: String
         let coverUrl: String?
@@ -50,6 +51,8 @@ struct ArtistProfile: Decodable {
     let bio: String?
     let topTracks: [DiscoveryTrack]
     let albums: [Album]
+    var similar: [Similar]? = nil
+    var bioUrl: String? = nil
 }
 
 struct AlbumDetail: Decodable {
@@ -103,7 +106,7 @@ extension Catalog {
                 albums: [.init(title: "Sesión nocturna", coverUrl: nil, year: 2026)])
         }
         #endif
-        return try await discovery.fetch("artist-detail", params: ["name": name], catalog: self)
+        return try await discovery.fetch("artist-detail", params: ["name": ArtistName.display(name)], catalog: self)
     }
 
     func resolveAlbum(artist: String, title: String) async throws -> AlbumDetail {

@@ -526,6 +526,11 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             if let file = LocalMusic.existing(info.song, owner: info.owner), let yt = info.song.yt_id {
                 let size = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 self.files[yt] = size
+                if error == nil, let response = task.response as? HTTPURLResponse, response.statusCode == 200,
+                   let token = response.value(forHTTPHeaderField: "X-Ritmiq-Delivery"), UUID(uuidString: token) != nil,
+                   let client = self.client {
+                    Task { await client.confirmDelivery(token, track: info.song.id, owner: info.owner) }
+                }
                 self.rate.observe(key, total: size, expected: size, done: true)
                 self.finish(key, success: true)
             } else if !cancelled, let routes = self.client?.routes, let url = task.originalRequest?.url,

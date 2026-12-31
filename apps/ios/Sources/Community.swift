@@ -330,6 +330,7 @@ struct SettingsScreen: View {
                     if !catalog.demo { PreferenceLink(.privacy) }
                 }
                 PreferenceGroup("Biblioteca y conexión") {
+                    if !catalog.demo { PreferenceLink(.musicReview) }
                     PreferenceLink(.storage, value: catalog.demo ? nil : ByteCountFormatter.string(fromByteCount: downloads.files.values.reduce(0, +), countStyle: .file))
                     PreferenceLink(.network)
                     PreferenceLink(.diagnostics)

@@ -50,6 +50,10 @@ struct PlaybackQueue {
         state = rq_restore(state)
     }
 
+    mutating func reconcile(_ library: Library) {
+        songs = songs.map { library.saved($0) ?? $0 }
+    }
+
     mutating func restore(_ saved: Snapshot, from library: Library) {
         guard saved.ids.indices.contains(saved.index),
               library.lookup[saved.ids[saved.index]] != nil else { return }
@@ -482,12 +486,25 @@ final class Player: ObservableObject {
         return seconds
     }
 
+    func reconcileMetadata(_ library: Library) {
+        // A TV or synced Jam owns its metadata; update the parked personal queue only.
+        if personalQueue != nil { personalQueue?.reconcile(library); return }
+        let old = queue.current
+        objectWillChange.send()
+        queue.reconcile(library)
+        upcoming?.queue.reconcile(library)
+        if queue.current != old {
+            updateArtwork(queue.current)
+            publish()
+        }
+    }
+
     private func updateArtwork(_ song: Song?) {
         artworkTask?.cancel()
         nowArtwork = nil
         guard let song else { return }
         artworkTask = Task { [weak self] in
-            guard let image = await Artwork.shared.image(song.cover_url, pixels: 1080),
+            guard let image = await Artwork.shared.image(song.artwork, pixels: 1080),
                   !Task.isCancelled, let self, self.queue.current?.id == song.id else { return }
             self.nowArtwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             self.publish()

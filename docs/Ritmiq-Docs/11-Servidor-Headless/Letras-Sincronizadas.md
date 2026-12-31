@@ -3,12 +3,15 @@ tipo: modulo
 capa: servidor
 plataforma: server-core
 estado: estable
-ultima-revision: 2026-11-08
+ultima-revision: 2026-12-30
 archivo: packages/server-core/src/lyrics-sync.js
 tags: [letras, whisper, gpu, youtube]
 ---
 
 # Letras sincronizadas por vídeo
+
+## Notas / Changelog
+- 2026-12-30: `recheck(track)` procesa una revisión explícita del catálogo aunque hubiera una entrada reciente. La cola de correcciones conserva la revisión hasta que se publica el resultado. Véase [[20261230-music-catalog]].
 
 > Prioridad: **siempre una letra con tiempos que cuadren con el audio que suena**. ADR-046.
 

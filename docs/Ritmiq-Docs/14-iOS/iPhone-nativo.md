@@ -10,7 +10,15 @@ tags: [ios, swiftui, rust, avplayer]
 
 # iPhone nativo
 
-Versión 1.12: interfaz SwiftUI basada en la PWA móvil, con selección de ruta por red y cola de descargas por cuenta. Incluye orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify y perfiles de artistas. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 052).
+Versión 1.13: interfaz SwiftUI basada en la PWA móvil, con selección de ruta por red y cola de descargas por cuenta. Incluye orden manual de playlists, karaoke por línea, pulso musical, historial, rachas, música compartida, mando de TV, gestión de Jam, importación de Spotify, perfiles de artistas y revisión musical. El modo de prueba usa tres pistas WAV y mantiene los cambios de biblioteca y actividad en memoria. La cola y el tema se conservan entre sesiones. Véase [[Decisiones-Tecnicas-ADR]] (048 a 053).
+
+## Información musical y artistas
+
+`PlayingArtist.swift` presenta el retrato panorámico, la biografía ampliable con fuente, los oyentes de Last.fm y las canciones guardadas del artista, incluida la actual. Hay un carrusel adicional cuando el perfil ofrece artistas similares. `NowPlaying` usa `MusicTabs` para cerrar el reproductor y navegar al artista. `ArtistName` agrupa diferencias de mayúsculas y sufijos de canal. Sin conexión se conserva el carrusel local. `Discovery.swift` solicita [[artist-detail]] y `Catalog` incorpora a la caché por cuenta los retratos y portadas de `music_art`. La portada manual tiene prioridad.
+
+`SongEditor.swift` ofrece **⋯ → Editar canción** para pistas guardadas. Se puede consultar `/art/candidates`, elegir una portada, corregir título, artista y álbum y restaurar el original personal. **Ajustes → Revisar información musical** muestra los cambios antes de aceptarlos. Los seguros se aplican por lote y los demás de forma individual. Los permisos, el envío de propuestas y la revisión por el administrador se detallan en [[20261230-music-catalog]].
+
+`MusicMetadata.swift` usa las RPC de Supabase con la identidad de la cuenta activa. `LiveSocial` agrupa las actualizaciones de `tracks` y `PlaybackQueue.reconcile` sustituye los metadatos conservando posición, orden, repetición y audio. También se refrescan la imagen de bloqueo y la clave de letra. `Downloads` confirma el comprobante solo tras validar y guardar el archivo. La confirmación admite reintentos breves y nunca envía la sesión de Supabase a la URL doméstica.
 
 ## Compilación
 
@@ -222,6 +230,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+- 2026-12-30: 1.13.0 (19). Ficha de artista, carrusel, editor, revisión previa y permisos de catálogo. Pruebas en `MusicMetadataTests` y `testArtistPanelAndSongEditor`.
 - 2026-12-30: validada la emisión de ambos perfiles con el iPhone registrado como destino explícito de `xcodebuild`.
 - 2026-12-30: renovación de firma para la app y Jam, comprobación del transporte y prueba remota con Tailscale.
 - 2026-12-23: versión 1.12.1, corrección del tiempo duplicado de M4A DASH en el servidor y en descargas locales.

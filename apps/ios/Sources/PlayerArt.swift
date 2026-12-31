@@ -76,7 +76,7 @@ struct PlayerCover: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { _ in
             let energy = moving ? player.pulseFrame().beat : 0
-            Art(url: song.cover_url, pixels: 1080, radius: 12, fade: true)
+            Art(url: song.artwork, pixels: 1080, radius: 12, fade: true)
                 .frame(width: side, height: side)
                 .shadow(color: .black.opacity(0.4), radius: 18, y: 12)
                 .background {

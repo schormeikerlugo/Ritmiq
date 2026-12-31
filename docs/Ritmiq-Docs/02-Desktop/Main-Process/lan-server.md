@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-10-12
+ultima-revision: 2026-12-30
 archivo: packages/server-core/src/lan-server.js
 tags: [ servidor, lan, http, mdns, streaming, headless, jwt, cache ]
 ---
@@ -34,6 +34,8 @@ async function startLanServer({
 Inicia HTTP server con fallback de puertos (3939 → 3940 … hasta 3943) y anuncia mDNS.
 
 ## CORS
+
+Desde el 30 de diciembre de 2026 se expone `X-Ritmiq-Delivery`. El parámetro `catalogServer` de `startLanServer` es falso para Desktop y solo se activa en el servidor 24/7. Véase [[20261230-music-catalog]].
 
 Orígenes reflejados (los demás caen a `*`):
 

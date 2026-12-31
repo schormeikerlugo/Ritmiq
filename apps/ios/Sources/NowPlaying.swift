@@ -12,7 +12,7 @@ struct MiniPlayer: View {
                 HStack(spacing: 8) {
                     Button { expanded = true } label: {
                         HStack(spacing: 12) {
-                            Art(url: song.cover_url, vinyl: player.playing && !player.buffering)
+                            Art(url: song.artwork, vinyl: player.playing && !player.buffering)
                                 .frame(width: 40, height: 40)
                             if player.problem != nil {
                                 Text("Error de reproducción. Pulsa para reintentar.").font(.caption).foregroundStyle(RQ.warning)
@@ -119,6 +119,7 @@ private struct PositionBar: View {
 }
 
 struct NowPlaying: View {
+    var openArtist: (String) -> Void = { _ in }
     @EnvironmentObject private var catalog: Catalog
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
@@ -138,7 +139,7 @@ struct NowPlaying: View {
                 if showLyrics {
                     VStack(spacing: 0) {
                         header(song)
-                        LyricsPanel(song: song, progress: player.progress).id(song.identity)
+                        LyricsPanel(song: song, progress: player.progress).id(song.lyricKey)
                         info(song)
                         PositionBar(progress: player.progress).id(song.identity).padding(.top, 6)
                         controls.padding(.vertical, 10)
@@ -167,23 +168,14 @@ struct NowPlaying: View {
                             footer
                             Spacer(minLength: 28)
                         }.frame(minHeight: geo.size.height * 0.92).padding(.horizontal, 24)
-                        VStack(alignment: .leading, spacing: 16) {
-                            if let artist = song.artist {
-                                SectionTitle(title: "Acerca del artista")
-                                HStack {
-                                    Art(url: song.cover_url, icon: "User").frame(width: 48, height: 48).clipShape(Circle())
-                                    Text(artist).font(.headline)
-                                }
-                                if let others = catalog.library.artists[artist], others.count > 1 {
-                                    SongRows(songs: others.filter { $0.identity != song.identity })
-                                }
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 24).padding(.vertical, 20)
+                        if let raw = song.artist, !ArtistName.display(raw).isEmpty {
+                            PlayingArtist(name: ArtistName.display(raw), open: openArtist)
+                                .id(ArtistName.key(raw)).padding(.horizontal, 24).padding(.vertical, 20)
+                        }
                     }.coordinateSpace(name: "player.viewport")
                 }
             }.foregroundStyle(RQ.text).buttonStyle(PressStyle())
-            .background(AmbientCover(url: song.cover_url, moving: ambient && moving && !showLyrics && coverVisible,
+            .background(AmbientCover(url: song.artwork, moving: ambient && moving && !showLyrics && coverVisible,
                                      reading: showLyrics, intensity: intensity))
             .sheet(isPresented: $showQueue) { QueueView().presentationDragIndicator(.visible) }
             .onChange(of: analyze, initial: true) { _, enabled in player.setAnalysis(enabled) }
@@ -234,7 +226,9 @@ struct NowPlaying: View {
         HStack {
             VStack(alignment: .leading, spacing: 5) {
                 Text(song.title).font(.system(size: 24, weight: .bold)).lineLimit(1)
-                Text(song.artist ?? "—").font(.system(size: 16)).foregroundStyle(RQ.muted).lineLimit(1)
+                Button { if let name = song.artist { openArtist(ArtistName.display(name)) } } label: {
+                    Text(song.artist ?? "—").font(.system(size: 16)).foregroundStyle(RQ.muted).lineLimit(1)
+                }.disabled(song.artist == nil)
             }.id(song.identity).transition(motion.rise)
             Spacer()
             FavoriteButton(song: song, large: true)
@@ -298,7 +292,7 @@ private struct QueueView: View {
                     dismiss()
                 } label: {
                     HStack {
-                        Art(url: song.cover_url).frame(width: 46, height: 46)
+                        Art(url: song.artwork).frame(width: 46, height: 46)
                         Caption(song: song)
                         Spacer()
                         if player.queue.index == i { Image(systemName: "waveform").foregroundStyle(RQ.accent) }

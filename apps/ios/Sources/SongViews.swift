@@ -106,7 +106,7 @@ struct SongRow: View {
         HStack(spacing: 0) {
             Button(action: tap) {
                 HStack(spacing: 12) {
-                    Art(url: song.cover_url).frame(width: 44, height: 44)
+                    Art(url: song.artwork).frame(width: 44, height: 44)
                         .overlay {
                             if active && selection == nil {
                                 RoundedRectangle(cornerRadius: 4).fill(.black.opacity(0.54))
@@ -152,6 +152,7 @@ struct SongMenu: View {
     @EnvironmentObject private var player: Player
     @State private var creating = false
     @State private var sharing: MusicShare?
+    @State private var edit: Song?
     let song: Song
     var toStart: (() -> Void)?
     var toEnd: (() -> Void)?
@@ -166,6 +167,10 @@ struct SongMenu: View {
                 Button("Guardar en biblioteca", systemImage: "plus.circle") {
                     catalog.perform { try await catalog.ensure(song) }
                 }.disabled(catalog.working)
+            }
+            if let saved {
+                Button("Editar canción", systemImage: "pencil") { edit = saved }
+                    .disabled(catalog.working || catalog.offline)
             }
             Menu("Playlists", systemImage: "music.note.list") {
                 Button("Nueva playlist", systemImage: "plus") { creating = true }
@@ -216,6 +221,7 @@ struct SongMenu: View {
         .accessibilityLabel("Opciones de \(song.title)").menuStyle(.borderlessButton)
         .newPlaylist(isPresented: $creating, song: song)
         .sheet(item: $sharing) { ShareMusicSheet(music: $0) }
+        .sheet(item: $edit) { SongEditor(song: $0) }
     }
 }
 
