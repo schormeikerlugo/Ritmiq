@@ -183,6 +183,8 @@ impl Shell {
         };
         let (prefix, route) = if let Some(route) = self.transfer_route() {
             ("Transferencia", route)
+        } else if self.on_tv() {
+            ("Salida de audio", "TV")
         } else if let Some(route) = self.sound.route.get() {
             ("Reproducción", route)
         } else {

@@ -16,6 +16,8 @@ use std::{
     time::{Duration, Instant},
 };
 use uuid::Uuid;
+mod speaker;
+pub(super) use speaker::Command;
 
 const LOST: &str = "La sala se cerró o ya no eres participante.";
 const INVALID: &str = "Escribe el código de seis caracteres de la Jam.";
@@ -40,6 +42,7 @@ struct Room {
     host_id: Uuid,
     code: String,
     kind: String,
+    #[serde(default, deserialize_with = "speaker::room_track")]
     current_track: Option<Shared>,
     position_seconds: f64,
     is_playing: bool,
@@ -76,6 +79,7 @@ struct Round {
 }
 #[derive(Default)]
 pub(super) struct Jam {
+    tv: speaker::Remote,
     active: RefCell<Option<Active>>,
     epoch: Cell<u64>,
     round: RefCell<Option<Round>>,
@@ -352,6 +356,7 @@ impl Shell {
             refreshing: false,
             last_refresh: Instant::now(),
         }));
+        self.enter_tv();
         self.refresh_jam(false);
         let epoch = self.jam.epoch.get();
         let weak = Rc::downgrade(self);
@@ -361,6 +366,9 @@ impl Shell {
             };
             if s.jam.epoch.get() != epoch {
                 return glib::ControlFlow::Break;
+            }
+            if s.jam.tv.timed_out() {
+                s.notify("La TV no confirmó la reproducción. Comprueba que Ritmiq esté abierto en la TV.");
             }
             for _ in 0..32 {
                 let event = s
@@ -469,6 +477,10 @@ impl Shell {
             .retries
             .set(self.jam.retries.get().saturating_add(1));
         let weak = Rc::downgrade(self);
+        if self.on_tv() {
+            self.jam.tv.cancel_handoff();
+            self.update_transport();
+        }
         self.redraw_jam();
         glib::spawn_future_local(async move {
             if wait > 0 {
@@ -507,7 +519,13 @@ impl Shell {
         }
         self.jam.offset.set(0);
         self.jam.speakers.take();
-        self.jam.active.take()
+        let previous = self.jam.active.take();
+        if self.jam.tv.reset() {
+            self.update_route_label();
+            self.highlight();
+            self.update_transport();
+        }
+        previous
     }
     pub(super) fn stop_jam(&self) {
         let Some(state) = self.detach_room() else {
@@ -555,7 +573,9 @@ impl Shell {
             a.connected = true;
             a.room.clone()
         };
-        if self.following() {
+        if self.on_tv() {
+            self.tv_connected();
+        } else if self.following() {
             if self.position().2 {
                 self.jam_playing(false);
             }
@@ -786,26 +806,8 @@ impl Shell {
                     _ => {}
                 }
             }
-            "speaker-state" => {
-                if let Some(a) = self
-                    .jam
-                    .active
-                    .borrow_mut()
-                    .as_mut()
-                    .filter(|a| a.room.kind == "speaker")
-                {
-                    if let Some(t) = p.get("currentTrack") {
-                        a.room.current_track = serde_json::from_value::<Shared>(t.clone())
-                            .ok()
-                            .filter(Shared::valid);
-                    }
-                    if let Some(play) = p["isPlaying"].as_bool() {
-                        a.room.is_playing = play;
-                    }
-                    if let Some(pos) = p["positionSeconds"].as_f64() {
-                        a.room.position_seconds = pos.clamp(0., 86400.);
-                    }
-                }
+            "speaker-state" if self.on_tv() => {
+                self.tv_state(p);
                 self.redraw_jam();
             }
             _ => {}
@@ -967,17 +969,18 @@ impl Shell {
         if speaker {
             let controls = row(8);
             for (event, icon, title) in [
-                ("prev", Icon::SkipBack, "Anterior"),
+                (Command::Previous, Icon::SkipBack, "Anterior"),
                 if room.is_playing {
-                    ("pause", Icon::Pause, "Pausar")
+                    (Command::Pause, Icon::Pause, "Pausar")
                 } else {
-                    ("play", Icon::Play, "Reproducir")
+                    (Command::Play, Icon::Play, "Reproducir")
                 },
-                ("next", Icon::SkipForward, "Siguiente"),
+                (Command::Next, Icon::SkipForward, "Siguiente"),
             ] {
                 let b = ui::icon_button(icon, title);
                 self.click(&b, move |s| {
-                    s.broadcast("control", json!({"action":event,"speaker":true}))
+                    s.tv_control(event.clone());
+                    s.redraw_jam();
                 });
                 controls.append(&b);
             }
@@ -993,9 +996,17 @@ impl Shell {
                     (10., Icon::ChevronRight, "Avanzar 10 segundos"),
                 ] {
                     let b = ui::icon_button(icon, caption);
-                    self.click(&b,move|s|{
-                        let pos=s.jam.active.borrow().as_ref().map(|a|a.room.position_seconds);
-                        if let Some(pos)=pos{s.broadcast("control",json!({"action":"seek","seconds":(pos+offset).clamp(0.,duration as f64),"speaker":true}));}
+                    self.click(&b, move |s| {
+                        let pos = s
+                            .jam
+                            .active
+                            .borrow()
+                            .as_ref()
+                            .map(|a| a.room.position_seconds);
+                        if let Some(pos) = pos {
+                            s.tv_control(Command::Seek((pos + offset).clamp(0., duration as f64)));
+                            s.redraw_jam();
+                        }
                     });
                     controls.append(&b);
                 }
@@ -1005,12 +1016,10 @@ impl Shell {
                 .0
                 .and_then(|i| self.catalog.borrow().shared(i))
             {
-                let b = ui::icon_button(Icon::Cast, "Reproducir la canción actual en TV");
+                let b = ui::icon_button(Icon::Cast, "Enviar la canción local a la TV");
                 self.click(&b, move |s| {
-                    s.broadcast(
-                        "control",
-                        json!({"action":"play-now","track":track,"speaker":true}),
-                    )
+                    s.tv_control(Command::Track(track.clone()));
+                    s.redraw_jam();
                 });
                 controls.append(&b);
             }

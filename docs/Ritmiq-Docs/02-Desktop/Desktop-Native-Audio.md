@@ -70,6 +70,8 @@ Antes de corregir la animación del icono, la misma prueba FLAC sin EQ dio 17,75
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. `enter_tv` detiene GStreamer e invalida las cargas pendientes. El mando usa el estado del receptor en los controles multimedia. Al salir, la cola personal queda en pausa y conserva su volumen.
+
 - 2026-12-31 — La reproducción informa a la barra superior si su fuente es un archivo, una copia temporal, el PC local, Cortex LAN o el túnel. Durante una descarga tiene prioridad la ruta del archivo en curso.
 
 - 2026-12-31 — Medición de captura desde un servidor HTTP sintético y resultados de las pruebas por versión: [[Cortex-Rendimiento-Beta36]].

@@ -70,6 +70,7 @@ impl Shell {
                         "Volume" => s.set_volume(
                             (value.get::<f64>().unwrap_or_default() * 100.).round() as i32,
                         ),
+                        "LoopStatus" | "Shuffle" if s.on_tv() => return false,
                         "LoopStatus" => {
                             let Some(mode) = LOOP.iter().position(|v| Some(*v) == value.str())
                             else {
@@ -102,20 +103,28 @@ impl Shell {
     }
 
     fn track_path(&self) -> ObjectPath {
+        if let Some(tv) = self.tv_display() {
+            let id = tv.track.map_or_else(
+                || "idle".into(),
+                |t| t.yt_id.replace('_', "_5f").replace('-', "_2d"),
+            );
+            return ObjectPath::try_from(format!("{PATH}/TV/{id}")).unwrap();
+        }
         let revision = self.player.borrow().revision;
         ObjectPath::try_from(format!("{PATH}/Track/{revision}")).unwrap()
     }
 
-    fn media_property(&self, key: &str) -> Variant {
+    pub(super) fn media_property(&self, key: &str) -> Variant {
         let p = self.player.borrow();
         let current = p.current();
+        let tv = self.tv_display();
         match key {
             "Identity" => "Ritmiq Native".to_variant(),
             "HasTrackList" => false.to_variant(),
             "SupportedUriSchemes" | "SupportedMimeTypes" => Vec::<String>::new().to_variant(),
-            "PlaybackStatus" => if p.playing {
+            "PlaybackStatus" => if tv.as_ref().map_or(p.playing, |t| t.playing) {
                 "Playing"
-            } else if self.sound.loaded() {
+            } else if self.sound.loaded() || tv.as_ref().is_some_and(|t| t.track.is_some()) {
                 "Paused"
             } else {
                 "Stopped"
@@ -123,7 +132,17 @@ impl Shell {
             .to_variant(),
             "Metadata" => {
                 let mut tags = BTreeMap::new();
-                if let Some(id) = current {
+                if let Some(tv) = tv {
+                    if let Some(t) = tv.track {
+                        tags.insert("mpris:trackid", self.track_path().to_variant());
+                        tags.insert("mpris:length", ((tv.duration * 1000) as i64).to_variant());
+                        tags.insert("xesam:title", t.title.to_variant());
+                        tags.insert(
+                            "xesam:artist",
+                            t.artist.into_iter().collect::<Vec<_>>().to_variant(),
+                        );
+                    }
+                } else if let Some(id) = current {
                     let c = self.catalog.borrow();
                     let t = &c.media[id];
                     tags.insert("mpris:trackid", self.track_path().to_variant());
@@ -137,19 +156,38 @@ impl Shell {
                 }
                 tags.to_variant()
             }
-            "Position" => ((p.queue.position_ms * 1000) as i64).to_variant(),
-            "Volume" => (self.volume.get() as f64 / 100.).to_variant(),
+            "Position" => {
+                ((tv.as_ref().map_or(p.queue.position_ms, |t| t.ms) * 1000) as i64).to_variant()
+            }
+            "Volume" => (self.output_volume() as f64 / 100.).to_variant(),
+            "Shuffle" if tv.is_some() => false.to_variant(),
+            "LoopStatus" if tv.is_some() => "None".to_variant(),
             "Shuffle" => (p.queue.shuffle != 0).to_variant(),
             "LoopStatus" => LOOP[p.queue.repeat_mode as usize].to_variant(),
             "Rate" | "MinimumRate" | "MaximumRate" => 1.0f64.to_variant(),
             "CanQuit" | "CanRaise" | "CanControl" => true.to_variant(),
-            "CanSeek" => (self.sound.loaded() && p.duration() > 0).to_variant(),
-            _ => current.is_some().to_variant(),
+            "CanSeek" => tv
+                .as_ref()
+                .map_or(self.sound.loaded() && p.duration() > 0, |t| {
+                    t.connected && t.duration > 0
+                })
+                .to_variant(),
+            _ => tv
+                .as_ref()
+                .map_or(current.is_some(), |t| t.connected)
+                .to_variant(),
         }
     }
 
-    fn media_call(self: &Rc<Self>, name: &str, args: Variant) {
+    pub(super) fn media_call(self: &Rc<Self>, name: &str, args: Variant) {
         let (current, _, playing) = self.position();
+        let tv = self.tv_display();
+        let playing = tv.as_ref().map_or(playing, |t| t.playing);
+        let duration = tv
+            .as_ref()
+            .map_or(self.player.borrow().duration_ms.unwrap_or_default(), |t| {
+                t.duration
+            });
         match name {
             "Quit" | "Raise" => {
                 if let Some(window) = self.root.root().and_downcast::<gtk::Window>() {
@@ -160,10 +198,13 @@ impl Shell {
                     }
                 }
             }
-            _ if current.is_none() => {}
+            _ if current.is_none() && tv.is_none() => {}
             "PlayPause" => self.toggle_play(),
             "Play" if !playing => self.toggle_play(),
             "Pause" if playing => self.toggle_play(),
+            "Stop" if tv.is_some() => {
+                self.tv_control(jam::Command::Pause);
+            }
             "Stop" => {
                 self.shutdown();
                 let mut p = self.player.borrow_mut();
@@ -173,22 +214,22 @@ impl Shell {
                 self.jam_control("pause", None);
                 self.update_transport();
             }
-            "Next" => self.change_player(|p| p.next(glib::random_int(), false)),
-            "Previous" => self.change_player(|p| p.previous()),
+            "Next" => self.skip(true),
+            "Previous" => self.skip(false),
             "Seek" => {
-                let pos = self.player.borrow().queue.position_ms;
+                let pos = tv
+                    .as_ref()
+                    .map_or(self.player.borrow().queue.position_ms, |t| t.ms);
                 let ms = pos.saturating_add_signed(args.child_get::<i64>(0) / 1000);
-                if ms >= self.player.borrow().duration_ms.unwrap_or_default() {
-                    self.change_player(|p| p.next(glib::random_int(), false));
+                if ms >= duration && duration > 0 {
+                    self.skip(true);
                 } else {
                     self.seek_ms(ms);
                 }
             }
             "SetPosition" if args.child_get::<ObjectPath>(0) == self.track_path() => {
                 let us = args.child_get::<i64>(1);
-                if us >= 0
-                    && us as u64 / 1000 <= self.player.borrow().duration_ms.unwrap_or_default()
-                {
+                if us >= 0 && us as u64 / 1000 <= duration {
                     self.seek_ms(us as u64 / 1000);
                 }
             }

@@ -717,10 +717,10 @@ impl Shell {
             }
             Key::question => self.navigate(View::Help),
             Key::space => self.toggle_play(),
-            Key::Left => self.change_player(|p| p.previous()),
-            Key::Right => self.change_player(|p| p.next(glib::random_int(), false)),
-            Key::Up => self.set_volume(self.volume.get() + 5),
-            Key::Down => self.set_volume(self.volume.get() - 5),
+            Key::Left => self.skip(false),
+            Key::Right => self.skip(true),
+            Key::Up => self.set_volume(self.output_volume() + 5),
+            Key::Down => self.set_volume(self.output_volume() - 5),
             Key::m | Key::M => self.mute(),
             _ => return false,
         }

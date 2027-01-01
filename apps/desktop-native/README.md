@@ -1,4 +1,27 @@
-# Ritmiq Native · 2.0.0-beta.37
+# Ritmiq Native · 2.0.0-beta.38
+
+### Reproducir en la TV · Beta.38
+
+1. Abre Ritmiq en la TV. En Native, entra en Jam y conecta tu TV o introduce
+   el código de seis caracteres. La barra inferior pasa a **Mando de TV**.
+2. Si estabas escuchando una canción de Ritmiq y tu propia TV figura en reposo,
+   Native envía esa pista e intenta recuperar la posición cuando la TV comunica
+   que está avanzando. Si la TV ya está reproduciendo o pertenece a otra cuenta,
+   elige la canción que quieras enviar. Los archivos exclusivamente locales
+   permanecen en el equipo.
+3. Usa la biblioteca, la búsqueda, los controles de reproducción o las teclas
+   multimedia. Siguiente y anterior actúan sobre la cola del televisor. El
+   volumen de la TV se gestiona por separado. Si en 12 segundos no se recibe
+   progreso, aparece un aviso para comprobar el receptor.
+4. **Jam → Salir** devuelve el control a la cola personal en pausa. Perder la
+   conexión con la TV tampoco inicia audio en el equipo.
+
+Prueba aislada del mando con GStreamer, un archivo de silencio y un canal
+simulado (requiere GTK Broadway y el complemento `wavparse`):
+
+```sh
+G_DEBUG=fatal-warnings cargo test --locked --lib --config 'target.x86_64-unknown-linux-gnu.runner="python3 -B scripts/headless.py --host-theme"' isolated_tv_remote -- --ignored
+```
 
 ### Descargas y conexión · Beta.37
 

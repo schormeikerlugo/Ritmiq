@@ -66,6 +66,8 @@ En Arch pasaron 67 pruebas ordinarias. Se reprodujo el caso de la captura con on
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. `listen_result` envía la pista directamente a una sala de altavoz incluso si no está guardada. Al entrar en Jam se cierra la escucha temporal.
+
 - 2026-12-31 — Las alternativas de descarga usan `lookup` por título y artista, filtran la versión fallida y requieren confirmación antes de añadir la elegida. No se reescriben playlists ni metadatos.
 
 - 2026-12-31 — Beta.36 indica cuándo una búsqueda es una sugerencia. Si Cortex falla, la consulta directa evita la petición simultánea a la nube. El respaldo de búsqueda completa tiene un límite local de seis por minuto.

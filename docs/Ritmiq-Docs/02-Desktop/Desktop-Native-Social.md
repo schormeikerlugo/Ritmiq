@@ -11,6 +11,7 @@ archivos:
   - apps/desktop-native/README.md
   - apps/desktop-native/src/shell/community.rs
   - apps/desktop-native/src/shell/jam.rs
+  - apps/desktop-native/src/shell/jam/speaker.rs
   - apps/desktop-native/src/shell/live.rs
   - apps/desktop-native/src/shell/stats.rs
   - apps/desktop-native/src/shell/account.rs
@@ -40,6 +41,10 @@ Fase 7 de [[Decisiones-Tecnicas-ADR#ADR-061 — Amigos, Jam y control de TV en G
 
 ## Jam y TV
 
+En una sala `speaker`, Native actúa como mando aunque el anfitrión tenga el mismo UUID. `enter_tv` detiene el audio local y guarda la selección personal en pausa. Si la TV de la cuenta figura en reposo y había música en el equipo, `tv_connected` envía la canción una sola vez tras entrar al canal. Se solicita recuperar la posición cuando la misma pista empieza a avanzar, durante un máximo de 20 segundos. Reconectar no repite la orden.
+
+`tv_control(Command)` emite `control` con `speaker: true` y la acción play-now, play, pause, next, prev, seek o volume. El receptor controla su cola. `tv_state` aplica los mensajes `speaker-state` a GTK y MPRIS. Si tras play o play-now no llega progreso en 12 segundos, se avisa al usuario. Las salas `sync` mantienen el arranque coordinado.
+
 `Session::join` crea una sala sync o busca un código de seis caracteres. Registra el participante con su rol. Si la TV y el mando usan la misma cuenta, el mando conserva la fila del anfitrión tanto al entrar como al salir. El descubrimiento de televisores filtra por cuenta, kind=speaker y tres minutos de actividad. Véase [[Jam-Mode]].
 
 `live.rs` implementa Phoenix v1 sobre WebSocket TLS con tungstenite. Los mensajes de acceso, los latidos y las renovaciones se gestionan fuera de GTK. Cada conexión tiene canales acotados. La sala escucha los cambios de participantes y sugerencias, y las emisiones del tema realtime:jam:<UUID>. Si se corta el canal se reintenta con esperas de 2 a 30 segundos y se vuelve a comprobar la pertenencia a la sala.
@@ -57,6 +62,8 @@ Arch Linux y Fedora: 33 pruebas ordinarias por equipo. Se probaron por separado 
 Quedan por comprobar las operaciones con cuentas reales, la coordinación de audio entre dispositivos y el mando con una TV física. No se modificó el esquema de Supabase.
 
 ## Notas / Changelog
+
+- 2026-12-31 — Beta.38. El mando de TV usa `jam/speaker.rs`; la prueba `isolated_tv_remote` cubre el motor GStreamer, los controles de GTK y MPRIS, el cambio de pista y la salida con la cola personal en pausa. Véase ADR-076.
 
 - 2026-12-31 — Guardar y descargar usa `transfer_batch` con eliminación desactivada, también si se selecciona una alternativa que ya se encuentra en disco.
 

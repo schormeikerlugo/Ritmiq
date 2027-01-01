@@ -47,6 +47,8 @@ Bajo Broadway y Cairo a escala 1, con movimiento reducido, coincidieron los 46 p
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. Al controlar la TV, `play` envía solo la canción elegida. El botón de playlist y el resaltado reflejan la pista de la TV. El modo aleatorio personal se conserva.
+
 - 2026-12-31 — Descargas muestra Fallidas, Revisar y Reintentar si existen incidencias vigentes de la cuenta. Las pistas con archivos disponibles se excluyen y el reintento nunca activa el flujo de eliminación.
 
 - 2026-12-31 — Alpha.9: [[Desktop-Native-Interfaz]]. Acciones rápidas en playlists, control de reproducción y pausa, portada de artista y cabecera de playlist con paleta adaptada.

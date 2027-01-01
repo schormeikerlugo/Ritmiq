@@ -87,13 +87,17 @@ impl Shell {
         }
         None
     }
-    pub(super) fn cancel_transfers(&self) {
+    pub(super) fn cancel_stream(&self) {
         self.clear_preload();
+        if let Some(task) = self.cloud.transfers.fetch.take() {
+            task.cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+    pub(super) fn cancel_transfers(&self) {
+        self.cancel_stream();
         let t = &self.cloud.transfers;
-        for p in [&t.queue, &t.fetch] {
-            if let Some(task) = p.take() {
-                task.cancelled.store(true, Ordering::Relaxed);
-            }
+        if let Some(task) = t.queue.take() {
+            task.cancelled.store(true, Ordering::Relaxed);
         }
         t.preview.take();
         t.confirming.set(false);

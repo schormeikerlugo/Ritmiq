@@ -769,8 +769,19 @@ impl Shell {
         item
     }
 
+    fn visible_playback(&self) -> (Option<usize>, bool) {
+        if let Some(tv) = self.tv_display() {
+            let index = tv
+                .track
+                .and_then(|t| self.catalog.borrow().by_video(&t.yt_id));
+            (index, tv.playing)
+        } else {
+            let p = self.player.borrow();
+            (p.current(), p.playing)
+        }
+    }
     pub(super) fn highlight(&self) {
-        let current = self.player.borrow().current();
+        let current = self.visible_playback().0;
         for (id, line) in self.song_rows.borrow().iter() {
             if Some(*id) == current {
                 line.add_css_class("current")
@@ -785,11 +796,8 @@ impl Shell {
         let Some(play) = self.playlist_play.upgrade() else {
             return;
         };
-        let p = self.player.borrow();
-        let here = p
-            .current()
-            .is_some_and(|id| self.song_ids.borrow().contains(&id));
-        let live = here && p.playing;
+        let (current, playing) = self.visible_playback();
+        let live = playing && current.is_some_and(|id| self.song_ids.borrow().contains(&id));
         if live != play.has_css_class("pulsing") {
             if live {
                 play.add_css_class("pulsing");

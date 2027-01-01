@@ -557,4 +557,8 @@ Cortex separa las solicitudes de metadatos de la cola de audio. Los aciertos y d
 
 Una pista no disponible deja un aviso en SQLite y el resto de la selección continúa. El reintento comprueba cuenta, identificador y vídeo, sin tocar las copias disponibles. La sustitución musical se ofrece como un alta explícita independiente. Los permisos se piden por HTTPS, mientras que los bytes de audio usan preferentemente la red local. Ante un fallo de transporte se reevalúa la red entre pistas y se muestra la ruta utilizada. Véase [[Desktop-Native-Sincronizacion]].
 
+## ADR-076 — Salida de audio exclusiva en la TV (2026-12-31)
+
+En salas de altavoz, Native mantiene la cola personal en pausa y dirige la selección y los controles al anfitrión mediante el canal de Jam. Solo la TV reproduce y registra su escucha. La transferencia automática de la pista actual exige que la TV sea de la misma cuenta y figure en reposo. Desconectar o perder el canal nunca reanuda el audio local. Las salas sincronizadas conservan la reproducción por participante. Véase [[Desktop-Native-Social]].
+
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

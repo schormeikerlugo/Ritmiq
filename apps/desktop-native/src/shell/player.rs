@@ -1,4 +1,5 @@
 use super::*;
+use jam::Command;
 use std::time::{Duration, Instant};
 
 pub(super) struct Transport {
@@ -113,6 +114,13 @@ impl Shell {
     }
 
     pub fn play(self: &Rc<Self>, ids: Vec<usize>, index: usize) {
+        if self.on_tv() {
+            if let Some(&id) = ids.get(index) {
+                let track = self.catalog.borrow().shared(id);
+                self.tv_track(track);
+            }
+            return;
+        }
         if ids
             .iter()
             .any(|&id| id >= self.catalog.borrow().media.len())
@@ -123,6 +131,28 @@ impl Shell {
     }
 
     pub fn toggle_play(self: &Rc<Self>) {
+        if let Some(tv) = self.tv_display() {
+            if !tv.connected {
+                self.notify("Esperando la conexión con la TV…");
+            } else if tv.track.is_none() && !tv.playing {
+                let track = self
+                    .position()
+                    .0
+                    .and_then(|id| self.catalog.borrow().shared(id));
+                if track.is_some() {
+                    self.tv_track(track)
+                } else {
+                    self.notify("Elige una canción para reproducir en la TV.");
+                }
+            } else {
+                self.tv_control(if tv.playing {
+                    Command::Pause
+                } else {
+                    Command::Play
+                });
+            }
+            return;
+        }
         if self.jam_locked() {
             self.notify("El anfitrión controla la reproducción.");
             return;
@@ -206,7 +236,25 @@ impl Shell {
         }
     }
 
+    pub(super) fn skip(self: &Rc<Self>, next: bool) {
+        if self.on_tv() {
+            self.tv_control(if next {
+                Command::Next
+            } else {
+                Command::Previous
+            });
+        } else if next {
+            self.change_player(|p| p.next(glib::random_int(), false));
+        } else {
+            self.change_player(Player::previous);
+        }
+    }
+
     pub(super) fn change_player(self: &Rc<Self>, apply: impl FnOnce(&mut Player)) {
+        if self.on_tv() {
+            self.notify("La cola personal está en pausa. Usa Jam para proponer canciones a la TV.");
+            return;
+        }
         if self.jam_locked() {
             self.notify("El anfitrión controla la reproducción.");
             return;
@@ -233,6 +281,12 @@ impl Shell {
         self.seek_ms(seconds.saturating_mul(1000));
     }
     pub(super) fn seek_ms(&self, ms: u64) {
+        if let Some(tv) = self.tv_display() {
+            if tv.duration > 0 {
+                self.tv_control(Command::Seek(ms.min(tv.duration) as f64 / 1000.));
+            }
+            return;
+        }
         if self.jam_locked() {
             return;
         }
@@ -250,6 +304,10 @@ impl Shell {
 
     pub fn set_volume(&self, volume: i32) {
         let volume = volume.clamp(0, 100);
+        if self.on_tv() {
+            self.tv_control(Command::Volume(volume));
+            return;
+        }
         if volume > 0 {
             self.unmuted.set(volume);
         }
@@ -284,8 +342,8 @@ impl Shell {
     }
 
     pub fn mute(&self) {
-        self.set_volume(if self.volume.get() == 0 {
-            self.unmuted.get()
+        self.set_volume(if self.output_volume() == 0 {
+            self.restore_volume()
         } else {
             0
         });
@@ -353,15 +411,11 @@ impl Shell {
             s.player.borrow_mut().queue.shuffle ^= 1;
             s.update_transport();
         });
-        let previous = self.control(Icon::SkipBack, "Anterior", |s| {
-            s.change_player(|p| p.previous())
-        });
+        let previous = self.control(Icon::SkipBack, "Anterior", |s| s.skip(false));
         previous.set_child(Some(&Icon::SkipBack.filled(18)));
         let play = self.control(Icon::Play, "Reproducir", |s| s.toggle_play());
         play.add_css_class("play");
-        let next = self.control(Icon::SkipForward, "Siguiente", |s| {
-            s.change_player(|p| p.next(glib::random_int(), false))
-        });
+        let next = self.control(Icon::SkipForward, "Siguiente", |s| s.skip(true));
         next.set_child(Some(&Icon::SkipForward.filled(18)));
         let repeat = self.control(Icon::Repeat, "Repetir", |s| {
             let mode = s.player.borrow().queue.repeat_mode;
@@ -427,7 +481,9 @@ impl Shell {
         volume.set_valign(Align::Center);
         let weak = Rc::downgrade(self);
         volume.connect_value_changed(move |v| {
-            if let Some(s) = weak.upgrade() {
+            if let Some(s) = weak.upgrade()
+                && !s.updating.get()
+            {
                 s.set_volume(v.value().round() as i32)
             }
         });
@@ -519,7 +575,58 @@ impl Shell {
         let Some(bar) = bars.as_ref() else { return };
         let p = self.player.borrow();
         let current = p.current();
-        if bar.current.replace(current) != current {
+        let tv = self.tv_display();
+        let playing = tv.as_ref().map_or(p.playing, |t| t.playing);
+        let ready = tv.as_ref().is_none_or(|t| t.connected);
+        for b in [&bar.shuffle, &bar.repeat, &bar.queue] {
+            b.set_sensitive(tv.is_none());
+        }
+        bar.play.set_sensitive(ready);
+        bar.volume.set_sensitive(ready);
+        bar.mute.set_sensitive(ready);
+        if tv.is_some() || bar.current.get() == Some(usize::MAX) {
+            let volume = self.output_volume();
+            self.updating.set(true);
+            bar.volume.set_value(volume as f64);
+            self.updating.set(false);
+            bar.mute.set_child(Some(
+                &if volume == 0 {
+                    Icon::VolumeX
+                } else {
+                    Icon::Volume2
+                }
+                .image(16),
+            ));
+            name(
+                &bar.mute,
+                if volume == 0 {
+                    "Restaurar volumen"
+                } else {
+                    "Silenciar"
+                },
+            );
+            self.changed(&["Volume"]);
+        }
+        if let Some(tv) = &tv {
+            bar.current.set(Some(usize::MAX));
+            let title = tv
+                .track
+                .as_ref()
+                .map_or("Elige una canción", |t| t.title.as_str());
+            let sub = if tv.connected {
+                "Mando de TV"
+            } else {
+                "Conectando a la TV…"
+            };
+            let info = row(10);
+            info.append(&Icon::Tv.image(22));
+            let labels = column(2);
+            labels.append(&text(title, "track-title"));
+            labels.append(&text(sub, "secondary"));
+            info.append(&labels);
+            bar.metadata.set_child(Some(&info));
+            name(&bar.metadata, &format!("{sub}: {title}"));
+        } else if bar.current.replace(current) != current {
             let size = if self.layout.get().compact { 40 } else { 56 };
             if let Some(id) = current {
                 let info = self.track(id, size);
@@ -596,11 +703,13 @@ impl Shell {
                 name(&bar.metadata, "Reproductor");
             }
         }
-        let has = current.is_some();
+        let has = current.is_some() && tv.is_none();
         bar.metadata.set_sensitive(has);
         bar.lyrics.set_sensitive(has);
-        bar.seek
-            .set_sensitive(has && p.duration() > 0 && (self.demo || self.sound.loaded()));
+        bar.seek.set_sensitive(tv.as_ref().map_or(
+            has && p.duration() > 0 && (self.demo || self.sound.loaded()),
+            |t| t.connected && t.duration > 0,
+        ));
         bar.favorite.set_visible(has);
         bar.save.set_visible(has);
         bar.share.set_visible(
@@ -629,7 +738,7 @@ impl Shell {
         } else {
             Icon::Heart.image(18)
         }));
-        if p.playing {
+        if playing {
             self.footer.add_css_class("playing")
         } else {
             self.footer.remove_css_class("playing")
@@ -640,9 +749,9 @@ impl Shell {
             self.footer.remove_css_class("preparing");
         }
         bar.play.set_child(Some(
-            &if p.playing { Icon::Pause } else { Icon::Play }.filled(18),
+            &if playing { Icon::Pause } else { Icon::Play }.filled(18),
         ));
-        name(&bar.play, if p.playing { "Pausar" } else { "Reproducir" });
+        name(&bar.play, if playing { "Pausar" } else { "Reproducir" });
         toggle(&bar.shuffle, p.queue.shuffle != 0);
         toggle(&bar.repeat, p.queue.repeat_mode != 0);
         name(
@@ -706,7 +815,12 @@ impl Shell {
         {
             disc.queue_draw();
         }
-        let duration = p.duration_ms.unwrap_or_else(|| p.duration() * 1000);
+        let tv = self.tv_display();
+        let duration = tv.as_ref().map_or_else(
+            || p.duration_ms.unwrap_or_else(|| p.duration() * 1000),
+            |t| t.duration,
+        );
+        let ms = tv.as_ref().map_or(p.queue.position_ms, |t| t.ms);
         let upper = if duration == 0 {
             1.
         } else {
@@ -715,9 +829,9 @@ impl Shell {
         if bar.seek.adjustment().upper() != upper {
             bar.seek.set_range(0.0, upper);
         }
-        bar.seek.set_value(p.queue.position_ms as f64 / 1000.);
+        bar.seek.set_value(ms as f64 / 1000.);
         for (widget, seconds) in [
-            (&bar.elapsed, p.position()),
+            (&bar.elapsed, ms / 1000),
             (&bar.duration, (duration + 500) / 1000),
         ] {
             let caption = model::time(seconds);
@@ -726,7 +840,9 @@ impl Shell {
             }
         }
         self.updating.set(false);
-        self.highlight_lyric(p.queue.position_ms);
+        if tv.is_none() {
+            self.highlight_lyric(p.queue.position_ms);
+        }
     }
 
     pub(super) fn center_line(&self, b: &gtk::Button) {

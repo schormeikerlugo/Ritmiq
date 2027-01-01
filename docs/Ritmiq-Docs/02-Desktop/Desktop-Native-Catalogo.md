@@ -61,6 +61,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. Las pistas para la TV se identifican con `ytId` e `id` en formato `yt:<vídeo>`. Las pistas que solo existen como archivos locales producen un aviso. El indicador muestra TV salvo que haya una transferencia en curso.
+
 - 2026-12-31 — El diálogo de incidencias permite reintentar, descartar el aviso o solicitar otra versión. `find_alternative` excluye el vídeo fallido y propone hasta ocho pistas principales; confirmar el alta conserva el original. `isolated_transfers` comprueba tres transferencias simuladas con fallo intermedio y reintento selectivo.
 
 - 2026-12-31 — Se incorporó `audio_cache.rs`: copias por cuenta, pista y vídeo a partir de la reproducción. Se eliminan tras siete días, al superar el límite o con limpieza explícita.

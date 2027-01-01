@@ -42,6 +42,10 @@ impl remote::Session {
 
 impl Shell {
     pub(super) fn listen_result(self: &Rc<Self>, track: &Shared) {
+        if self.on_tv() {
+            self.tv_track(Some(track.clone()));
+            return;
+        }
         let local = self.catalog.borrow().by_video(&track.yt_id);
         if let Some(id) = local {
             self.play(vec![id], 0);
@@ -171,7 +175,7 @@ impl Shell {
             glib::timeout_add_local(std::time::Duration::from_millis(500), move || {
                 let Some(s) = weak
                     .upgrade()
-                    .filter(|s| s.cloud.epoch.get() == epoch && !s.position().2)
+                    .filter(|s| s.cloud.epoch.get() == epoch && !s.position().2 && !s.in_jam())
                 else {
                     if let Some(win) = dialog.upgrade() {
                         win.close();

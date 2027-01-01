@@ -236,7 +236,13 @@ impl Shell {
             .build();
         let catalog = self.catalog.borrow();
         name(&song, &format!("Reproducir {}", catalog.media[id].title));
-        self.click(&song, move |s| s.change_player(|p| p.select(i)));
+        self.click(&song, move |s| {
+            if s.on_tv() {
+                s.play(vec![id], 0)
+            } else {
+                s.change_player(|p| p.select(i))
+            }
+        });
         line.append(&song);
         line.append(&label(&model::time(catalog.media[id].seconds), "secondary"));
         if i > current {

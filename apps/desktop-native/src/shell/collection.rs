@@ -23,7 +23,7 @@ impl Shell {
         self.playlist_play.set(Some(&play));
         self.click(&play, |s| {
             let ids = s.visible_songs();
-            let same = s.player.borrow().tracks == ids;
+            let same = !s.on_tv() && s.player.borrow().tracks == ids;
             if same
                 || s.playlist_play
                     .upgrade()
@@ -65,7 +65,9 @@ impl Shell {
         self.click(&shuffle, |s| {
             let tracks = s.visible_songs();
             if !tracks.is_empty() {
-                s.player.borrow_mut().queue.shuffle = 1;
+                if !s.on_tv() {
+                    s.player.borrow_mut().queue.shuffle = 1;
+                }
                 let i = glib::random_int() as usize % tracks.len();
                 s.play(tracks, i);
             }

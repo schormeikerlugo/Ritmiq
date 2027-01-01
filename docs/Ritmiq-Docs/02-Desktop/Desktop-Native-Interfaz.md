@@ -107,6 +107,8 @@ Las portadas habituales se revalidan tras 90 días y las miniaturas de vídeo tr
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. La barra muestra Mando de TV, el título y el progreso recibidos. Reproducción, pausa, salto, posición y volumen controlan el televisor desde la barra, Jam y el teclado.
+
 - 2026-12-31 — Nuevo indicador de ruta junto al avatar y panel de transferencia con progreso, tamaño, velocidad media y estimación por pista. La acción Cancelar permanece separada.
 
 - 2026-12-31 — Almacenamiento muestra y elimina audio temporal separado de descargas personales, con un máximo de 5 GiB y 7 días por perfil.

@@ -22,6 +22,12 @@ pub(super) struct Link {
     pub events: Receiver<Event>,
 }
 impl Link {
+    #[cfg(test)]
+    pub fn fixture() -> (Self, Receiver<(&'static str, Value)>) {
+        let (outgoing, commands) = mpsc::sync_channel(32);
+        let (_, events) = mpsc::sync_channel(1);
+        (Self { outgoing, events }, commands)
+    }
     pub fn open(api: Session, id: Option<Uuid>) -> Self {
         let (outgoing, commands) = mpsc::sync_channel(64);
         let (tx, events) = mpsc::sync_channel(128);

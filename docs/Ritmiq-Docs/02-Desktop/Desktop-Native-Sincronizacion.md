@@ -62,6 +62,8 @@ La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Qu
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. `cancel_stream` retira la carga de reproducción y la precarga al conectar la TV. Las descargas explícitas siguen con su propio control de cancelación.
+
 - 2026-12-31 — `download_issues(owner,track,video,reason)` conserva un fallo por cuenta y pista. La identidad del vídeo se valida al mostrar y quitar avisos. `transfer_batch(ids,allow_remove)` agrupa permisos de tres en tres y continúa ante errores individuales. No intenta una segunda descarga de una versión declarada no disponible. El transporte LAN puede pasar a HTTPS con el mismo permiso firmado. Tras un fallo de ruta, la decisión se vuelve a evaluar a partir de 8 s. Véase ADR-075.
 
 - 2026-12-31 — En los últimos 15 s se pueden firmar juntas hasta tres pistas de cola, omitiendo copias locales. Las solicitudes públicas de metadatos aceptan gzip con límite de 4 MiB.

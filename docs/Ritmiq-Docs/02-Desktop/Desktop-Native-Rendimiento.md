@@ -77,6 +77,8 @@ Antes de reemplazar Electron hay que verificar GPU y audio físicos, cuentas rea
 
 ## Notas / Changelog
 
+- 2026-12-31 — Beta.38. En Beta.38, con Cortex Beta.36 y tres lecturas autorizadas por ruta, la mediana hasta los primeros 4 KiB fue 1,31 ms LAN / 463,49 ms túnel en Arch y 3,56 / 205,73 ms en Fedora. Se mide el audio de Cortex con permiso emitido, por separado del canal Realtime de Jam. 78 pruebas ordinarias y el mando simulado pasaron en ambos equipos.
+
 - 2026-12-31 — Beta.37 en Fedora 44: tres muestras de 64 KiB autorizados sobre un archivo existente. Mediana hasta 4 KiB: 4,27 ms LAN y 413,54 ms HTTPS. Hasta 64 KiB: 11,87 ms y 614,13 ms. La firma previa por HTTPS se mide aparte. Pasaron 76 pruebas ordinarias en Arch y Fedora, además de la prueba de lote aislada en ambos equipos.
 
 - 2026-12-31 — Beta.36: 200/200 consultas locales en 1.015 pistas, mediana 0,145 ms. Hyprland detenido: 208,43 MiB PSS y 0 % de un núcleo en 20 s. Prueba aislada FLAC: 190,46 MiB y 6,15 %. Ver [[Cortex-Rendimiento-Beta36]].
