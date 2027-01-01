@@ -10,10 +10,11 @@ final class DownloadQueueTests: XCTestCase {
         queue.cached = ["yt:v7", "yt:v8"]
         XCTAssertEqual(queue.next(running: [], limit: 6), songs[7])
         XCTAssertEqual(queue.next(running: ["yt:v7"], limit: 6), songs[8])
-        XCTAssertNil(queue.next(running: ["yt:v7","yt:v8","yt:v0","yt:v2"], limit: 6))
+        XCTAssertEqual(queue.next(running: ["yt:v7","yt:v8","yt:v0","yt:v2"], limit: 6), songs[1])
+        XCTAssertNil(queue.next(running: ["yt:v7","yt:v8","yt:v0","yt:v2","yt:v3"], limit: 6))
         queue.priority = songs[5].identity
         XCTAssertEqual(queue.next(running: [], limit: 2), songs[5])
-        XCTAssertEqual(queue.next(running: ["yt:v0", "yt:v2"], limit: 6), songs[7])
+        XCTAssertEqual(queue.next(running: ["yt:v0", "yt:v2","yt:v3"], limit: 6), songs[7])
         XCTAssertNil(queue.next(running: ["yt:v7","yt:v8"], limit: 2))
         queue.discard(songs[5].identity)
         XCTAssertNil(queue.priority)
@@ -22,6 +23,17 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertNil(restored.next(running: [], limit: 6))
         XCTAssertEqual(restored.songs.count, 8)
         XCTAssertEqual(restored.cached, queue.cached)
+    }
+
+    func testBusyRetriesAndUnknownCacheAreBounded() {
+        XCTAssertEqual(DownloadQueue.retryDelay(status: 503, attempt: 0, retryAfter: "7"), 7)
+        XCTAssertEqual(DownloadQueue.retryDelay(status: 429, attempt: 2, retryAfter: "2"), 8)
+        XCTAssertNil(DownloadQueue.retryDelay(status: 503, attempt: 4, retryAfter: nil))
+        XCTAssertNil(DownloadQueue.retryDelay(status: 404, attempt: 0, retryAfter: nil))
+        let songs = (0..<96).map { Song(id: "track\($0)", title: "Test", artist: nil, cover_url: nil,
+                                         yt_id: "v\($0)", duration_seconds: 30) }
+        let queue = DownloadQueue(songs: songs)
+        XCTAssertNil(queue.next(running: Set(songs.prefix(3).map(\.identity)), limit: 6))
     }
 
     func testAdaptiveLimitsAndEstimates() {
@@ -58,9 +70,6 @@ final class DownloadQueueTests: XCTestCase {
             XCTAssertNotNil(response)
             let endpoint = try XCTUnwrap(routes.current)
             XCTAssertEqual(endpoint.isHome, mode == .local)
-            let ids = (0..<100).map { String(format: "fixture%04d", $0) }
-            let cached = try await routes.cachedIDs(ids, at: endpoint)
-            XCTAssertTrue(cached.isEmpty)
         }
     }
 
@@ -74,15 +83,19 @@ final class DownloadQueueTests: XCTestCase {
         routes.select(.auto)
         await routes.prepare()
         XCTAssertEqual(routes.current, MusicEndpoint.home)
-        let song = Song(id: "track", title: "Música", artist: nil, cover_url: nil, yt_id: "one", duration_seconds: 30)
-        let request = try client.downloadRequest(song)
+        let song = Song(id: UUID().uuidString, title: "Música", artist: nil, cover_url: nil, yt_id: "demo0000001", duration_seconds: 30)
+        XCTAssertThrowsError(try client.downloadRequest(song))
+        let grants = try await client.downloadGrants([song])
+        let request = try client.downloadRequest(song, grant: grants[song.id])
         XCTAssertFalse(request.allowsCellularAccess)
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "apikey"))
-        XCTAssertEqual(request.url?.absoluteString, "http://192.168.50.10:3939/download/track?yt=one")
-        XCTAssertEqual(client.source(song)?.absoluteString, "http://192.168.50.10:3939/stream/track?yt=one")
-        let cached = try await routes.cachedIDs(["one","two"], at: .home)
-        XCTAssertEqual(cached, ["one"])
+        XCTAssertEqual(request.url?.host, "192.168.50.10")
+        XCTAssertEqual(request.url?.path, "/download/\(song.id)")
+        XCTAssertTrue(request.url?.query?.contains("sig=") == true)
+        XCTAssertTrue(request.url?.query?.contains("confirm=1") == true)
+        let cached = try await client.downloadCache(["demo0000001","demo0000002"])
+        XCTAssertEqual(cached, ["demo0000001"])
         for _ in 0..<6 { XCTAssertTrue(routes.retryAfterFailure(try XCTUnwrap(request.url))) }
         XCTAssertEqual(routes.current, remote)
         XCTAssertFalse(routes.retryAfterFailure(remote.url))
@@ -112,11 +125,20 @@ private final class HomeRouteAPI: URLProtocol {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
-        XCTAssertEqual(url.host, "192.168.50.10")
-        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let text: String
         XCTAssertNil(request.value(forHTTPHeaderField: "apikey"))
-        XCTAssertTrue(["/health", "/shared-cache/check"].contains(url.path))
-        let text = url.path == "/health" ? #"{"ok":true,"service":"ritmiq"}"# : #"{"cached":["one","extra"]}"#
+        if url.path == "/health" {
+            XCTAssertEqual(url.host, "192.168.50.10")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            text = #"{"ok":true,"service":"ritmiq"}"#
+        } else {
+            XCTAssertEqual(url.scheme, "https")
+            XCTAssertEqual(url.host, "music.ritmiq.invalid")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test")
+            XCTAssertTrue(["/v2/tickets", "/v2/cache"].contains(url.path))
+            text = url.path == "/v2/cache" ? #"{"cached":["demo0000001","extra"]}"# :
+                #"{"tickets":[{"yt":"demo0000001","exp":4102444800,"sig":"abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"}]}"#
+        }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(text.utf8))
         client?.urlProtocolDidFinishLoading(self)

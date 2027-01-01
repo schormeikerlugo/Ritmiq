@@ -133,7 +133,7 @@ struct TransferSummary: View {
             }
             if !downloads.status.isEmpty && !batch.paused {
                 Text(downloads.status).preferenceHint()
-                if downloads.status.hasPrefix("Sin conexión local") {
+                if downloads.status.hasPrefix("Sin conexión local") || downloads.needsPermissionRetry {
                     Button("Volver a probar") { downloads.retryRoute() }.buttonStyle(.borderless)
                 }
             } else if !batch.checked.isEmpty {

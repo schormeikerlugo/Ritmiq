@@ -828,10 +828,51 @@ final class Client {
         }
         return updated
     }
-    func downloadRequest(_ song: Song) throws -> URLRequest {
+    struct DownloadGrant: Decodable {
+        let yt: String
+        let exp: Int
+        let sig: String
+        var usable: Bool {
+            Double(exp) > Date().timeIntervalSince1970 + 30 && sig.count == 43 &&
+                sig.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        }
+    }
+    func downloadCache(_ ids: [String]) async throws -> Set<String> {
+        struct Reply: Decodable { let cached: [String] }
+        let session = try await authenticate()
+        let reply: Reply = try await request("v2/cache", body: ["ids": ids], jwt: session.access_token, server: true)
+        return Set(reply.cached).intersection(ids)
+    }
+    func downloadGrants(_ songs: [Song]) async throws -> [String: DownloadGrant] {
+        struct Reply: Decodable { let tickets: [DownloadGrant?] }
+        guard (1...5).contains(songs.count) else { throw ClientError.download }
+        let items = try songs.map { song -> [String:String] in
+            guard UUID(uuidString: song.id) != nil, let yt = LocalMusic.key(song), yt.count == 11 else {
+                throw ClientError.download
+            }
+            return ["track": song.id, "video": yt]
+        }
+        let session = try await authenticate()
+        let reply: Reply = try await request("v2/tickets", body: ["items":items], jwt: session.access_token, server: true)
+        guard reply.tickets.count == songs.count else { throw ClientError.connection }
+        var result = [String: DownloadGrant]()
+        for (song, grant) in zip(songs, reply.tickets) {
+            guard let grant, grant.usable, grant.yt == song.yt_id else { throw ClientError.connection }
+            result[song.id] = grant
+        }
+        return result
+    }
+    func downloadRequest(_ song: Song, grant: DownloadGrant? = nil) throws -> URLRequest {
         guard let endpoint = routes.current,
               !song.temporary, let yt = LocalMusic.key(song) else { throw ClientError.download }
         var params = [URLQueryItem(name: "yt", value: yt)]
+        if endpoint.isHome {
+            guard let grant, grant.usable, grant.yt == yt, UUID(uuidString: song.id) != nil else {
+                throw ClientError.download
+            }
+            params.append(.init(name: "exp", value: String(grant.exp)))
+            params.append(.init(name: "sig", value: grant.sig))
+        }
         if UUID(uuidString: song.id) != nil { params.append(.init(name: "confirm", value: "1")) }
         let url = endpoint.url.appending(path: "download").appending(component: song.id)
             .appending(queryItems: params)

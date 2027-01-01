@@ -3,6 +3,7 @@ use super::{
     cortex::{Progress, destination},
     store::Result,
 };
+use futures_util::stream::{FuturesUnordered, StreamExt};
 use gtk::gio;
 use std::{
     path::PathBuf,
@@ -487,7 +488,7 @@ impl Shell {
             self.notify("No hay pistas de Cortex en esta selección.");
             return;
         }
-        let missing = targets
+        let mut missing = targets
             .iter()
             .filter(|(id, _, _)| {
                 !catalog.media[*id]
@@ -583,96 +584,134 @@ impl Shell {
             let total = missing.len();
             let mut batch = Batch::default();
             let owner = session.owner;
-            for (index, (id, track, path)) in missing.iter().enumerate() {
-                if progress.check().is_err() {
-                    break;
-                }
-                let position = index + 1;
-                progress.begin(None);
-                let Some(shell) = weak.upgrade() else { break };
-                if shell.cloud.epoch.get() != epoch {
-                    break;
-                }
-                let Some(title) = shell
-                    .catalog
-                    .borrow()
-                    .media
-                    .get(*id)
-                    .map(|t| t.title.clone())
-                else {
-                    batch.stopped =
-                        Some("La biblioteca cambió. Vuelve a seleccionar las canciones.".into());
-                    break;
-                };
-                drop(shell);
-                heading.set_text(&format!("{position}/{total} · {title}"));
-                info.set_text(&progress.reading().label());
-                gauge.set_fraction(0.);
-                let p = progress.clone();
-                let timer = glib::timeout_add_local(
-                    Duration::from_millis(180),
-                    glib::clone!(
-                        #[weak]
-                        heading,
-                        #[weak]
-                        info,
-                        #[weak]
-                        gauge,
-                        #[strong]
-                        weak,
-                        #[upgrade_or]
-                        glib::ControlFlow::Break,
-                        move || {
-                            if p.check().is_ok() {
-                                let sample = p.reading();
-                                let fraction = sample.fraction();
-                                heading.set_text(&format!(
-                                    "{position}/{total} · {:.0} % · {title}",
-                                    fraction * 100.
-                                ));
-                                info.set_text(&sample.label());
-                                gauge.set_fraction(fraction);
-                                if let Some(s) = weak.upgrade() {
-                                    s.update_route_label();
-                                }
-                            }
-                            glib::ControlFlow::Continue
-                        }
-                    ),
-                );
+            let mut cached = std::collections::HashSet::new();
+            if total > 1 {
+                info.set_text("Consultando caché de Cortex…");
+                let videos = missing
+                    .iter()
+                    .filter_map(|(_, t, _)| t.yt.clone())
+                    .collect::<Vec<_>>();
                 let api = session.clone();
-                let folder = path.parent().unwrap().to_path_buf();
-                let remote = track.clone();
-                let worker = progress.clone();
-                let group: Vec<_> = if index % 3 == 0 {
-                    missing[index..]
-                        .iter()
-                        .take(3)
-                        .map(|(_, t, _)| t.clone())
-                        .collect()
-                } else {
-                    vec![]
-                };
-                let result = gio::spawn_blocking(move || {
-                    worker.check()?;
-                    if group.len() > 1 {
-                        api.prime_tickets(&group);
+                let flag = progress.clone();
+                cached = gio::spawn_blocking(move || api.download_cache(&videos, &flag))
+                    .await
+                    .unwrap_or_default();
+                missing.sort_by_key(|(_, t, _)| !t.yt.as_ref().is_some_and(|v| cached.contains(v)));
+            }
+            let active = Rc::new(RefCell::new(Vec::<(usize, String, Arc<Progress>)>::new()));
+            let finished = Rc::new(Cell::new(0usize));
+            let timer = glib::timeout_add_local(
+                Duration::from_millis(180),
+                glib::clone!(
+                    #[strong]
+                    active,
+                    #[strong]
+                    finished,
+                    #[strong]
+                    progress,
+                    #[strong]
+                    weak,
+                    move || {
+                        let jobs = active.borrow();
+                        if let Some((_, title, p)) =
+                            jobs.iter().max_by_key(|(_, _, p)| p.priority())
+                        {
+                            let sample = p.reading();
+                            progress.display(sample);
+                            let fraction = sample.fraction();
+                            heading.set_text(&format!(
+                                "{}/{total} · {} en curso · {:.0} % · {title}",
+                                finished.get(),
+                                jobs.len(),
+                                fraction * 100.
+                            ));
+                            info.set_text(&sample.label());
+                            gauge.set_fraction(fraction);
+                            if let Some(s) = weak.upgrade() {
+                                s.update_route_label();
+                            }
+                        }
+                        glib::ControlFlow::Continue
                     }
-                    worker.check()?;
-                    api.transfer(&remote, &folder, true, &worker)
-                })
-                .await;
-                timer.remove();
-                let Some(s) = weak.upgrade() else { return };
+                ),
+            );
+            let mut running = FuturesUnordered::new();
+            let mut next = 0;
+            // Only blocking network/file work runs concurrently. SQLite and the
+            // catalog are published one completion at a time on the GTK context.
+            'batch: while next < total || !running.is_empty() {
+                while next < total && running.len() < 3 {
+                    if progress.check().is_err() {
+                        break 'batch;
+                    }
+                    if next % 3 == 0 && total - next > 1 {
+                        let api = session.clone();
+                        let group = missing[next..]
+                            .iter()
+                            .take(3)
+                            .map(|(_, t, _)| t.clone())
+                            .collect::<Vec<_>>();
+                        let _ = gio::spawn_blocking(move || api.prime_tickets(&group)).await;
+                    }
+                    let Some(shell) = weak.upgrade() else {
+                        break 'batch;
+                    };
+                    if shell.cloud.epoch.get() != epoch || progress.check().is_err() {
+                        break 'batch;
+                    }
+                    let index = next;
+                    let (id, track, path) = &missing[index];
+                    let Some(title) = shell
+                        .catalog
+                        .borrow()
+                        .media
+                        .get(*id)
+                        .map(|t| t.title.clone())
+                    else {
+                        batch.stopped = Some(
+                            "La biblioteca cambió. Vuelve a seleccionar las canciones.".into(),
+                        );
+                        break 'batch;
+                    };
+                    let worker = Arc::new(
+                        progress.child(track.yt.as_ref().is_some_and(|v| cached.contains(v))),
+                    );
+                    active.borrow_mut().push((index, title, worker.clone()));
+                    let api = session.clone();
+                    let folder = path.parent().unwrap().to_path_buf();
+                    let remote = track.clone();
+                    let job = gio::spawn_blocking(move || {
+                        api.download_with_retry(&remote, &folder, &worker)
+                    });
+                    running.push(async move { (index, job.await) });
+                    next += 1;
+                }
+                let Some((index, result)) = running.next().await else {
+                    break;
+                };
+                active.borrow_mut().retain(|(i, _, _)| *i != index);
+                let (id, track, path) = &missing[index];
+                let Some(s) = weak.upgrade() else { break };
                 if s.cloud.epoch.get() != epoch || progress.check().is_err() {
                     break;
                 }
                 let result = match result {
-                    Ok(Ok(t)) => s.publish_download(*id, track.id, path.clone(), t),
+                    Ok(Ok(t))
+                        if s.catalog
+                            .borrow()
+                            .cloud
+                            .tracks
+                            .get(id)
+                            .is_some_and(|current| current.yt == track.yt) =>
+                    {
+                        s.publish_download(*id, track.id, path.clone(), t)
+                    }
+                    Ok(Ok(_)) => Err("La canción cambió durante la descarga.".into()),
                     Ok(Err(e)) => Err(e),
                     Err(_) => Err("No se pudo completar la descarga.".into()),
                 };
                 batch.finish(&result);
+                finished.set(batch.completed + batch.failed);
                 if let Some(db) = s.cloud.store.borrow().as_ref()
                     && let Some(video) = track.yt.as_deref()
                     && let Err(err) = db.download_issue(
@@ -690,10 +729,9 @@ impl Shell {
                 if batch.stopped.is_some() {
                     break;
                 }
-                if position < total && result.as_ref().is_err_and(|e| cortex::should_pause(e)) {
-                    glib::timeout_future(Duration::from_secs(2)).await;
-                }
             }
+            timer.remove();
+            progress.cancelled.store(true, Ordering::Relaxed);
             if let Some(s) = weak.upgrade() {
                 s.root.remove_overlay(&panel);
                 if s.cloud.epoch.get() != epoch {
@@ -772,7 +810,8 @@ mod tests {
             .session
             .replace(Some(remote::Session::fixture_on(owner, port)));
         let mut c = Catalog::default();
-        for id in 0..3 {
+        c.media.resize(96, c.media[0].clone());
+        for id in 0..96 {
             c.library.insert(id);
             c.downloaded.remove(&id);
             c.media[id].path = None;
@@ -806,13 +845,31 @@ mod tests {
         };
         let (ready, release) = std::sync::mpsc::channel();
         let task = std::thread::spawn(move || {
-            for (step, id) in [0, 1, 2, 1].into_iter().enumerate() {
-                let (mut client, _) = server.accept().unwrap();
+            // Hold the first three connections until all slots have started.
+            let mut first_three: Vec<_> = (0..3).map(|_| server.accept().unwrap().0).collect();
+            let mut attempts = [0; 96];
+            let mut busy = None;
+            for step in 0..98 {
+                let mut client = first_three
+                    .pop()
+                    .unwrap_or_else(|| server.accept().unwrap().0);
                 let mut buf = [0; 4096];
                 let len = client.read(&mut buf).unwrap();
                 let first = String::from_utf8_lossy(&buf[..len]);
-                assert!(first.contains(&format!("yt=demo{id:07}&confirm=1")));
-                if step == 1 {
+                let id: usize = first
+                    .split("yt=demo")
+                    .nth(1)
+                    .unwrap()
+                    .split("&confirm=1")
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                attempts[id] += 1;
+                if id == 2 && attempts[id] == 1 {
+                    busy = Some(Instant::now());
+                    write!(client,"HTTP/1.1 503 Service Unavailable\r\nRetry-After: 3\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                } else if id == 1 && attempts[id] == 1 {
                     let body = r#"{"error":"video_unavailable"}"#;
                     write!(client,"HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
                 } else {
@@ -820,22 +877,32 @@ mod tests {
                     let mut data = vec![0; 524288];
                     data[..12].copy_from_slice(b"\0\0\0\x10ftypM4A ");
                     client.write_all(&data).unwrap();
-                    if step == 0 {
+                    if id == 2 {
+                        assert!(busy.unwrap().elapsed() >= Duration::from_secs(3));
+                    }
+                    if id == 0 {
                         release.recv_timeout(Duration::from_secs(12)).unwrap();
                     }
                     client.write_all(&data).unwrap();
                 }
+                if step == 97 {
+                    assert_eq!(id, 1);
+                }
             }
+            assert_eq!(attempts[2], 2);
+            assert_eq!(attempts[1], 2);
+            assert!(attempts[3..].iter().all(|n| *n == 1));
         });
         let until = |ready: &dyn Fn() -> bool| {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = Instant::now() + Duration::from_secs(25);
             while !ready() {
                 assert!(Instant::now() < deadline, "Tiempo de espera agotado");
                 glib::MainContext::default()
                     .block_on(glib::timeout_future(Duration::from_millis(12)));
             }
         };
-        s.transfer_batch(&[0, 1, 2], false);
+        let started = Instant::now();
+        s.transfer_batch(&(0..96).collect::<Vec<_>>(), false);
         until(&|| {
             s.cloud
                 .transfers
@@ -851,6 +918,10 @@ mod tests {
         save("progress.png");
         ready.send(()).unwrap();
         until(&|| s.cloud.transfers.queue.borrow().is_none());
+        println!(
+            "96 pistas simuladas, incluida espera 503: {:?}",
+            started.elapsed()
+        );
         assert!(s.catalog.borrow().downloaded.contains(&2));
         assert_eq!(s.pending_downloads().len(), 1);
         assert_eq!(s.pending_downloads()[0].video, "demo0000001");
@@ -868,7 +939,7 @@ mod tests {
         s.retry_downloads(None);
         until(&|| s.cloud.transfers.queue.borrow().is_none());
         assert!(s.pending_downloads().is_empty());
-        assert!((0..3).all(|id| s.catalog.borrow().downloaded.contains(&id)));
+        assert!((0..96).all(|id| s.catalog.borrow().downloaded.contains(&id)));
         task.join().unwrap();
         win.close();
     }

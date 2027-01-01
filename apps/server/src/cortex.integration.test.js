@@ -11,7 +11,16 @@ test('Cortex: authorization, ranged playback, private data, restart and cache re
   const dir = await mkdtemp(join(tmpdir(), 'ritmiq-integration-'));
   const owner = randomUUID(), other = randomUUID(), video = 'testABC1234', track = randomUUID();
   const secret = randomBytes(32).toString('hex');
+  // Synthetic provider: never resolve or download public media in this test.
+  const provider = join(dir,'fixture-provider');
+  await writeFile(provider, `#!/bin/sh
+set -eu
+while [ "$1" != "-o" ]; do shift; done
+sleep 0.06
+dd if=/dev/zero of="\${2%.*}.m4a" bs=65536 count=1 2>/dev/null
+`, {mode:0o700});
   Object.assign(process.env, {
+    RITMIQ_YTDLP_PATH: provider,
     RITMIQ_YTDLP_COOKIES_BROWSER: 'none',
     RITMIQ_ACCEPT_UNSIGNED_STREAMS: 'true',
     RITMIQ_ADMIN_USER_IDS: `${owner},${other}`,
@@ -67,6 +76,20 @@ test('Cortex: authorization, ranged playback, private data, restart and cache re
     new Date().toISOString(),
   );
   const ticket = await (await post('ticket', { track, video })).json();
+  assert.equal((await post('cache',{ids:[video]},randomUUID())).status,403);
+  assert.equal((await post('cache',{ids:Array(101).fill(video)})).status,400);
+  assert.equal((await post('cache',{ids:['bad']})).status,400);
+  assert.deepEqual(await (await post('cache',{ids:[video,video,'demo0000000']})).json(),{cached:[video]});
+  assert.equal((await fetch(`${base}/download/${track}?yt=${video}`)).status,401);
+  for (const headers of [{},{'cf-ray':'test'}]) {
+    const download=await fetch(`${base}/download/${track}?${new URLSearchParams(ticket)}`,{headers});
+    assert.equal(download.status,200);
+    assert.equal((await download.arrayBuffer()).byteLength,audio.length);
+  }
+  const metrics = await (await fetch(`${base}/admin/api/metrics`,{headers:{authorization:`Bearer ${secret}`}})).json();
+  assert.equal(metrics['download.lan.hit'].count,1);
+  assert.equal(metrics['download.tunnel.hit'].count,1);
+  assert.equal(metrics['download.lan.401'].count,1);
   const pair={track,video};
   const batch=await (await post('tickets',{items:[pair,pair,{track:randomUUID(),video}]})).json();
   assert.equal(batch.tickets.length,3);
@@ -78,6 +101,31 @@ test('Cortex: authorization, ranged playback, private data, restart and cache re
   const r = await fetch(link, { headers: { range: 'bytes=0-4095' } });
   assert.equal(r.status, 206);
   assert.equal((await r.arrayBuffer()).byteLength, 4096);
+  const album = Array.from({length:96},(_,i)=>({
+    video: `demo${String(i).padStart(7,'0')}`, track:randomUUID(),
+  }));
+  const urls = [];
+  for(let offset=0;offset<album.length;offset+=5){
+    const items=album.slice(offset,offset+5);
+    const {tickets}=await (await post('tickets',{items})).json();
+    items.forEach((item,i)=>urls.push(`${base}/download/${item.track}?${new URLSearchParams(tickets[i])}`));
+  }
+  const read=async url=>{
+    const res=await fetch(url);
+    assert.equal(res.status,200);
+    assert.equal((await res.arrayBuffer()).byteLength,65536);
+  };
+  const start=performance.now();
+  for(let i=0;i<urls.length;i+=6){
+    await Promise.all([...urls.slice(i,i+6),urls[i]].map(read));
+  }
+  const summary=await (await fetch(`${base}/admin/api/metrics`,{headers:{authorization:`Bearer ${secret}`}})).json();
+  assert.equal(summary['download.duration'].count,96);
+  assert.equal(summary.current.workers.download.busy,0);
+  assert.equal(summary.current.workers.download.peak,3);
+  assert.ok(summary['download.wait'].count>0 && summary['download.joined'].count>0);
+  assert.equal((await (await post('cache',{ids:album.map(t=>t.video)})).json()).cached.length,96);
+  console.log(`ALBUM_96 simulated ms ${Math.round(performance.now()-start)}; wait p95 ${summary['download.wait'].p95Ms}; busy 0`);
   const rows = [{
     id: randomUUID(),
     user_id: owner,

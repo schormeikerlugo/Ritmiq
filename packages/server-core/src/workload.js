@@ -11,7 +11,9 @@ export function workload(
     report = () => {},
     now = Date.now,
     burst = 76,
-    limits = { search: [24, 3], quick: [6, 1], browse: [6, 2], registration: [3, 1], download: [3, 1] },
+    waitMs = 22000,
+    limits = { search: [24, 3], quick: [6, 1], browse: [6, 2], registration: [3, 1],
+      download: [4, 3], playback: [1, 1] },
   } = {},
 ) {
   const groups = new Map(
@@ -35,6 +37,24 @@ export function workload(
     report('search.burst', 0);
     return true;
   }
+  const pending = [];
+  function drain() {
+    const group = groups.get('download');
+    const [max, perUser] = limits.download;
+    while (group.active < max && pending.length) {
+      // Oldest first among accounts with the fewest active preparations.
+      let best = -1, fewest = perUser;
+      for (const [i, job] of pending.entries()) {
+        const n = group.users.get(job.owner) ?? 0;
+        if (n < fewest) { best = i; fewest = n; }
+      }
+      if (best < 0) return;
+      const [job] = pending.splice(best, 1);
+      clearTimeout(job.timer);
+      report('download.wait', now() - job.start);
+      run('download', job.owner, job.task).then(job.resolve, job.reject);
+    }
+  }
   async function run(key, owner, task) {
     const group = groups.get(key);
     const [max, perUser] = limits[key];
@@ -42,6 +62,20 @@ export function workload(
     const borrow = key === 'search' && group.active >= max && group.active < max + burst && own === 0 &&
       reserve(owner);
     if ((group.active >= max && !borrow) || own >= perUser) {
+      if (key === 'download' && pending.length < 24 &&
+          pending.filter((job) => job.owner === owner).length < 8) {
+        return new Promise((resolve, reject) => {
+          const job = { owner, task, resolve, reject, start: now() };
+          job.timer = setTimeout(() => {
+            pending.splice(pending.indexOf(job), 1);
+            group.busy++;
+            report('download.wait', now() - job.start, 0, true);
+            report('download.busy', 0, 0, true);
+            reject(new Busy());
+          }, waitMs);
+          pending.push(job);
+        });
+      }
       group.busy++;
       report(`${key}.busy`, 0, 0, true);
       throw new Busy();
@@ -61,6 +95,7 @@ export function workload(
       else group.users.delete(owner);
       group.active--;
       report(`${key}.duration`, performance.now() - start);
+      if (key === 'download') drain();
     }
   }
   function snapshot() {
@@ -73,6 +108,7 @@ export function workload(
         peak,
         accounts: users.size,
         limit: limits[key][0],
+        ...(key === 'download' ? { waiting: pending.length, perAccount: limits[key][1] } : {}),
         burst: key === 'search' ? burst : 0,
       }]),
     );

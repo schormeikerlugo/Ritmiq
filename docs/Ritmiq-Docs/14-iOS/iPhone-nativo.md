@@ -3,8 +3,14 @@ tipo: guia
 capa: cliente
 plataforma: iOS
 estado: en-desarrollo
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/ios/project.yml
+archivos:
+  - apps/ios/Sources/Downloads.swift
+  - apps/ios/Sources/DownloadViews.swift
+  - apps/ios/Sources/DownloadQueue.swift
+  - apps/ios/Sources/Library.swift
+  - apps/ios/Tests/DownloadQueueTests.swift
 tags: [ios, swiftui, rust, avplayer]
 ---
 
@@ -113,7 +119,7 @@ Desde 1.12.1, `DashDuration.swift` corrige el doble cómputo de tiempo de cierto
 
 Si una fuente antigua todavía declara casi el doble de lo que figura en la biblioteca, el reproductor ajusta la duración y `forwardPlaybackEndTime` para que el progreso, el bloqueo y las transiciones respeten el final de la pista. La tolerancia al comparar la mitad del tiempo con el catálogo es el menor valor entre 1,5 segundos y el 5 %. Véase [[Cache-y-Rendimiento]] para la corrección en el servidor.
 
-Al pedir una playlist se descartan los archivos locales y las tareas duplicadas por `yt_id`. La cola espera la selección de ruta y consulta `/shared-cache/check` por lotes de hasta 100 identificadores. El índice es orientativo: `/download` verifica la presencia efectiva del archivo. Se atiende primero la prioridad manual y luego la caché en orden de la lista. Se limitan las preparaciones simultáneas a dos y el total de tareas nuevas a seis por LAN, cuatro por HTTPS, dos por datos y una o dos en bajo consumo. Son límites superiores; iOS y el servidor pueden reducir el paralelismo.
+Al pedir una playlist se descartan archivos locales y tareas duplicadas por vídeo. En LAN se consulta la caché mediante `POST /v2/cache` por HTTPS en grupos de hasta 100 y se piden permisos temporales mediante `/v2/tickets` en grupos de hasta cinco. La descarga directa lleva únicamente el permiso de la pista. Los permisos no se guardan en la cola. En remoto se mantiene la autorización de dispositivo. Se priorizan las selecciones manuales y después los archivos en caché. Se limitan a tres las preparaciones simultáneas, incluidos los estados desconocidos. El total de transferencias tiene límites de seis por LAN, cuatro por HTTPS, dos por datos y una o dos en bajo consumo. Los códigos 429 y 503 aplazan el lote con espera progresiva y hasta cuatro reintentos por pista. Un 401 o 403 local permite renovar el permiso una vez.
 
 **Biblioteca → Descargados** muestra el progreso por canción, la velocidad medida y una estimación a partir de tamaños conocidos que puede cambiar mientras se prepara el audio. La pausa suspende las transferencias. La cola pendiente se guarda en `downloads.json` junto al catálogo de la cuenta, sin autorizaciones ni URLs de descarga. Se usa una sesión efímera con la app abierta y una de fondo al salir. Si se agota el tiempo concedido por iOS o cambia la ruta, una pista parcial puede reiniciarse. Los archivos terminados se conservan.
 
@@ -230,6 +236,8 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 `DiscoveryTests.swift` cubre enlaces de Spotify, selección de vídeos, pérdida de una fuente de recomendaciones, llamadas HTTP aisladas y progreso de descarga. Con 10 000 paquetes de prueba se generan 20 actualizaciones de progreso. Se reutilizan hasta 128 colores de portada y se suspende el contador del mando en pausa o fuera de primer plano. Sigue pendiente medir batería y memoria en uso prolongado en el iPhone. `testMusicImportAndArtistDemoOnly` recorre la importación y el guardado de un álbum con datos locales. `apns_test.ts` usa un transporte simulado.
 
 ## Notas / Changelog
+
+- 2027-01-01 — 1.13.1 (20). La cola obtiene permisos por HTTPS para las descargas LAN y reintenta 429 y 503 sin cambiar de ruta. Se validaron sintaxis y lógica aislada en Swift 6.1.2 para Linux. Falta validar en Xcode y dispositivo.
 
 - 2026-12-31 — En código: el cliente consulta /v2/music por HTTPS y ReplayCache puede conservar 2 GiB de archivos temporales autorizados durante 7 días. La compilación con Xcode y la validación en iPhone quedan pendientes.
 - 2026-12-30: 1.13.0 (19). Ficha de artista, carrusel, editor, revisión previa y permisos de catálogo. Pruebas en `MusicMetadataTests` y `testArtistPanelAndSongEditor`.

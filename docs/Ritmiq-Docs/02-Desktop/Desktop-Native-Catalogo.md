@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/desktop-native/src/shell/search.rs
 archivos:
   - apps/desktop-native/Cargo.toml
@@ -60,6 +60,8 @@ Se reconocen URL públicas de Spotify y YouTube. Se usa yt-playlist-resolve o el
 `pictures.rs` acepta imágenes JPEG, PNG y WebP de hasta 2 MiB. Se aplica EXIF y se genera una copia PNG y una miniatura para el avatar. Se modifica la referencia por propietario tras la subida. La versión anterior puede permanecer en Storage. Para listas publicadas se ofrecen privada, amigos y pública; Favoritas queda excluida. La actualización de fondo consulta la biblioteca cada cinco minutos en vistas compatibles, preserva las ediciones pendientes y no autoriza escrituras automáticas de playlists.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Beta.39: `download_cache` consulta grupos de 100 por HTTPS. `download_with_retry` espera 2, 4, 8 y 16 s ante 429/503, respeta Retry-After numérico hasta 300 s y deja los fallos definitivos en Descargas.
 
 - 2026-12-31 — Beta.38. Las pistas para la TV se identifican con `ytId` e `id` en formato `yt:<vídeo>`. Las pistas que solo existen como archivos locales producen un aviso. El indicador muestra TV salvo que haya una transferencia en curso.
 

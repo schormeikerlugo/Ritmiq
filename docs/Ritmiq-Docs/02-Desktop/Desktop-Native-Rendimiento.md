@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/desktop-native/scripts/benchmark.py
 archivos:
   - apps/desktop-native/Cargo.toml
@@ -76,6 +76,10 @@ En la misma prueba, alpha.7 registró 55,29 % y 104,86 % de CPU con portada. En 
 Antes de reemplazar Electron hay que verificar GPU y audio físicos, cuentas reales y funcionamiento entre dispositivos. Faltan la búsqueda externa, Spotify, letras sincronizadas, edición global con autorización y revisión, publicación de escuchas y presencia, administración avanzada de Jam y distribución nativa con actualización firmada y reversión. El acceso de GTK y el de Electron todavía difieren en composición. La matriz de pendientes se mantiene en el README.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Con Cortex Beta.39, mediana hasta los primeros 4 KiB de audio con permiso previo: Arch 1,25 ms LAN y 538,72 ms por túnel (5 muestras); Fedora 5,69 y 370,22 ms (3 muestras). Tres solicitudes simultáneas de 64 KiB a `/download` en LAN desde Fedora dieron HTTP 206 en 22,54–28,94 ms. No se descargó una playlist real completa.
+
+- 2027-01-01 — Beta.39: en GTK aislado la primera pasada de 96 pistas sintéticas (1 MiB por archivo válido, un 503 con espera de 3 s y un fallo individual) tardó 5,35 s en Arch y 3,11 s en Fedora. Se recuperó la única pista pendiente por separado. Estas pruebas incluyen una pausa para capturar la interfaz y no miden al proveedor real.
 
 - 2026-12-31 — Beta.38. En Beta.38, con Cortex Beta.36 y tres lecturas autorizadas por ruta, la mediana hasta los primeros 4 KiB fue 1,31 ms LAN / 463,49 ms túnel en Arch y 3,56 / 205,73 ms en Fedora. Se mide el audio de Cortex con permiso emitido, por separado del canal Realtime de Jam. 78 pruebas ordinarias y el mando simulado pasaron en ambos equipos.
 

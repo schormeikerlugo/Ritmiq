@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/desktop-native/src/shell/account.rs
 archivos:
   - apps/desktop-native/build.rs
@@ -61,6 +61,8 @@ Arch y Fedora: 25 pruebas normales por equipo. Las pruebas adicionales de salud 
 La validación de audio en Arch usó ocho formatos sintéticos y salida nula. Queda por verificar el recorrido completo con la cuenta del usuario, una descarga real y la salida física. Comandos en `apps/desktop-native/README.md`.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Beta.39: `transfer_batch` prioriza aciertos de caché y ejecuta hasta tres transferencias en paralelo. Se comparten la cancelación y la generación de cuenta. Cada archivo se valida y publica secuencialmente en GTK tras revisar pista y vídeo.
 
 - 2026-12-31 — Beta.38. `cancel_stream` retira la carga de reproducción y la precarga al conectar la TV. Las descargas explícitas siguen con su propio control de cancelación.
 

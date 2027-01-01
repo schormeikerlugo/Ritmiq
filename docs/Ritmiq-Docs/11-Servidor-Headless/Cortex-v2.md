@@ -3,7 +3,7 @@ tipo: modulo
 capa: api
 plataforma: backend
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: packages/server-core/src/cortex-api.js
 tags:
   - dominio/sync
@@ -53,6 +53,8 @@ archivos:
 El ensayo de Cortex se ejecutó en un contenedor separado, con cuentas sintéticas, sin volumen real y con red externa deshabilitada. La prueba `apps/server/scripts/measure-cortex.py` usa el servicio de archivos de la compilación, SSH y un WAV sintético. No incluye firma, túnel público, hardware ni resolución externa. Para desplegar, verificar acceso de todos los clientes, restauración de copias y configuración de secretos según `apps/server/README.md`. El 31 de diciembre se activó la imagen ritmiq-server:beta24-22b47ea783 con `apps/server/deploy/cortex-compose.yml`. La prueba previa en Cortex pasó 47 casos; 128 lecturas HTTP simultáneas de intervalos de 64 KiB dieron p95 de 161,16 ms al primer byte en el contenedor. Tras el cambio, LAN y HTTPS respondieron con API 2, el acceso sin credenciales devolvió 401 y SQLite superó integrity_check con 13 dispositivos y 2.105 archivos de audio presentes. La precarga masiva se desactivó. Las migraciones de calidad musical y sincronización se desplegaron en una segunda fase. El manifiesto de recuperación y el procedimiento figuran en apps/server/README.md.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Beta.39 añade `POST /v2/cache` con `{ids: string[]}` (1–100 identificadores válidos) y respuesta `{cached: string[]}`. Requiere el mismo JWT y autorización que `/v2/tickets`. El índice es orientativo y `/download` vuelve a comprobar el archivo. Véase ADR-077.
 
 - 2026-12-31 — Beta.36 activa. `POST /v2/tickets` firma de una a cinco pistas. Búsqueda pública comprimida, índice FTS5, límites independientes y presupuesto compartido para descargas durante la reproducción remota. Ver [[Cortex-Rendimiento-Beta36]].
 

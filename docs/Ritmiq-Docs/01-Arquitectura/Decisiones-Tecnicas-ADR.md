@@ -3,7 +3,7 @@ tipo: adr
 capa: meta
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 tags: [ adr, decisiones ]
 ---
 # ADR — Decisiones Técnicas
@@ -560,5 +560,9 @@ Una pista no disponible deja un aviso en SQLite y el resto de la selección cont
 ## ADR-076 — Salida de audio exclusiva en la TV (2026-12-31)
 
 En salas de altavoz, Native mantiene la cola personal en pausa y dirige la selección y los controles al anfitrión mediante el canal de Jam. Solo la TV reproduce y registra su escucha. La transferencia automática de la pista actual exige que la TV sea de la misma cuenta y figure en reposo. Desconectar o perder el canal nunca reanuda el audio local. Las salas sincronizadas conservan la reproducción por participante. Véase [[Desktop-Native-Social]].
+
+## ADR-077 — Descargas de varias pistas en Cortex, Native e iOS (2027-01-01)
+
+Los clientes consultan el índice de archivos por HTTPS y descargan por la ruta seleccionada. LAN usa permisos temporales por pista. Cortex comparte cada preparación por vídeo y limita los trabajos de descarga a cuatro globales y tres por cuenta. Hasta 24 esperan, con un máximo de ocho por cuenta y 22 segundos por trabajo. Al agotarse el margen se devuelve 503 con Retry-After. La reproducción tiene un cupo independiente para preparar audio y la búsqueda conserva sus propios límites. Las mediciones de ruta son agregadas. Véase [[Cortex-v2]] y [[Desktop-Native-Sincronizacion]].
 
 > Agregá nuevos ADRs aquí cuando tomes decisiones que afecten la arquitectura.

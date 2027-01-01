@@ -1,4 +1,19 @@
-# Ritmiq Native · 2.0.0-beta.38
+# Ritmiq Native · 2.0.0-beta.39
+
+### Descargas de álbumes y playlists · Beta.39
+
+- Al elegir varios temas se consulta la caché de Cortex por HTTPS en grupos
+  de hasta 100. Se atienden primero los archivos disponibles, con hasta tres
+  descargas simultáneas. Si no se conoce la caché se mantiene el orden original.
+- El panel muestra cuántas pistas se han procesado, cuántas siguen activas y
+  el porcentaje, la ruta y la velocidad de la pista indicada. La publicación
+  del archivo y el registro SQLite se realizan por pista y por cuenta.
+- Ante HTTP 429 o 503, Native espera 2, 4, 8 y 16 segundos y respeta plazos
+  mayores de `Retry-After` hasta 300 segundos. Si se agotan los intentos,
+  la pista queda en **Descargas → Revisar**. Para recuperar un lote anterior,
+  vuelve a descargar la playlist incompleta: se omiten los archivos existentes.
+- `isolated_transfers` comprueba 96 pistas simuladas, tres conexiones
+  simultáneas, un 503 temporal, una pista indisponible y su reintento selectivo.
 
 ### Reproducir en la TV · Beta.38
 

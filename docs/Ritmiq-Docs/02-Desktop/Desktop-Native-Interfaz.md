@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-renderer
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/desktop-native/src/shell/access.rs
 archivos:
   - apps/desktop-native/Cargo.toml
@@ -106,6 +106,8 @@ En Arch se verificaron las tres propiedades de opacidad tras reabrir el ejecutab
 Las portadas habituales se revalidan tras 90 días y las miniaturas de vídeo tras un día. Al renovar se puede seguir mostrando la versión anterior. La optimización conserva las referencias fijadas de descargas y descarta las imágenes de menor uso cuando se supera el objetivo de espacio. En Ajustes se puede preparar la biblioteca descargada en lotes de 20 y borrar la caché de forma explícita. Los archivos de audio se mantienen fuera de esta base.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Beta.39: el indicador muestra pistas procesadas y activas, y la ruta, velocidad y progreso de una pista en curso. Distingue espera de permisos, caché, preparación y reintento.
 
 - 2026-12-31 — Beta.38. La barra muestra Mando de TV, el título y el progreso recibidos. Reproducción, pausa, salto, posición y volumen controlan el televisor desde la barra, Jam y el teclado.
 

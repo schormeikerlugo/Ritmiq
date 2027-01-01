@@ -47,7 +47,7 @@ if not args.activate:
     remote(f'docker build --network=none --pull=false -q -t {tag} -',payload.getvalue())
     output=remote(f'''docker run --rm --cpus=2 --memory=768m --network none --entrypoint sh -w /app {tag} -ec 'node --test apps/server/src/cortex.integration.test.js packages/server-core/src/*.test.js' ''')
     assert '# fail 0' in output
-    print('\n'.join(l for l in output.splitlines() if re.search('LOAD_JSON|primer byte|FTS |# (pass|fail|duration_ms)',l)))
+    print('\n'.join(l for l in output.splitlines() if re.search('ALBUM_96|LOAD_JSON|primer byte|FTS |# (pass|fail|duration_ms)',l)))
     raise SystemExit()
 
 manifest=(root/'apps/server/deploy/cortex-compose.yml').read_text()

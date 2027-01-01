@@ -12,7 +12,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -64,13 +64,9 @@ fn response_error(status: u16, body: &[u8]) -> &'static str {
 pub(super) fn stops_batch(message: &str) -> bool {
     matches!(message, IO | super::remote::LOGIN)
 }
-pub(super) fn should_pause(message: &str) -> bool {
-    matches!(message, BUSY | NETWORK)
-}
-
 #[derive(Default)]
 pub(super) struct Progress {
-    pub cancelled: AtomicBool,
+    pub cancelled: Arc<AtomicBool>,
     transfer: Mutex<Reading>,
 }
 #[derive(Clone, Copy, Default)]
@@ -79,6 +75,9 @@ pub(super) struct Reading {
     bytes: u64,
     total: u64,
     start: Option<Instant>,
+    retry_after: u64,
+    retry_at: Option<Instant>,
+    cached: bool,
 }
 
 pub(super) fn transport(url: &Url) -> &'static str {
@@ -99,9 +98,19 @@ impl Reading {
     }
     pub fn label(&self) -> String {
         let route = self.route.unwrap_or("Preparando");
+        if let Some(at) = self.retry_at {
+            return format!(
+                "{route} · Reintento en {} s",
+                at.saturating_duration_since(Instant::now()).as_secs() + 1
+            );
+        }
         let Some(start) = self.start else {
             return if self.route.is_some() {
-                format!("{route} · Esperando el audio…")
+                if self.cached {
+                    format!("{route} · Recuperando de caché…")
+                } else {
+                    format!("{route} · Preparando en Cortex…")
+                }
             } else {
                 "Solicitando permisos…".into()
             };
@@ -132,10 +141,37 @@ impl Reading {
     }
 }
 impl Progress {
+    pub fn child(&self, cached: bool) -> Self {
+        Self {
+            cancelled: self.cancelled.clone(),
+            transfer: Mutex::new(Reading {
+                cached,
+                ..Default::default()
+            }),
+        }
+    }
+    pub fn display(&self, reading: Reading) {
+        if let Ok(mut r) = self.transfer.lock() {
+            *r = reading;
+        }
+    }
+    pub fn priority(&self) -> u8 {
+        let r = self.reading();
+        if r.start.is_some() {
+            3
+        } else if r.retry_at.is_some() {
+            2
+        } else if r.route.is_some() {
+            1
+        } else {
+            0
+        }
+    }
     pub fn begin(&self, route: Option<&'static str>) {
         if let Ok(mut r) = self.transfer.lock() {
             *r = Reading {
                 route,
+                cached: r.cached,
                 ..Default::default()
             };
         }
@@ -181,6 +217,16 @@ fn receive(mut response: Response, dir: &Path, progress: &Progress) -> Result<Tr
     let size = response.content_length().unwrap_or_default();
     if response.status() != 200 {
         let status = response.status().as_u16();
+        if matches!(status, 429 | 503)
+            && let Ok(mut r) = progress.transfer.lock()
+        {
+            r.retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok())
+                .unwrap_or_default();
+        }
         let mut message = Vec::new();
         let _ = response.take(4096).read_to_end(&mut message);
         return Err(response_error(status, &message).into());
@@ -354,6 +400,53 @@ fn signed_download(signed: &str, track: Uuid, yt: &str) -> Result<Url> {
 }
 
 impl Session {
+    pub(super) fn download_cache(
+        &self,
+        videos: &[String],
+        progress: &Progress,
+    ) -> std::collections::HashSet<String> {
+        #[derive(Deserialize)]
+        struct Cached {
+            cached: Vec<String>,
+        }
+        let mut hits = std::collections::HashSet::new();
+        for ids in videos.chunks(100) {
+            if progress.check().is_err() {
+                break;
+            }
+            let Ok(reply) = self.cortex::<Cached>("cache", json!({"ids":ids})) else {
+                break;
+            };
+            hits.extend(reply.cached);
+        }
+        hits
+    }
+    pub(super) fn download_with_retry(
+        &self,
+        track: &Identity,
+        dir: &Path,
+        progress: &Progress,
+    ) -> Result<Transfer> {
+        for attempt in 0..=4 {
+            progress.check()?;
+            let error = match self.transfer(track, dir, true, progress) {
+                Ok(t) => return Ok(t),
+                Err(e) => e,
+            };
+            let delay = (2u64 << attempt).max(progress.reading().retry_after);
+            if error != BUSY || attempt == 4 || delay > 300 {
+                return Err(error);
+            }
+            if let Ok(mut r) = progress.transfer.lock() {
+                r.retry_at = Some(Instant::now() + Duration::from_secs(delay));
+            }
+            for _ in 0..delay * 10 {
+                progress.check()?;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        unreachable!()
+    }
     pub(super) fn ticket(
         &self,
         track: impl std::fmt::Display,
@@ -512,7 +605,7 @@ impl Session {
                 .map_err(|_| INVALID)?;
             match get(url) {
                 Ok(t) => return Ok(t),
-                Err(e) if e == IO => return Err(e),
+                Err(e) if e == IO || e == BUSY || e == UNAVAILABLE => return Err(e),
                 Err(_) => self.route.direct_failed(base),
             }
         }
@@ -570,6 +663,7 @@ mod tests {
             bytes: 1048576,
             total: 2097152,
             start: Some(Instant::now() - Duration::from_secs(2)),
+            ..Default::default()
         };
         assert_eq!(sample.fraction(), 0.5);
         assert!(sample.label().contains("KiB/s"));

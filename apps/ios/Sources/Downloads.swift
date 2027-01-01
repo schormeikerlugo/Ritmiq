@@ -128,6 +128,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     @Published private(set) var batch = DownloadQueue()
     @Published private(set) var route = ""
     @Published private(set) var status = ""
+    @Published private(set) var needsPermissionRetry = false
     @Published private(set) var rate = TransferRate()
     private weak var client: Client?
     private var restoring = false
@@ -135,6 +136,10 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     private var generation = UUID()
     private var scheduling: Task<Void, Never>?
     private var retries = Set<String>()
+    private var busyAttempts = [String:Int]()
+    private var retryAt = Date.distantPast
+    private var grants = [String:Client.DownloadGrant]()
+    private var renewed = Set<String>()
     private var background = false
     private var execution: UIBackgroundTaskIdentifier = .invalid
     private var tasks: [String: URLSessionDownloadTask] = [:]
@@ -179,7 +184,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             rate.discard(key)
         }
         foregroundKeys.removeAll()
-        launchReady()
+        schedule()
     }
     private func endExecution() {
         if execution != .invalid { UIApplication.shared.endBackgroundTask(execution); execution = .invalid }
@@ -202,6 +207,11 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         scheduling = nil
         self.client = client
         owner = account
+        needsPermissionRetry = false
+        grants.removeAll()
+        renewed.removeAll()
+        busyAttempts.removeAll()
+        retryAt = .distantPast
         retries.removeAll()
         foregroundKeys.removeAll()
         batch = DownloadQueue()
@@ -280,6 +290,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         self.client = client
         if batch.songs.isEmpty {
             batch = DownloadQueue()
+            retryAt = .distantPast
             rate = TransferRate()
             rate.resetWindow()
             retries.removeAll()
@@ -309,6 +320,7 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         scheduling?.cancel()
         scheduling = nil
         checkedRoute = nil
+        grants.removeAll()
         inspected.removeAll()
         guard let routes = client?.routes else { return }
         for (key, task) in tasks where transfers[key]?.phase != .verifying {
@@ -361,7 +373,21 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
         schedulerID = id
         scheduling = Task { @MainActor in
             guard !Task.isCancelled else { return }
-            defer { if !Task.isCancelled, schedulerID == id { scheduling = nil } }
+            defer {
+                if !Task.isCancelled, schedulerID == id {
+                    scheduling = nil
+                    if retryAt > Date() || checkedRoute != routes.current?.url && routes.current != nil {
+                        schedule()
+                    }
+                }
+            }
+            needsPermissionRetry = false
+            while retryAt > Date() {
+                let seconds = min(300, max(1, Int(ceil(retryAt.timeIntervalSinceNow))))
+                status = "Cortex ocupado · reintentando en \(seconds) s"
+                try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
+            }
             if tasks.isEmpty && route.isEmpty { status = "Comprobando conexión…" }
             await routes.prepare()
             guard !Task.isCancelled, owner == client.owner else { return }
@@ -377,17 +403,23 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             if !status.isEmpty { status = "" }
             while !Task.isCancelled {
                 let candidates = Array(batch.songs.lazy.filter { !self.inspected.contains($0.identity) }.prefix(100))
-                if candidates.isEmpty { break }
-                if tasks.isEmpty { status = "Consultando caché…" }
-                let cached = try? await routes.cachedIDs(candidates.compactMap(\.yt_id), at: endpoint, wifiOnly: wifiOnly)
-                guard !Task.isCancelled, owner == client.owner else { return }
-                if routes.current != endpoint {
-                    scheduling = nil
-                    schedule()
+                if candidates.isEmpty {
+                    await launchReady()
+                    // A selection may have been appended while waiting for grants.
+                    if !needsPermissionRetry, retryAt <= Date(), endpoint == routes.current,
+                       batch.songs.contains(where: { !inspected.contains($0.identity) }) { continue }
                     return
                 }
-                if cached == nil, endpoint.isHome, routes.alternate != nil {
-                    routes.failed(endpoint.url)
+                if tasks.isEmpty { status = "Consultando caché…" }
+                let ids = candidates.compactMap(\.yt_id)
+                let cached: Set<String>?
+                if endpoint.isHome {
+                    cached = try? await client.downloadCache(ids)
+                } else {
+                    cached = try? await routes.cachedIDs(ids, at: endpoint, wifiOnly: wifiOnly)
+                }
+                guard !Task.isCancelled, owner == client.owner else { return }
+                if routes.current != endpoint {
                     scheduling = nil
                     schedule()
                     return
@@ -402,25 +434,50 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
                 }
                 batch = copy
                 status = ""
-                launchReady()
+                await launchReady()
+                if Task.isCancelled || needsPermissionRetry || routes.current != endpoint || retryAt > Date() { return }
             }
-            launchReady()
         }
     }
-    private func launchReady() {
+    private func launchReady() async {
         guard !batch.paused, let client, owner == client.owner, client.routes.connected,
               !wifiOnly || client.routes.wifi, let endpoint = client.routes.current, endpoint.url == checkedRoute else { return }
         let limit = DownloadQueue.limit(local: endpoint.url.scheme == "http", cellular: client.routes.cellular,
                                         lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         while let song = batch.next(running: Set(tasks.keys), limit: limit) {
             let key = song.identity
-            guard inspected.contains(key) else { break }
+            guard !Task.isCancelled, !batch.paused, inspected.contains(key), endpoint == client.routes.current else { break }
+            if retryAt > Date() { return }
             if let file = LocalMusic.existing(song, owner: owner), let yt = song.yt_id {
                 files[yt] = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 finish(key, success: true)
                 continue
             }
-            guard let request = try? client.downloadRequest(song),
+            if endpoint.isHome && grants[song.id]?.usable != true {
+                guard UUID(uuidString: song.id) != nil, LocalMusic.key(song)?.count == 11 else {
+                    failed[key] = song
+                    finish(key, success: false)
+                    continue
+                }
+                let extra = batch.songs.lazy.filter {
+                    $0.id != song.id && self.tasks[$0.identity] == nil && self.inspected.contains($0.identity) &&
+                    self.grants[$0.id]?.usable != true && UUID(uuidString: $0.id) != nil &&
+                    LocalMusic.key($0)?.count == 11 && self.batch.cached.contains($0.identity) == self.batch.cached.contains(key)
+                }.prefix(4)
+                let group = [song] + Array(extra)
+                status = "Solicitando permisos…"
+                let issued = try? await client.downloadGrants(group)
+                guard !Task.isCancelled, owner == client.owner, endpoint == client.routes.current else { return }
+                guard let issued else {
+                    needsPermissionRetry = true
+                    status = "No se pudieron obtener los permisos. Vuelve a probar."
+                    return
+                }
+                grants.merge(issued) { _, latest in latest }
+                status = ""
+                continue
+            }
+            guard let request = try? client.downloadRequest(song, grant: grants[song.id]),
                   let description = Transfer(owner: owner, song: song).description else {
                 failed[key] = song
                 finish(key, success: false)
@@ -438,6 +495,9 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
     }
     private func finish(_ key: String, success: Bool) {
         if success { batch.saved += 1 }
+        if let song = batch.songs.first(where: { $0.identity == key }) { grants[song.id] = nil }
+        busyAttempts[key] = nil
+        renewed.remove(key)
         batch.discard(key)
         inspected.remove(key)
         retries.remove(key)
@@ -523,6 +583,9 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
             guard self.owner == info.owner, self.tasks[key] === task else { return }
             self.tasks[key] = nil
             self.foregroundKeys.remove(key)
+            let response = task.response as? HTTPURLResponse
+            let code = response?.statusCode ?? 0
+            let attempt = self.busyAttempts[key] ?? 0
             if let file = LocalMusic.existing(info.song, owner: info.owner), let yt = info.song.yt_id {
                 let size = Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 self.files[yt] = size
@@ -533,7 +596,20 @@ final class Downloads: NSObject, ObservableObject, URLSessionDownloadDelegate {
                 }
                 self.rate.observe(key, total: size, expected: size, done: true)
                 self.finish(key, success: true)
-            } else if !cancelled, let routes = self.client?.routes, let url = task.originalRequest?.url,
+            } else if !cancelled, let delay = DownloadQueue.retryDelay(status: code, attempt: attempt,
+                    retryAfter: response?.value(forHTTPHeaderField: "Retry-After")) {
+                self.busyAttempts[key] = attempt + 1
+                self.retryAt = max(self.retryAt, Date().addingTimeInterval(Double(delay)))
+                self.transfers[key]?.phase = .queued
+                self.rate.discard(key)
+            } else if !cancelled, [401,403].contains(code),
+                      task.originalRequest?.url?.host == MusicEndpoint.home.url.host,
+                      self.renewed.insert(key).inserted {
+                self.grants[info.song.id] = nil
+                self.transfers[key]?.phase = .queued
+                self.rate.discard(key)
+            } else if !cancelled, error is URLError, code == 0,
+                      let routes = self.client?.routes, let url = task.originalRequest?.url,
                       self.retries.insert(key).inserted, routes.retryAfterFailure(url) {
                 self.transfers[key]?.phase = .queued
                 self.rate.discard(key)

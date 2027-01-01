@@ -3,7 +3,7 @@ tipo: modulo
 capa: desktop-main
 plataforma: desktop
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/desktop-native/scripts/native_release.py
 archivos:
   - apps/desktop-native/scripts/test_native_release.py
@@ -30,6 +30,8 @@ publish copia por SSH al directorio privado ritmiq-native-releases/linux-x64 de 
 La base de [[Desktop-Native-Sincronizacion]] se copia con SQLite backup antes de activar la nueva versión. El cliente sigue reutilizando archivos de Electron por referencia y no copia sesiones. rollback comprueba la firma y recupera el ejecutable anterior. El temporizador no reaplica una versión retirada. La base actual se conserva. La restauración de la copia de SQLite requiere revisión manual y el cierre de la aplicación.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Paquete Beta.39 verificado y abierto en Arch y Fedora. En la laptop se conservan el respaldo SQLite, 339 archivos de audio y la reversión a Beta.38.
 
 - 2026-12-31 — Beta.38. Paquete firmado de Beta.38 verificado y abierto en Arch y Fedora 44. En Fedora se conservan el enlace de reversión a Beta.37 y el respaldo de SQLite.
 

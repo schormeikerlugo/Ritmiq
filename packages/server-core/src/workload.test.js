@@ -6,18 +6,49 @@ test('one slow account cannot starve search, registration or another account', a
   const w = workload();
   let release;
   const task = () => new Promise((r) => release = r);
-  const downloading = w.run('download', 'a', task);
-  await assert.rejects(w.run('download', 'a', task), Busy);
+  const gate = task();
+  const downloading = Array.from({length: 3}, () => w.run('download', 'a', () => gate));
+  const waiting = w.run('download', 'a', () => 42);
+  assert.equal(w.snapshot().download.waiting, 1);
+  assert.equal(await w.run('playback', 'a', () => 9), 9);
   assert.equal(await w.run('download', 'b', () => 10), 10);
   assert.equal(await w.run('search', 'a', () => 1), 1);
   await assert.rejects(w.run('registration', 'a', async () => {
     throw Error('offline');
   }));
   release();
-  await downloading;
+  await Promise.all(downloading);
+  assert.equal(await waiting, 42);
   assert.equal(w.snapshot().registration.active, 0);
   assert.equal(w.snapshot().download.accounts, 0);
-  assert.equal(w.snapshot().download.busy, 1);
+  assert.equal(w.snapshot().download.busy, 0);
+});
+test('download wait is finite and expired tasks never start', async () => {
+  const w = workload({waitMs: 15, limits: {download: [1,1]}});
+  let release, ran = false;
+  const active = w.run('download', 'A', () => new Promise(r => release = r));
+  const queued = Array.from({length:8}, () => w.run('download', 'A', () => ran = true));
+  await assert.rejects(w.run('download', 'A', () => ran = true), Busy);
+  await Promise.all(queued.map(p => assert.rejects(p, Busy)));
+  release();
+  await active;
+  assert.equal(w.snapshot().download.waiting, 0);
+  assert.equal(ran,false);
+});
+test('96 cold tracks split across two clients on the same account', async () => {
+  const w = workload();
+  let next = 0, saved = 0;
+  const client = async () => {
+    while (next < 96) {
+      next++;
+      await w.run('download','same',() => new Promise(resolve => setTimeout(resolve, 5)));
+      saved++;
+    }
+  };
+  await Promise.all(Array.from({length:6}, client));
+  assert.equal(saved,96);
+  assert.equal(w.snapshot().download.peak,3);
+  assert.equal(w.snapshot().download.busy,0);
 });
 test('audio scheduler reserves capacity and rotates accounts at equal priority', () => {
   const queue = [{ owner: 'a', priority: 10 }, { owner: 'b', priority: 10 }, {

@@ -4,7 +4,7 @@
 name: server
 services:
   ritmiq-server:
-    image: ritmiq-server:beta36-716bcdaf45
+    image: ritmiq-server:beta39-ec9279c2f5
     pull_policy: never
     container_name: ritmiq-server
     command: ["node", "src/index.js"]

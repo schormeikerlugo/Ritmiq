@@ -3,7 +3,7 @@ tipo: modulo
 capa: api
 plataforma: backend
 estado: beta
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: apps/server/scripts/compare-routes.py
 archivos:
   - apps/server/scripts/measure-routes.mjs
@@ -74,5 +74,9 @@ Al pedir lo mismo a la vez se realizó una consulta al proveedor. Con consultas 
 `/admin` muestra tiempos internos, cola, presión de trabajo, tráfico de salida y contadores parciales de Supabase sin identificadores. No mide la factura ni el tiempo del altavoz. Las copias de archivos por túnel comparten un máximo de 4 Mbps mientras hay reproducción remota y los dos segundos siguientes, configurable. La comparación de versiones señala incrementos por encima del 25 % con un margen mínimo de 50 ms por túnel y 5 ms en local. La línea de base está en `apps/server/benchmarks/beta36.jsonl`. El procedimiento se documenta en `apps/server/README.md`.
 
 ## Notas / Changelog
+
+- 2027-01-01 — Activación de `ritmiq-server:beta39-ec9279c2f5` con copia de seguridad e integridad comprobada. El índice autenticado de 96 vídeos devolvió 67 aciertos en 0,99 ms internos, con 392 ms de ida y vuelta por HTTPS en la primera consulta. Las tres transferencias parciales posteriores quedaron registradas como LAN.
+
+- 2027-01-01 — Beta.39: prueba de integración aislada con proveedor sintético de 60 ms, seis solicitudes diferentes y una repetida por grupo. Se completaron 96 preparaciones únicas y 112 entregas en 2239 ms, espera p95 de 73 ms y cero rechazos por saturación. 57 pruebas aprobadas. `download.wait`, `download.duration`, `download.joined`, `download.{lan,tunnel}.{hit,transfer,estado HTTP}` y `current.workers.download.waiting` permiten separar las fases sin guardar credenciales.
 
 - 2026-12-31 — Medición inicial, activación de Beta.29 y Beta.36, pruebas de carga y sonda para próximos despliegues. ADR-074.

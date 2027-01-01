@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: packages/server-core/src/lan-server.js
 tags:
   [
@@ -21,6 +21,8 @@ tags:
 # Caché y rendimiento (Fases A-D + 1-4)
 
 ## Notas / Changelog
+
+- 2027-01-01 — Cortex Beta.39 permite tres preparaciones por cuenta y cuatro globales. La cola de descargas da prioridad a las cuentas con menos trabajos activos. El audio en caché se entrega directamente.
 
 - 2026-12-31 — Beta.36: búsqueda FTS5 de títulos, artistas y álbumes; 24 consultas externas ordinarias y reserva temporal. [[Cortex-Rendimiento-Beta36]] incluye resultados y comparación.
 

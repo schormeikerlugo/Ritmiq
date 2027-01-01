@@ -14,16 +14,26 @@ struct DownloadQueue: Codable {
         return cellular ? 2 : local ? 6 : 4
     }
 
+    // A server busy response is not a network failure. Keep the route and
+    // slow the whole batch instead of immediately trying the next song.
+    static func retryDelay(status: Int, attempt: Int, retryAfter: String?) -> Int? {
+        guard [429,503].contains(status), (0..<4).contains(attempt) else { return nil }
+        let minimum = Int(retryAfter ?? "") ?? 0
+        guard minimum <= 300 else { return nil }
+        return max(minimum, 2 << attempt)
+    }
+
     // Manually promoted items first, then complete server files in the
     // original order. Never occupy the entire queue preparing cache misses.
     func next(running: Set<String>, limit: Int) -> Song? {
         guard !paused, running.count < limit else { return nil }
         let waiting = songs.filter { !running.contains($0.identity) }
-        let preparing = running.intersection(checked).subtracting(cached).count
+        let preparing = running.subtracting(cached).count
+        let capacity = min(3, limit)
         if let priority, let song = waiting.first(where: { $0.identity == priority }),
-           cached.contains(priority) || !checked.contains(priority) || preparing < min(2, limit) { return song }
+           cached.contains(priority) || preparing < capacity { return song }
         if let hit = waiting.first(where: { cached.contains($0.identity) }) { return hit }
-        return waiting.first { !checked.contains($0.identity) || preparing < min(2, limit) }
+        return preparing < capacity ? waiting.first : nil
     }
     mutating func discard(_ key: String) {
         songs.removeAll { $0.identity == key }

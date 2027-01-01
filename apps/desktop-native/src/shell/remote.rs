@@ -328,7 +328,10 @@ impl Session {
             Ok(r) if r.status().as_u16() == 400 => Err("Consulta no disponible.".into()),
             reply => {
                 self.route.backoff(
-                    if reply.is_ok_and(|r| matches!(r.status().as_u16(), 401 | 403 | 404)) {
+                    if reply.is_ok_and(|r| {
+                        matches!(r.status().as_u16(), 401 | 403)
+                            || (action != "cache" && r.status().as_u16() == 404)
+                    }) {
                         "*"
                     } else {
                         action

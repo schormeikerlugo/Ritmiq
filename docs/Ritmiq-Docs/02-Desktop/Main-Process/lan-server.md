@@ -3,7 +3,7 @@ tipo: modulo
 capa: servidor
 plataforma: ambas
 estado: estable
-ultima-revision: 2026-12-31
+ultima-revision: 2027-01-01
 archivo: packages/server-core/src/lan-server.js
 tags: [ servidor, lan, http, mdns, streaming, headless, jwt, cache ]
 ---
@@ -397,6 +397,8 @@ sequenceDiagram
 | Cambiar el regex de CORS para no incluir trycloudflare | PWA vía Quick Tunnel recibe error CORS al primer fetch. |
 
 ## Notas / Changelog
+
+- 2027-01-01 — En Beta.39 `downloadSharedAudio` reutiliza trabajos en curso y vuelve a comprobar el archivo al salir de la cola. Las preparaciones para reproducción tienen un cupo propio. La consulta de caché v2 está protegida y las métricas de descarga se agrupan por ruta y estado.
 
 - 2026-12-31 — Las búsquedas del servidor 24/7 por /yt/search comparten el motor musical de /v2/music. El proceso de Electron conserva su respaldo local.
 

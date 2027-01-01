@@ -806,21 +806,26 @@ export async function startLanServer({
    * @param {object} dlOpts  Heredados del ytOpts del LAN (cookies, runtime).
    * @returns {Promise<string>}
    */
-  async function downloadSharedAudio(ytId, dlOpts) {
+  async function downloadSharedAudio(ytId, dlOpts, group = 'download') {
     const existing = findSharedAudio(db, ytId);
     if (existing) return existing.filePath;
 
     const inflight = inflightDownloads.get(ytId);
-    if (inflight) return inflight;
+    if (inflight) {
+      metrics.observe('download.joined',0);
+      return inflight;
+    }
 
     // Si ya hay una descarga progresiva de este ytId, esperarla en vez de
     // lanzar yt-dlp en paralelo sobre el mismo destino.
-    const prog = progressive.get(ytId);
-    if (prog) {
-      try { return await prog.finished; } catch { /* cae a yt-dlp */ }
-    }
-
-    const promise = workers.run('download',dlOpts?.owner ?? 'background',async () => {
+    const promise = workers.run(group,dlOpts?.owner ?? 'background',async () => {
+      // A stream may have finished while this job was in the queue.
+      const ready = findSharedAudio(db, ytId);
+      if (ready) return ready.filePath;
+      const prog = progressive.get(ytId);
+      if (prog) {
+        try { return await prog.finished; } catch { /* cae a yt-dlp */ }
+      }
       const outBase = join(sharedAudioDir, ytId);
       const t0 = Date.now();
       console.log(`[lan-server] download ${ytId} START`);
@@ -946,7 +951,7 @@ export async function startLanServer({
 
     // Fallback bloqueante: descargar (+remux si hace falta) y servir.
     try {
-      const filePath = await downloadSharedAudio(ytId, dlOpts);
+      const filePath = await downloadSharedAudio(ytId, dlOpts, 'playback');
       console.log(`[lan-server] stream ${label} DOWNLOADED+SERVE ${Date.now() - tStart}ms`);
       return serveLocalFile(req, res, filePath);
     } catch (err) {
@@ -1407,6 +1412,8 @@ export async function startLanServer({
       '/v2/account': (body,owner) => body.action==='metadata'
         ? workers.run('registration',owner,()=>account(body,owner)):account(body,owner),
       '/v2/ticket': issueTicket,
+      '/v2/cache': ({ids}) => Array.isArray(ids) && ids.length > 0 && ids.length <= 100 && ids.every(videoId)
+        ? {cached: [...findSharedAudioBulk(db,ids)]} : null,
       '/v2/tickets': async ({items},owner) => {
         if(!Array.isArray(items) || items.length<1 || items.length>5 ||
             items.some(item=>!item || typeof item.track!=='string' || !videoId(item.video)))return null;
@@ -1436,10 +1443,18 @@ export async function startLanServer({
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-      const category = /^\/v2\/(music|ticket|tickets|metadata|plays|history|stats|recommendations|account|art|spotify)$/.exec(url.pathname)?.[1]
+      const category = /^\/v2\/(music|ticket|tickets|cache|metadata|plays|history|stats|recommendations|account|art|spotify)$/.exec(url.pathname)?.[1]
         ?? /^\/(stream|download|art|yt|v2|lyrics)\//.exec(url.pathname)?.[1];
       if (category && req.method !== 'OPTIONS') metrics.attach(res, category);
       if(catalogServer)bandwidth.attach(req,res,category);
+      if (category === 'download') {
+        const route = res.pace ? 'tunnel' : 'lan';
+        const started = performance.now();
+        res.once('close', () => {
+          const failed = res.statusCode >= 400 || !res.writableFinished;
+          metrics.observe(`download.${route}.${res.statusCode}`, performance.now()-started, 0, failed);
+        });
+      }
 
       // CORS — restringido a orígenes esperados (PWA Vercel + dev local).
       // Reflejamos el origin si pertenece a una lista blanca; si no, '*'
@@ -1488,7 +1503,7 @@ export async function startLanServer({
       if (url.pathname === '/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, service: 'ritmiq', version: '0.1.0', api:catalogServer ? 2 : 1,
-          release:catalogServer?'beta36':'desktop', features:catalogServer?['music-index','batch','gzip']:[] }));
+          release:catalogServer?'beta39':'desktop', features:catalogServer?['music-index','batch','gzip','download-queue']:[] }));
         return;
       }
 
@@ -2278,14 +2293,6 @@ export async function startLanServer({
         // Modelo Y: device autorizado puede pedir descarga indicando ytId
         // por query string (su track no esta en la SQLite del owner).
         const ytFromQs = url.searchParams.get('yt');
-        // DIAGNOSTIC
-        console.log(
-          `[lan-server] /download/${trackId} ` +
-          `principal=${principal ? (principal.owner ? 'owner' : `device:${principal.device_id?.slice(0, 8)}`) : 'none'} ` +
-          `sigOk=${sigCheck.ok} ` +
-          `ytFromQs=${ytFromQs ? ytFromQs : '-'} ` +
-          `localRow=${localRow ? `yt=${localRow.yt_id ?? '-'}/dl=${!!localRow.is_downloaded}` : '-'}`
-        );
         if (sigCheck.ok) {
           ytId = sigCheck.ytId || localRow?.yt_id || null;
         } else if (principal && (principal.owner !== true || !catalogServer)) {
@@ -2310,12 +2317,20 @@ export async function startLanServer({
         }
         // Hit en cache compartido — servimos archivo y listo.
         const cached = findSharedAudio(db, ytId);
+        const route = res.pace ? 'tunnel' : 'lan';
+        const sendFile = async path => {
+          if (res.destroyed) return;
+          const start = performance.now();
+          await serveLocalFile(req,res,path);
+          metrics.observe(`download.${route}.transfer`,performance.now()-start,0,
+            res.statusCode>=400 || !res.writableFinished);
+        };
         if (cached) {
-          console.log(`[lan-server] download ${ytId} CACHE HIT`);
+          metrics.observe(`download.${route}.hit`,0);
           if (principal && principal.owner !== true) {
             try { logActivity(db, { deviceId: principal.device_id, action: 'download_cached', trackId, ytId }); } catch {}
           }
-          return serveLocalFile(req, res, cached.filePath);
+          return sendFile(cached.filePath);
         }
 
         // Miss → descargar con yt-dlp. Coalesce: si otro cliente pide el
@@ -2326,9 +2341,10 @@ export async function startLanServer({
           if (principal && principal.owner !== true) {
             try { logActivity(db, { deviceId: principal.device_id, action: 'download', trackId, ytId }); } catch {}
           }
-          return serveLocalFile(req, res, filePath);
+          return sendFile(filePath);
         } catch (err) {
-          if(err instanceof Busy)return res.writeHead(503,{'Retry-After':'2'}).end();
+          if(res.destroyed)return;
+          if(err instanceof Busy)return res.writeHead(503,{'Retry-After':String(err.retryAfter)}).end();
           console.warn(`[lan-server] download ${ytId} FAIL`, err.message);
           res.writeHead(502, { 'Content-Type': 'application/json' });
           // Opcion B: mensaje user-friendly. El stderr crudo de yt-dlp se

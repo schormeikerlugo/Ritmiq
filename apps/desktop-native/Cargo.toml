@@ -1,12 +1,13 @@
 [package]
 name = "ritmiq-native"
-version = "2.0.0-beta.38"
+version = "2.0.0-beta.39"
 edition = "2024"
 rust-version = "1.92"
 publish = false
 
 [dependencies]
 flate2 = "1.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 rusqlite = { version = "0.38", features = ["bundled"] }
 rustfft = { version = "6.4", default-features = false }
