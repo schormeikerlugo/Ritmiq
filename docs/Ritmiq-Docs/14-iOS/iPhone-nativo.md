@@ -205,7 +205,7 @@ Al conectar la TV con la app abierta, Ritmiq inicia una **Actividad en vivo**. E
 
 `DownloadQueueTests.swift` cubre prioridad, límites, pausa, velocidad, cambio de Wi-Fi a datos y separación de credenciales mediante transporte aislado. `testDownloadBatchOverLoopback` usa un servidor HTTP en el simulador con M4A generado, caché mixta y pistas duplicadas. Para medir el rendimiento real, comparar el mismo conjunto de archivos ya disponibles en el servidor por red local y remota. Registrar por separado latencia, espera hasta el primer byte y velocidad sostenida. La latencia de `/health` no equivale a la velocidad de transferencia.
 
-La prueba opcional `testHomeNetworkWhenRequested` requiere `RITMIQ_TEST_HOME=1` en el proceso de pruebas del simulador, dentro de la red doméstica. Consulta `/health` y `/shared-cache/check` con 100 identificadores ficticios por cada ruta, sin credenciales. No solicita audio ni cambia el contenido de la caché.
+La prueba opcional `testHomeNetworkWhenRequested` requiere `RITMIQ_TEST_HOME=1` en el simulador dentro de la red doméstica. Comprueba la selección de rutas mediante `/health`. `testDirectRouteSkipsCredentialsAndReactsToNetworkChanges` usa un transporte simulado para verificar la consulta de caché, los permisos por HTTPS y la URL LAN.
 
 `PreferenceTests.swift` simula el pareo y el cambio de servidor, comprueba cabeceras y restricciones de red, edición del perfil, paginación de actividad y borrado por cuenta. `testNativePreferences` recorre los ajustes de la sesión local. Para validar con un ordenador real, buscarlo desde **Servidor de reproducción** en una red de confianza, cotejar el PIN, probar los tres modos y consultar el origen en **Diagnóstico**. La verificación física requiere autorización del dueño del ordenador.
 
@@ -237,7 +237,7 @@ En iPhone, reproducir «Primer pulso», bloquear, cambiar de pista con auricular
 
 ## Notas / Changelog
 
-- 2027-01-01 — 1.13.1 (20). La cola obtiene permisos por HTTPS para las descargas LAN y reintenta 429 y 503 sin cambiar de ruta. Se validaron sintaxis y lógica aislada en Swift 6.1.2 para Linux. Falta validar en Xcode y dispositivo.
+- 2027-01-01 — 1.13.1 (20). La cola obtiene permisos por HTTPS para las descargas LAN y reintenta 429 y 503 sin cambiar de ruta. Compilada en la Mac mini con Xcode 26.6 y firmada junto a la extensión Jam. En el simulador iOS 26.5 pasaron 63 pruebas de RitmiqTests; se omitió la prueba opcional de red doméstica. Se verificaron instalación por Wi-Fi, conservación del inventario de audio, arranque en el iPhone y registro en el agente de renovación. Queda por medir un lote real desde el teléfono.
 
 - 2026-12-31 — En código: el cliente consulta /v2/music por HTTPS y ReplayCache puede conservar 2 GiB de archivos temporales autorizados durante 7 días. La compilación con Xcode y la validación en iPhone quedan pendientes.
 - 2026-12-30: 1.13.0 (19). Ficha de artista, carrusel, editor, revisión previa y permisos de catálogo. Pruebas en `MusicMetadataTests` y `testArtistPanelAndSongEditor`.
